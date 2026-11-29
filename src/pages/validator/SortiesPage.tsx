@@ -26,6 +26,7 @@ import DemanderDateSortie from '../../components/DemanderDateSortie'
 import ReprendreEmploye from '../../components/ReprendreEmploye'
 import { estAdministrateur } from '../../lib/roles'
 import { lireNombre } from '../../lib/nombreSaisi'
+import { lireTout } from '../../lib/pagination'
 
 /**
  * LES SORTIES.
@@ -47,15 +48,15 @@ export default function SortiesPage() {
     queryKey: ['employees-actifs', companyId],
     enabled: Boolean(companyId),
     queryFn: async (): Promise<Employee[]> => {
-      const { data, error } = await supabase
+      return await lireTout<Employee>((de, a) => supabase
         .from('employees')
         .select('*')
         .eq('company_id', companyId!)
         .eq('actif', true)
         .is('archive_le', null)
         .order('nom_prenom')
-      if (error) throw error
-      return (data ?? []) as Employee[]
+        .order('id', { ascending: true })
+        .range(de, a))
     },
   })
 
@@ -68,15 +69,15 @@ export default function SortiesPage() {
     queryKey: ['employees-sortis', companyId],
     enabled: Boolean(companyId),
     queryFn: async (): Promise<Employee[]> => {
-      const { data, error } = await supabase
+      return await lireTout<Employee>((de, a) => supabase
         .from('employees')
         .select('*')
         .eq('company_id', companyId!)
         .not('date_sortie', 'is', null)
         .is('archive_le', null)
         .order('date_sortie', { ascending: false })
-      if (error) throw error
-      return (data ?? []) as Employee[]
+        .order('id', { ascending: true })
+        .range(de, a))
     },
   })
 

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from './supabase'
+import { lireTout } from './pagination'
 import type {
   Conge,
   Contrat,
@@ -144,14 +145,17 @@ export function useLignesPaie(periodeId: string | undefined) {
     queryKey: ['lignes-paie', periodeId],
     enabled: Boolean(periodeId),
     queryFn: async (): Promise<LignePaie[]> => {
-      const { data, error } = await supabase
+      // Une société de plus de mille fiches tient sur plusieurs
+      // tranches : au-delà, Supabase coupe la réponse sans le dire, et
+      // la paie afficherait un total faux.
+      return await lireTout<LignePaie>((de, a) => supabase
         .from('lignes_paie')
         .select('*')
         .eq('periode_id', periodeId!)
         .order('site_nom')
         .order('matricule', { nullsFirst: false })
-      if (error) throw error
-      return data as LignePaie[]
+        .order('id', { ascending: true })
+        .range(de, a))
     },
   })
 }
@@ -294,14 +298,15 @@ export function useDettesOuvertes(companyId: string | undefined) {
     queryKey: ['dettes', 'ouvertes', companyId],
     enabled: Boolean(companyId),
     queryFn: async (): Promise<Map<string, number>> => {
-      const { data, error } = await supabase
+      const data = await lireTout<{ id: string; dette: number }>((de, a) => supabase
         .from('employees')
         .select('id, dette')
         .eq('company_id', companyId!)
         .gt('dette', 0)
-      if (error) throw error
+        .order('id', { ascending: true })
+        .range(de, a))
       const map = new Map<string, number>()
-      for (const e of data as { id: string; dette: number }[]) {
+      for (const e of data) {
         map.set(e.id, Number(e.dette))
       }
       return map

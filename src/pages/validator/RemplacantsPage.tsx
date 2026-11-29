@@ -184,7 +184,7 @@ export default function RemplacantsPage() {
                         {r.qualification ?? '—'}
                         {r.tarif_journalier != null
                           ? ` · ${formatDH(r.tarif_journalier)} / jour`
-                          : ' · au tarif de la personne remplacée'}
+                          : ' · 100,00 DH / jour (tarif commun)'}
                       </span>
                       {manquants.length > 0 && (
                         <span
@@ -216,26 +216,7 @@ export default function RemplacantsPage() {
 
                 {/* Le détail du mois : chaque journée, chez qui, pour combien. */}
                 {ouvert && (
-                  <div className="border-t border-slate-100 bg-slate-50 px-4 py-2">
-                    {jours === 0 ? (
-                      <p className="text-sm text-slate-500">
-                        Aucune journée en {MOIS_FR[mois - 1].toLowerCase()}.
-                      </p>
-                    ) : (
-                      <ul className="divide-y divide-slate-200">
-                        {(p?.par_societe ?? []).map((j, i) => (
-                          <li key={i} className="flex justify-between gap-3 py-1.5 text-sm">
-                            <span className="text-slate-600">
-                              {formatDateFr(j.date)} · {j.societe}
-                            </span>
-                            <span className="tabular-nums text-slate-800">
-                              {formatDH(Number(j.montant))}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                  <Affectations remplacant={r.id} annee={annee} mois={mois} />
                 )}
               </li>
             )
@@ -264,6 +245,71 @@ export default function RemplacantsPage() {
             qc.invalidateQueries({ queryKey: ['remplacants'] })
           }}
         />
+      )}
+    </div>
+  )
+}
+
+/**
+ * SES AFFECTATIONS DU MOIS.
+ *
+ * Sous son nom : chez qui il est allé, quel jour, à la place de qui, et
+ * sur quel site. C'est ce qu'on relit quand une société conteste une
+ * journée — « le 14, chez Vigilma, au poste de X » se vérifie en une
+ * ligne.
+ */
+function Affectations({
+  remplacant, annee, mois,
+}: { remplacant: string; annee: number; mois: number }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['affectations-remplacant', remplacant, annee, mois],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('affectations_remplacant', {
+        p_remplacant: remplacant, p_annee: annee, p_mois: mois,
+      })
+      if (error) throw error
+      return data as {
+        date_jour: string; societe: string; site_principal: string | null
+        annexe: string | null; remplace: string | null; montant: number; motif: string | null
+      }[]
+    },
+  })
+
+  return (
+    <div className="border-t border-slate-100 bg-slate-50 px-4 py-2">
+      {isLoading && <Spinner label="Chargement…" />}
+      {error && <ErrorNote>{(error as Error).message}</ErrorNote>}
+      {!isLoading && (data ?? []).length === 0 && (
+        <p className="text-sm text-slate-500">
+          Aucune journée en {MOIS_FR[mois - 1].toLowerCase()}.
+        </p>
+      )}
+      {(data ?? []).length > 0 && (
+        <ul className="divide-y divide-slate-200">
+          {(data ?? []).map((a, i) => (
+            <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5">
+              <span className="min-w-0 text-sm">
+                <span className="font-medium text-slate-800">
+                  {formatDateFr(a.date_jour.slice(0, 10))}
+                </span>
+                <span className="text-slate-600"> · {a.societe}</span>
+                {(a.site_principal || a.annexe) && (
+                  <span className="text-slate-500">
+                    {' · '}
+                    {[a.site_principal, a.annexe].filter(Boolean).join(' — ')}
+                  </span>
+                )}
+                <span className="block text-xs text-slate-500">
+                  à la place de {a.remplace ?? '— poste vacant —'}
+                  {a.motif ? ` · ${a.motif}` : ''}
+                </span>
+              </span>
+              <span className="shrink-0 text-sm tabular-nums text-slate-800">
+                {formatDH(Number(a.montant))}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

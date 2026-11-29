@@ -3,10 +3,18 @@ import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useSites, useSitesPrincipaux } from '../../lib/queries'
+
 import { estAdministrateur } from '../../lib/roles'
 import { useAuth } from '../../contexts/AuthContext'
 import type { Site, SitePrincipal } from '../../lib/types'
 import { ErrorNote } from '../../components/ui'
+
+/** Ce qu'une annexe porte encore, état par état. */
+interface Effectif {
+  en_poste: number
+  sortis: number
+  archives: number
+}
 
 const inputCls =
   'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none'
@@ -33,29 +41,44 @@ export default function SitesPage() {
   const [ajouteAnnexe, setAjouteAnnexe] = useState<SitePrincipal | null>(null)
   const [annexeEditee, setAnnexeEditee] = useState<Site | null>(null)
   const [annexeSupprimee, setAnnexeSupprimee] = useState<Site | null>(null)
+  const [aRattacher, setARattacher] = useState<Site | null>(null)
   const [ajoutePrincipal, setAjoutePrincipal] = useState(false)
   const [recherche, setRecherche] = useState('')
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [cible, setCible] = useState('')
 
-  // Compter les employés par annexe, pour savoir ce qu'on déplace
+  /**
+   * Le compte des fiches par annexe, pris à la source.
+   *
+   * L'écran comptait les gens EN POSTE ; la suppression comptait toutes
+   * les fiches encore attachées, sorties et archivées comprises. D'où
+   * une annexe affichée « 0 employé » qui refusait d'être supprimée en
+   * parlant d'employés qu'on ne voyait nulle part. Les deux lisent
+   * maintenant la même fonction.
+   */
   const { data: effectifs } = useQuery({
     queryKey: ['effectifs-sites', companyId],
     enabled: Boolean(companyId),
-    queryFn: async (): Promise<Map<string, number>> => {
-      const { data, error } = await supabase
-        .from('employees')
-        .select('site_id')
-        .eq('company_id', companyId!)
-        .eq('actif', true)
+    queryFn: async (): Promise<Map<string, Effectif>> => {
+      const { data, error } = await supabase.rpc('effectifs_annexes', {
+        p_company: companyId,
+      })
       if (error) throw error
-      const m = new Map<string, number>()
-      for (const r of data as { site_id: string }[]) {
-        m.set(r.site_id, (m.get(r.site_id) ?? 0) + 1)
+      const m = new Map<string, Effectif>()
+      for (const r of (data ?? []) as (Effectif & { site_id: string })[]) {
+        m.set(r.site_id, {
+          en_poste: Number(r.en_poste), sortis: Number(r.sortis),
+          archives: Number(r.archives),
+        })
       }
       return m
     },
   })
+
+  /** Ce qu'il reste sur une annexe, tous états confondus. */
+  const total = (e: Effectif | undefined) =>
+    e ? e.en_poste + e.sortis + e.archives : 0
+  const enPoste = (id: string) => effectifs?.get(id)?.en_poste ?? 0
 
   const lier = useMutation({
     mutationFn: async (principalId: string | null) => {
@@ -159,8 +182,7 @@ export default function SitesPage() {
                       </p>
                       <p className="text-xs text-slate-500">
                         {annexesDuSite.length} annexe(s) ·{' '}
-                        {annexesDuSite.reduce((n, s) => n + (effectifs?.get(s.id) ?? 0), 0)}{' '}
-                        employé(s)
+                        {annexesDuSite.reduce((n, s) => n + enPoste(s.id), 0)} en poste
                       </p>
                     </button>
                     <button
@@ -191,10 +213,20 @@ export default function SitesPage() {
                           <span className="min-w-0">
                             <span className="block truncate text-sm text-slate-800">{a.name}</span>
                             <span className="block text-xs text-slate-500">
-                              {effectifs?.get(a.id) ?? 0} employé(s)
+                              {enPoste(a.id)} en poste
+                              {(effectifs?.get(a.id)?.sortis ?? 0) > 0
+                                && ` · ${effectifs!.get(a.id)!.sortis} sortie(s)`}
+                              {(effectifs?.get(a.id)?.archives ?? 0) > 0
+                                && ` · ${effectifs!.get(a.id)!.archives} archivée(s)`}
                               {a.pointage_actif === false && ' · hors pointage'}
                             </span>
                           </span>
+                          <button
+                            onClick={() => setARattacher(a)}
+                            className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            Rattacher…
+                          </button>
                           {estAdmin && (
                             <span className="flex shrink-0 gap-1">
                               <button
@@ -301,9 +333,15 @@ export default function SitesPage() {
                       {a.name}
                     </span>
                     <span className="block text-xs text-slate-500">
-                      {effectifs?.get(a.id) ?? 0} employé(s) · se pointe seule
+                      {enPoste(a.id)} en poste · se pointe seule
                     </span>
                   </span>
+                  <button
+                    onClick={() => setARattacher(a)}
+                    className="shrink-0 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    Rattacher…
+                  </button>
                   {estAdmin && (
                     <span className="flex shrink-0 gap-1">
                       <button
@@ -354,11 +392,20 @@ export default function SitesPage() {
         <AnnexeModal
           mode="supprimer"
           annexe={annexeSupprimee}
-          effectif={effectifs?.get(annexeSupprimee.id) ?? 0}
-          soeurs={(annexes ?? []).filter(
-            (s) => s.id !== annexeSupprimee.id
-              && s.site_principal_id === annexeSupprimee.site_principal_id)}
+          effectif={total(effectifs?.get(annexeSupprimee.id))}
+          detail={effectifs?.get(annexeSupprimee.id)}
+          // Toutes les annexes de la société, et pas seulement les
+          // sœurs : une annexe isolée doit pouvoir se vider quelque part.
+          soeurs={(annexes ?? []).filter((s) => s.id !== annexeSupprimee.id)}
           onClose={() => setAnnexeSupprimee(null)}
+        />
+      )}
+
+      {aRattacher && (
+        <RattacherAnnexe
+          annexe={aRattacher}
+          principaux={principaux ?? []}
+          onClose={() => setARattacher(null)}
         />
       )}
 
@@ -394,14 +441,18 @@ function AnnexeModal({
   principal,
   annexe,
   effectif = 0,
+  detail,
   soeurs = [],
   onClose,
 }: {
   mode: 'creer' | 'renommer' | 'supprimer'
   principal?: SitePrincipal
   annexe?: Site
+  /** Toutes les fiches encore attachées, quel que soit leur état. */
   effectif?: number
-  /** Les autres annexes du même site : la destination possible. */
+  /** Le détail de ce compte : en poste, sorties, archivées. */
+  detail?: Effectif
+  /** Les autres annexes de la société : la destination possible. */
   soeurs?: Site[]
   onClose: () => void
 }) {
@@ -467,8 +518,12 @@ function AnnexeModal({
         effectif > 0 ? (
           <>
             <p className="mb-2 text-sm text-slate-600">
-              <strong>{effectif} personne(s)</strong> y travaillent. Où les déplacer ?
-              Leurs journées suivent.
+              <strong>{effectif} fiche(s)</strong> y sont encore attachées
+              {detail && (
+                <> — {detail.en_poste} en poste, {detail.sortis} sortie(s),{' '}
+                  {detail.archives} archivée(s)</>
+              )}
+              . Où les déplacer ? Leurs journées de pointage suivent.
             </p>
             <select value={cible} onChange={(e) => setCible(e.target.value)}
                     className={`${inputCls} mb-2`}>
@@ -479,14 +534,14 @@ function AnnexeModal({
             </select>
             {soeurs.length === 0 && (
               <p className="mb-2 text-xs text-amber-700">
-                Ce site n’a pas d’autre annexe : créez-en une d’abord, ou déplacez ces
-                personnes depuis leur fiche.
+                Cette société n’a pas d’autre annexe : créez-en une d’abord.
               </p>
             )}
           </>
         ) : (
           <p className="mb-2 text-sm text-slate-600">
-            Cette annexe est vide. Elle sera supprimée.
+            Aucune fiche n’y est attachée — ni en poste, ni sortie, ni archivée.
+            Elle sera supprimée.
           </p>
         )
       )}
@@ -615,6 +670,99 @@ function PrincipalModal({
           className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
           {save.isPending ? 'Enregistrement…' : principal ? 'Enregistrer' : 'Créer'}
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+/**
+ * RATTACHER UNE ANNEXE AILLEURS.
+ *
+ * On choisit un site principal existant, ou on en crée un au passage.
+ * Les agents ne bougent pas : c'est l'annexe qui change de
+ * rattachement, et le pointage comme la paie restent accrochés à elle.
+ */
+function RattacherAnnexe({
+  annexe,
+  principaux,
+  onClose,
+}: {
+  annexe: Site
+  principaux: SitePrincipal[]
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const [cible, setCible] = useState(annexe.site_principal_id ?? '')
+  const [nouveau, setNouveau] = useState('')
+
+  const rattacher = useMutation({
+    mutationFn: async () => {
+      if (!cible && !nouveau.trim()) {
+        throw new Error('Choisissez un site principal, ou donnez un nom au nouveau.')
+      }
+      const { error } = await supabase.rpc('rattacher_annexe', {
+        p_site: annexe.id,
+        p_principal: nouveau.trim() ? null : (cible || null),
+        p_nouveau_principal: nouveau.trim() || null,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sites'] })
+      qc.invalidateQueries({ queryKey: ['sites-principaux'] })
+      onClose()
+    },
+  })
+
+  return (
+    <Modal title={`Rattacher « ${annexe.name} »`} onClose={onClose}>
+      <label className="mb-1 block text-sm font-medium text-slate-700">
+        Site principal
+      </label>
+      <select
+        value={cible}
+        onChange={(e) => { setCible(e.target.value); setNouveau('') }}
+        disabled={Boolean(nouveau.trim())}
+        className={`${inputCls} mb-3 disabled:bg-slate-50`}
+      >
+        <option value="">— Aucun : elle se pointe seule —</option>
+        {principaux.map((p) => (
+          <option key={p.id} value={p.id}>{p.name}</option>
+        ))}
+      </select>
+
+      <label className="mb-1 block text-sm font-medium text-slate-700">
+        … ou créer un nouveau site principal
+      </label>
+      <input
+        type="text"
+        value={nouveau}
+        onChange={(e) => setNouveau(e.target.value)}
+        placeholder="ex. ZONE INDUSTRIELLE"
+        className={`${inputCls} mb-2`}
+      />
+
+      <p className="mb-3 text-xs text-slate-500">
+        Les agents de cette annexe la suivent : ils n’ont ni à être déplacés, ni à être
+        repointés. L’historique reste accroché à l’annexe.
+      </p>
+
+      {rattacher.error && (
+        <div className="mb-3"><ErrorNote>{(rattacher.error as Error).message}</ErrorNote></div>
+      )}
+
+      <div className="flex justify-end gap-2">
+        <button onClick={onClose}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700">
+          Annuler
+        </button>
+        <button
+          onClick={() => rattacher.mutate()}
+          disabled={rattacher.isPending}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+        >
+          {rattacher.isPending ? '…' : 'Rattacher'}
         </button>
       </div>
     </Modal>

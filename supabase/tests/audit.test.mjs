@@ -38,6 +38,39 @@ async function reussit(sql, params = []) {
   catch (e) { console.log('      (' + e.message.split('\n')[0].slice(0, 70) + ')'); return false }
 }
 
+/**
+ * Découpe un fichier SQL en instructions, sans casser les blocs
+ * dollar-quotés (do $x$ … $x$) : les couper sur le point-virgule
+ * donnerait des morceaux qui ne veulent rien dire.
+ */
+function decouper(texte) {
+  const sansCommentaires = texte.split('\n')
+    .filter((l) => !l.trimStart().startsWith('--')).join('\n')
+  const morceaux = []
+  let courant = ''
+  let marque = null
+  for (let i = 0; i < sansCommentaires.length; i++) {
+    const reste = sansCommentaires.slice(i)
+    const tag = /^\$[a-zA-Z_]*\$/.exec(reste)
+    if (tag) {
+      if (marque === null) marque = tag[0]
+      else if (marque === tag[0]) marque = null
+      courant += tag[0]
+      i += tag[0].length - 1
+      continue
+    }
+    const c = sansCommentaires[i]
+    if (c === ';' && marque === null) {
+      if (courant.trim()) morceaux.push(courant.trim())
+      courant = ''
+      continue
+    }
+    courant += c
+  }
+  if (courant.trim()) morceaux.push(courant.trim())
+  return morceaux
+}
+
 async function refuse(nom, sql, params, motif) {
   try { await db.query(sql, params); ok(nom, false, 'aucune erreur levée') }
   catch (e) { ok(nom, motif.test(e.message), e.message.split('\n')[0].slice(0, 80)) }
@@ -1749,7 +1782,7 @@ await refuse('supprimer une annexe peuplée sans destination est refusé',
      const x = (await q1(`select public.creer_annexe($1,'QUAI EST') as id`, [principalPort])).id
      await db.query(`update public.employees set site_id=$2 where id=$1`, [agentDuPort, x])
      await connecte(admin); return x })())],
-  /employé|destination/i)
+  /fiche|destination/i)
 
 // ═══════ LE RELEVÉ DES REMPLAÇANTS COMPTE JUSTE ═══════
 // Première version : employés ET pointages joints dans le même FROM.
@@ -2625,6 +2658,358 @@ ok('la liste vidée, il revoit tout',
    relache.societes === toutesSocietes, `${relache.societes} / ${toutesSocietes}`)
 await db.exec(`alter table public.employees disable row level security;`)
 await db.exec(`alter table public.companies disable row level security;`)
+
+// ═══════ UNE CASE N'EN TOUCHE QU'UNE ═══════
+// Le symptôme venait de l'écran (mille lignes au maximum par réponse),
+// mais il faut aussi s'assurer qu'EN BASE une saisie ne touche que la
+// case cliquée : un agent, un jour, et rien d'autre.
+
+section('Pointer une case n’en change aucune autre')
+await connecte(bureau)
+const equipe = []
+for (const nom of ['ABDULLAH BENALI', 'MOHAMED EL AMRANI', 'YOUSSEF TAHIRI',
+                   'KARIM LAHLOU', 'SAID OUAFI']) {
+  equipe.push((await q1(
+    `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+     values ($1,$2,$3,2600,'2024-01-01') returning id`, [co, site, nom])).id)
+}
+const jours = ['2026-07-06', '2026-07-07', '2026-07-08', '2026-07-09', '2026-07-10']
+for (const e of equipe) {
+  for (const j of jours) await q1(`select public.marquer_present($1,$2::date,'X')`, [e, j])
+}
+
+/** L'état complet de la grille : agent → jour → lettre. */
+const grille = async () => {
+  const lignes = await rows(
+    `select employee_id, pointed_on::text j, type_garde from public.pointages
+      where employee_id = any($1::uuid[]) order by employee_id, pointed_on`, [equipe])
+  return lignes.map((l) => `${l.employee_id}|${l.j}|${l.type_garde}`).join(' ')
+}
+const grilleAvant = await grille()
+ok('vingt-cinq cases posées',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id = any($1::uuid[])`, [equipe])).n) === 25)
+
+// On change une case : celle d'Abdullah, le 8.
+await q1(`select public.marquer_present($1,'2026-07-08','R')`, [equipe[0]])
+const grilleApres = await grille()
+const change = grilleAvant.split(' ').filter((c, i) => c !== grilleApres.split(' ')[i])
+ok('une seule case a changé', change.length === 1, change.join(' · '))
+ok('… et c’est bien celle qu’on a cliquée',
+   grilleApres.includes(`${equipe[0]}|2026-07-08|R`))
+ok('… le nombre de cases n’a pas bougé',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id = any($1::uuid[])`, [equipe])).n) === 25)
+
+// Et en rafale, comme le bureau pointe vraiment : chaque agent, chaque
+// jour, l'un après l'autre.
+const LETTRES = ['X', 'R', 'M', 'C', 'AJ', 'XX', 'RT']
+let i = 0
+for (const e of equipe) {
+  for (const j of jours) {
+    await q1(`select public.marquer_present($1,$2::date,$3)`, [e, j, LETTRES[i % 7]])
+    i++
+  }
+}
+const grilleFinale = await rows(
+  `select employee_id, pointed_on::text j, type_garde from public.pointages
+    where employee_id = any($1::uuid[]) order by employee_id, pointed_on`, [equipe])
+ok('après vingt-cinq saisies, vingt-cinq cases — pas une de plus, pas une de moins',
+   grilleFinale.length === 25, String(grilleFinale.length))
+let k = 0
+let toutesJustes = true
+for (const e of equipe) {
+  for (const j of jours) {
+    const c = grilleFinale.find((l) => l.employee_id === e && l.j === j)
+    if (!c || c.type_garde !== LETTRES[k % 7]) toutesJustes = false
+    k++
+  }
+}
+ok('… chacune porte exactement la lettre qu’on lui a donnée', toutesJustes)
+
+// ═══════ L'ANNEXE QUI AFFICHE 0 ET REFUSE DE PARTIR ═══════
+// L'écran comptait les gens EN POSTE, la base toutes les fiches encore
+// attachées. Une annexe dont tout le monde est sorti affichait donc
+// « 0 employé » et refusait d'être supprimée, en parlant d'employés
+// qu'on ne voyait nulle part.
+
+section('Supprimer une annexe vide')
+await connecte(bureau)
+const principalVide = (await q1(
+  `select public.creer_site_principal($1,'LIEU A RANGER') as id`, [co])).id
+const annexeVidee = (await q1(
+  `select public.creer_annexe($1,'ANNEXE VIDEE') as id`, [principalVide])).id
+const annexeRestante = (await q1(
+  `select public.creer_annexe($1,'ANNEXE QUI RESTE') as id`, [principalVide])).id
+
+// Trois fiches : une en poste, une sortie, une archivée.
+const fiches = []
+for (const [nom, etat] of [['ENCORE LA', 'poste'], ['DEJA PARTI', 'sorti'],
+                           ['FICHE RANGEE', 'archive']]) {
+  const id = (await q1(
+    `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+     values ($1,$2,$3,2600,'2024-01-01') returning id`, [co, annexeVidee, nom])).id
+  if (etat === 'sorti') {
+    await db.query(`update public.employees set date_sortie='2025-06-30', actif=false
+                     where id=$1`, [id])
+  }
+  if (etat === 'archive') {
+    await db.query(`update public.employees set archive_le=now(), actif=false where id=$1`, [id])
+  }
+  fiches.push(id)
+}
+
+const compteAnnexe = await q1(`select * from public.effectif_annexe($1)`, [annexeVidee])
+ok('le compte distingue ce qui reste', num(compteAnnexe.en_poste) === 1
+   && num(compteAnnexe.sortis) === 1 && num(compteAnnexe.archives) === 1,
+   JSON.stringify(compteAnnexe))
+
+// Le message de refus nomme les trois états, au lieu d'un « 3 employés »
+// que l'écran ne montre pas.
+await connecte(admin)
+await refuse('supprimer dit ce qui reste vraiment, état par état',
+  `select public.supprimer_site($1, null)`, [annexeVidee],
+  /1 en poste, 1 sortie\(s\), 1 archivée\(s\)/i)
+
+// Tout le monde part ailleurs : l'annexe se supprime, l'historique suit.
+await q1(`select public.supprimer_site($1,$2)`, [annexeVidee, annexeRestante])
+ok('l’annexe est supprimée', (await rows(
+   `select 1 from public.sites where id=$1`, [annexeVidee])).length === 0)
+ok('… les trois fiches ont suivi, sorties et archivées comprises',
+   num((await q1(`select count(*) n from public.employees where site_id=$1`,
+                 [annexeRestante])).n) === 3)
+
+// Une annexe sans aucune fiche part toute seule.
+const annexeNeuve = (await q1(
+  `select public.creer_annexe($1,'JAMAIS SERVIE') as id`, [principalVide])).id
+ok('une annexe sans aucune fiche se supprime sans rien demander',
+   await reussit(`select public.supprimer_site($1, null)`, [annexeNeuve]))
+
+// Le compte de toutes les annexes d'une société, pour l'écran.
+const tousLesComptes = await rows(`select * from public.effectifs_annexes($1)`, [co])
+const ligneRestante = tousLesComptes.find((l) => l.site_id === annexeRestante)
+ok('l’écran lit le même compte que la base',
+   num(ligneRestante.en_poste) === 1 && num(ligneRestante.sortis) === 1
+     && num(ligneRestante.archives) === 1, JSON.stringify(ligneRestante))
+
+// ═══════ RATTACHER UNE ANNEXE AILLEURS ═══════
+section('Rattacher une annexe à un autre site')
+await connecte(bureau)
+const autrePrincipal = (await q1(
+  `select public.creer_site_principal($1,'AUTRE LIEU') as id`, [co])).id
+await q1(`select public.rattacher_annexe($1,$2,null)`, [annexeRestante, autrePrincipal])
+ok('l’annexe change de site principal',
+   (await q1(`select site_principal_id from public.sites where id=$1`, [annexeRestante]))
+     .site_principal_id === autrePrincipal)
+ok('… et ses agents sont toujours dessus',
+   num((await q1(`select count(*) n from public.employees where site_id=$1`,
+                 [annexeRestante])).n) === 3)
+
+const principalInedit = (await q1(
+  `select public.rattacher_annexe($1, null, 'SITE TOUT NEUF') as id`, [annexeRestante])).id
+ok('on peut créer le site principal au passage',
+   (await q1(`select name from public.sites_principaux where id=$1`, [principalInedit]))
+     .name === 'SITE TOUT NEUF')
+ok('… et l’annexe y est rattachée',
+   (await q1(`select site_principal_id from public.sites where id=$1`, [annexeRestante]))
+     .site_principal_id === principalInedit)
+
+// ═══════ LE REMPLAÇANT VAUT 100 DH ═══════
+// Avant : le tarif de la personne remplacée. Un joker couvrant un chef
+// d'équipe coûtait plus cher que le même joker couvrant un agent.
+
+section('Le remplaçant vaut cent dirhams')
+ok('le tarif commun est de 100 DH',
+   num((await q1(`select public.tarif_remplacant_defaut() as t`)).t) === 100)
+
+const chefPaye = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'CHEF BIEN PAYE',7800,'2024-01-01') returning id`, [co, site])).id
+const jokerCent = (await q1(
+  `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
+  [JSON.stringify({ nom_prenom: 'JOKER AU TARIF COMMUN' })])).id
+await q1(`select public.marquer_present($1,'2026-07-14','R')`, [chefPaye])
+await q1(`select public.poser_remplacement($1,$2,'2026-07-14')`, [jokerCent, chefPaye])
+ok('remplacer un chef à 7 800 DH vaut cent dirhams, comme le reste',
+   num((await q1(`select montant from public.remplacant_journees
+                   where remplacant_id=$1 and date_jour='2026-07-14'`, [jokerCent])).montant)
+     === 100,
+   String((await q1(`select montant from public.remplacant_journees
+                      where remplacant_id=$1 and date_jour='2026-07-14'`, [jokerCent])).montant))
+
+// Un tarif propre, s'il est renseigné, l'emporte toujours.
+const jokerSpecial = (await q1(
+  `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
+  [JSON.stringify({ nom_prenom: 'JOKER A PART', tarif_journalier: '175' })])).id
+await q1(`select public.marquer_present($1,'2026-07-15','R')`, [chefPaye])
+await q1(`select public.poser_remplacement($1,$2,'2026-07-15')`, [jokerSpecial, chefPaye])
+ok('… sauf pour qui a un tarif à lui',
+   num((await q1(`select montant from public.remplacant_journees
+                   where remplacant_id=$1 and date_jour='2026-07-15'`, [jokerSpecial])).montant)
+     === 175)
+
+// Le détail des affectations, sous son nom.
+const sesAffectations = await rows(
+  `select * from public.affectations_remplacant($1, 2026, 7)`, [jokerCent])
+ok('ses affectations se lisent une par une', sesAffectations.length === 1, String(sesAffectations.length))
+ok('… avec la société, le site, l’annexe et la personne remplacée',
+   sesAffectations[0]?.societe === 'AUDIT SARL' && sesAffectations[0]?.remplace === 'CHEF BIEN PAYE'
+     && typeof sesAffectations[0]?.annexe === 'string',
+   JSON.stringify(sesAffectations[0]))
+
+// ═══════ LES NOTES ═══════
+// Chacun les siennes. L'administrateur voit tout. La règle tient en
+// base : un compte ordinaire qui demande toutes les notes n'obtient que
+// les siennes, quoi qu'il envoie.
+
+section('Les notes de chacun')
+await connecte(bureau)
+const noteBureau = (await q1(
+  `select public.enregistrer_note(null,'Relève','Changer la serrure du poste 3',null) as id`)).id
+await connecte(rh)
+await q1(`select public.enregistrer_note(null,'Dossiers','Relancer la CNSS pour trois fiches',null)`)
+
+await connecte(bureau)
+const vuesParBureau = await rows(`select * from public.lire_notes(null, null)`)
+ok('chacun lit ses notes', vuesParBureau.length === 1, String(vuesParBureau.length))
+ok('… et pas celles des autres',
+   vuesParBureau.every((n) => n.auteur_nom === 'bureau'),
+   vuesParBureau.map((n) => n.auteur_nom).join(' '))
+ok('… même en demandant celles d’un autre nommément',
+   (await rows(`select * from public.lire_notes($1, null)`, [rh])).length === 0)
+
+await connecte(admin)
+const vuesParAdmin = await rows(`select * from public.lire_notes(null, null)`)
+ok('l’administrateur voit toutes les notes', vuesParAdmin.length === 2,
+   String(vuesParAdmin.length))
+ok('… avec le nom de l’auteur et la date',
+   vuesParAdmin.every((n) => n.auteur_nom && n.cree_le))
+ok('… il filtre par utilisateur',
+   (await rows(`select * from public.lire_notes($1, null)`, [rh])).length === 1)
+ok('… et il cherche dans le texte',
+   (await rows(`select * from public.lire_notes(null, 'serrure')`)).length === 1)
+ok('la liste des auteurs sert le filtre',
+   (await rows(`select * from public.auteurs_de_notes()`)).length === 2)
+
+// Corriger la note d'un autre est refusé, même à l'administrateur : une
+// note porte un nom.
+await refuse('on ne récrit pas la note d’un autre',
+  `select public.enregistrer_note($1,'Détourné','Texte changé',null)`, [noteBureau],
+  /n'est pas la vôtre|pas la vôtre/i)
+
+await connecte(bureau)
+await q1(`select public.enregistrer_note($1,'Relève','Serrure changée',null)`, [noteBureau])
+const noteCorrigee = await q1(`select titre, texte, modifie_le from public.notes where id=$1`,
+                          [noteBureau])
+ok('on corrige la sienne', noteCorrigee.texte === 'Serrure changée')
+ok('… et la date de modification est posée', Boolean(noteCorrigee.modifie_le))
+await refuse('une note vide ne s’enregistre pas',
+  `select public.enregistrer_note(null,'Vide','   ',null)`, [], /vide/i)
+
+await connecte(rh)
+await refuse('on n’efface pas la note d’un autre',
+  `select public.supprimer_note($1)`, [noteBureau], /pas la vôtre/i)
+await connecte(admin)
+ok('l’administrateur peut effacer n’importe laquelle',
+   await reussit(`select public.supprimer_note($1)`, [noteBureau]))
+
+// ═══════ LA FICHE DE POINTAGE DU MOIS ═══════
+// Le papier du poste. Il se calcule à l'ouverture : un agent entré le
+// 15 y figure du 15 au 31, un sorti le 14 du 1er au 14, et le
+// remplaçant qui a pris sa place à partir du jour où il l'a tenue.
+
+section('La fiche de pointage du mois')
+await connecte(bureau)
+const principalFiche = (await q1(
+  `select public.creer_site_principal($1,'POSTE DE GARDE') as id`, [co])).id
+const siteFiche = (await q1(
+  `select public.creer_annexe($1,'ENTREE PRINCIPALE') as id`, [principalFiche])).id
+
+const ancien = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT DE TOUJOURS',2600,'2023-01-01') returning id`, [co, siteFiche])).id
+const partant = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT QUI PART',2600,'2023-01-01') returning id`, [co, siteFiche])).id
+const arrivant = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT QUI ARRIVE',2600,'2026-12-15') returning id`, [co, siteFiche])).id
+await db.query(`update public.employees set date_sortie='2026-12-14', actif=false
+                 where id=$1`, [partant])
+
+// Un remplaçant prend le poste du partant à partir du 15.
+const jokerFiche = (await q1(
+  `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
+  [JSON.stringify({ nom_prenom: 'JOKER DU POSTE' })])).id
+for (const jour of ['2026-12-15', '2026-12-16', '2026-12-20']) {
+  await db.query(
+    `insert into public.remplacant_journees
+       (remplacant_id, company_id, site_id, employee_id, date_jour, montant)
+     values ($1,$2,$3,$4,$5,100)`, [jokerFiche, co, siteFiche, partant, jour])
+}
+
+const fiche = await rows(
+  `select * from public.fiche_pointage_mois($1,2026,12)`, [siteFiche])
+const ligneFiche = (nom) => fiche.find((l) => l.nom_prenom === nom)
+ok('la fiche porte les quatre lignes', fiche.length === 4,
+   fiche.map((l) => l.nom_prenom).join(' · '))
+ok('l’agent de toujours couvre le mois entier',
+   ligneFiche('AGENT DE TOUJOURS').debut.toISOString().slice(0, 10) === '2026-12-01'
+   && ligneFiche('AGENT DE TOUJOURS').fin.toISOString().slice(0, 10) === '2026-12-31')
+ok('… celui qui part s’arrête à sa date de sortie',
+   ligneFiche('AGENT QUI PART').fin.toISOString().slice(0, 10) === '2026-12-14')
+ok('… celui qui arrive commence à son embauche',
+   ligneFiche('AGENT QUI ARRIVE').debut.toISOString().slice(0, 10) === '2026-12-15')
+ok('… le remplaçant figure du premier au dernier jour qu’il a tenu',
+   ligneFiche('JOKER DU POSTE').debut.toISOString().slice(0, 10) === '2026-12-15'
+   && ligneFiche('JOKER DU POSTE').fin.toISOString().slice(0, 10) === '2026-12-20')
+ok('… et la fiche dit qui il remplace',
+   ligneFiche('JOKER DU POSTE').remplace === 'AGENT QUI PART')
+ok('… chaque ligne porte son annexe',
+   fiche.every((l) => l.annexe === 'ENTREE PRINCIPALE'))
+
+// Le mois d'avant : le partant y est en entier, l'arrivant pas encore.
+const ficheAvant = await rows(
+  `select * from public.fiche_pointage_mois($1,2026,11)`, [siteFiche])
+ok('le mois d’avant ignore celui qui n’était pas encore là',
+   !ficheAvant.some((l) => l.nom_prenom === 'AGENT QUI ARRIVE'),
+   ficheAvant.map((l) => l.nom_prenom).join(' · '))
+ok('… et porte encore celui qui est parti depuis',
+   ficheAvant.some((l) => l.nom_prenom === 'AGENT QUI PART'))
+
+// La barre de notifications : ce qui a bougé et oblige à réimprimer.
+const bougé = await rows(
+  `select * from public.changements_fiches($1, now() - interval '1 hour')`, [co])
+ok('les changements récents se lisent', bougé.length > 0, String(bougé.length))
+ok('… le remplacement posé y figure',
+   bougé.some((c) => c.quoi === 'remplacement' && c.qui === 'JOKER DU POSTE'),
+   bougé.slice(0, 3).map((c) => `${c.quoi}:${c.qui}`).join(' · '))
+ok('… et l’arrivée aussi',
+   bougé.some((c) => c.quoi === 'arrivee' && c.qui === 'AGENT QUI ARRIVE'))
+
+section('Les relevés du tarif des remplaçants se lisent')
+for (const fichier of ['RELEVE_tarif_remplacants.sql', 'REPRICER_remplacants.sql']) {
+  const texte = fs.readFileSync(path.join(BLOCS, fichier), 'utf8')
+  const morceaux = decouper(texte)
+  let toutPasse = true
+  for (const r of morceaux) {
+    if (!(await reussit(r))) toutPasse = false
+  }
+  ok(`${fichier} se lit d’un bout à l’autre`, toutPasse, `${morceaux.length} morceaux`)
+}
+// Et le script a bien ramené les journées au tarif en vigueur.
+ok('… après le script, plus aucune journée hors tarif sur un mois ouvert',
+   num((await q1(`
+     select count(*) n from public.remplacant_journees j
+       join public.remplacants r on r.id = j.remplacant_id
+      where j.montant <> coalesce(r.tarif_journalier, public.tarif_remplacant_defaut())
+        and not exists (select 1 from public.periodes_paie pp
+                         where pp.company_id = j.company_id
+                           and pp.annee = extract(year from j.date_jour)::int
+                           and pp.mois = extract(month from j.date_jour)::int
+                           and pp.statut = 'paie_validee')`)).n) === 0)
+ok('… et la sauvegarde garde les montants d’avant',
+   num((await q1(`select count(*) n from public.sauvegarde_remplacant_journees`)).n) > 0)
 
 section('Le relevé du pointage douteux se lit')
 const releve = fs.readFileSync(path.join(BLOCS, 'RELEVE_pointage_douteux.sql'), 'utf8')

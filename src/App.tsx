@@ -9,6 +9,8 @@ import ValidationPage from './pages/validator/ValidationPage'
 import EmployesPage from './pages/validator/EmployesPage'
 import SortiesPage from './pages/validator/SortiesPage'
 import RemplacantsPage from './pages/validator/RemplacantsPage'
+import FichesPointagePage from './pages/validator/FichesPointagePage'
+import NotesPage from './pages/NotesPage'
 import AnalyticsPage from './pages/admin/AnalyticsPage'
 import UsersPage from './pages/admin/UsersPage'
 import JournalPage from './pages/admin/JournalPage'
@@ -158,6 +160,18 @@ export default function App() {
                   </RequireRole>
                 }
               />
+              {/* Les feuilles vierges du mois : le bureau et le
+                  personnel les sortent, l'agent n'a rien à y faire. */}
+              <Route
+                path="fiches"
+                element={
+                  <RequireRole roles={['validator', 'admin', 'rh']}>
+                    <FichesPointagePage />
+                  </RequireRole>
+                }
+              />
+              {/* Les notes : chacun les siennes, quel que soit son rôle. */}
+              <Route path="notes" element={<NotesPage />} />
               <Route
                 path="paie"
                 element={

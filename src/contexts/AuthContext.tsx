@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 import { EVENEMENT_SESSION_PERDUE, supabase } from '../lib/supabase'
 import type { Profile } from '../lib/types'
@@ -28,6 +29,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
   const [sessionPerdue, setSessionPerdue] = useState(false)
+  const qc = useQueryClient()
+  // Le compte en place. On s'en souvient pour savoir qu'on en change.
+  const compteEnPlace = useRef<string | null>(null)
 
   // La session perdue ne ferme plus la page : un bandeau le dit, et ce
   // qui est saisi reste à l'écran le temps de reprendre la main.
@@ -53,6 +57,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!data.session) setLoading(false)
     })
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
+      // CHANGER DE COMPTE VIDE TOUT CE QUI A ÉTÉ LU.
+      //
+      // Les réponses sont gardées en cache par clé de requête, et ces
+      // clés ne portent pas le nom de l'utilisateur : « les sociétés »,
+      // « les sites », « peut-pointer ». En se connectant sous un autre
+      // compte, on retrouvait donc les sociétés du précédent — il
+      // fallait fermer l'application pour s'en défaire.
+      const nouveau = s?.user?.id ?? null
+      if (nouveau !== compteEnPlace.current) {
+        compteEnPlace.current = nouveau
+        qc.clear()
+        setProfile(null)
+      }
       setSession(s)
       if (s) setSessionPerdue(false)
       if (!s) {
@@ -72,6 +89,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const expireDans = (s.expires_at ?? 0) * 1000 - Date.now()
         if (expireDans < 5 * 60_000) void supabase.auth.refreshSession()
       })
+      // Les droits changent sans qu'on soit prévenu : un administrateur
+      // ajoute ou retire une société pendant qu'on travaille. On relit
+      // donc ce qui en dépend en revenant sur la page, plutôt que de
+      // laisser l'écran croire ce qu'il savait ce matin.
+      for (const cle of ['companies', 'societes', 'societes-toutes', 'acces-societes',
+                         'peut-pointer', 'societe']) {
+        qc.invalidateQueries({ queryKey: [cle] })
+      }
     }
     document.addEventListener('visibilitychange', auRetour)
     window.addEventListener('focus', auRetour)
@@ -83,7 +108,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (!session) return
+    if (!session) {
+      compteEnPlace.current = null
+      return
+    }
+    compteEnPlace.current = session.user.id
     let cancelled = false
     setLoading(true)
     supabase

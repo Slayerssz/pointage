@@ -11,10 +11,15 @@ export default function CompanySelectPage() {
 
   const { data: companies, isLoading } = useQuery({
     queryKey: ['companies'],
+    // Les droits d'un compte changent pendant qu'il travaille : on
+    // relit la liste en revenant sur l'écran plutôt que de montrer
+    // celle d'il y a une heure.
+    refetchOnWindowFocus: true,
+    staleTime: 0,
     queryFn: async (): Promise<Company[]> => {
-      // Tout le monde voit toutes les sociétés, le personnel compris :
-      // il y tient les dossiers. C'est l'onglet Pointage, et lui seul,
-      // qui se confie société par société.
+      // Chacun ne reçoit que les sociétés qui lui sont confiées : la
+      // règle est tenue par la base (BLOC 59), et un compte sans liste
+      // les voit toutes, comme avant.
       const { data, error } = await supabase.from('companies').select('id, name').order('name')
       if (error) throw error
       return data

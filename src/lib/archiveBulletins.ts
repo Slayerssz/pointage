@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from './supabase'
+import { lireTout } from './pagination'
 import type { Bulletin, SaisieBulletin } from './bulletin'
 
 /**
@@ -45,15 +46,18 @@ export function useBulletinsEmis(companyId: string | undefined) {
     queryKey: ['bulletins-emis', companyId],
     enabled: Boolean(companyId),
     queryFn: async (): Promise<BulletinEmis[]> => {
-      const { data, error } = await supabase
+      // L'archive grossit d'un bulletin par agent et par mois : elle
+      // dépasse le millier au bout d'une année.
+      const data = await lireTout((de, a) => supabase
         .from('bulletins_emis')
         .select(CHAMPS)
         .eq('company_id', companyId!)
         .order('annee', { ascending: false })
         .order('mois', { ascending: false })
         .order('nom_prenom')
-      if (error) throw error
-      return (data ?? []) as unknown as BulletinEmis[]
+        .order('id', { ascending: true })
+        .range(de, a))
+      return data as unknown as BulletinEmis[]
     },
   })
 }

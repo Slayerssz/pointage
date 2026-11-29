@@ -224,7 +224,19 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'compte_pointage_mois')
        and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                     where n.nspname = 'public' and p.proname = 'generer_lignes_paie'
-                      and pg_get_functiondef(p.oid) like '%compte_pointage_mois%'))
+                      and pg_get_functiondef(p.oid) like '%compte_pointage_mois%')),
+  (61, 'Annexes et tarif joker', 'une annexe vide se supprime, le remplaçant vaut 100 DH',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'effectif_annexe')
+       and public.tarif_remplacant_defaut() = 100
+       and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                    where n.nspname = 'public' and p.proname = 'poser_remplacement'
+                      and pg_get_functiondef(p.oid) like '%tarif_remplacant_defaut%')),
+  (62, 'Notes et fiche de pointage', 'chacun ses notes, et la fiche du mois se calcule',
+       exists (select 1 from information_schema.tables
+                where table_schema = 'public' and table_name = 'notes')
+       and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                    where n.nspname = 'public' and p.proname = 'fiche_pointage_mois'))
 )
 select numero,
        bloc,

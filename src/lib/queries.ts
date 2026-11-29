@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { supabase } from './supabase'
+import { lireTout } from './pagination'
 import type { Employee, Pointage, Site, SitePrincipal } from './types'
 
 export const SITE_EMPLOYEES_PAGE = 100
@@ -128,18 +129,20 @@ export function useSiteEmployesTous(
     queryKey: ['site-employes-tous', siteId, depuis],
     enabled: enabled && Boolean(siteId),
     queryFn: async (): Promise<Employee[]> => {
-      let requete = supabase
-        .from('employees')
-        .select('*')
-        .eq('site_id', siteId!)
-        .is('archive_le', null)
-      requete = depuis
-        ? requete.or(`date_sortie.is.null,date_sortie.gte.${depuis}`)
-        : requete.eq('actif', true)
-      const { data, error } = await requete
-        .order('nom_prenom', { ascending: true })
-      if (error) throw error
-      return data as Employee[]
+      return await lireTout<Employee>((de, a) => {
+        let requete = supabase
+          .from('employees')
+          .select('*')
+          .eq('site_id', siteId!)
+          .is('archive_le', null)
+        requete = depuis
+          ? requete.or(`date_sortie.is.null,date_sortie.gte.${depuis}`)
+          : requete.eq('actif', true)
+        return requete
+          .order('nom_prenom', { ascending: true })
+          .order('id', { ascending: true })
+          .range(de, a)
+      })
     },
   })
 }
@@ -163,17 +166,20 @@ export function useEmployesDesAnnexes(
     queryKey: ['employes-des-annexes', cle, depuis],
     enabled: enabled && siteIds.length > 0,
     queryFn: async (): Promise<Employee[]> => {
-      let requete = supabase
-        .from('employees')
-        .select('*')
-        .in('site_id', siteIds)
-        .is('archive_le', null)
-      requete = depuis
-        ? requete.or(`date_sortie.is.null,date_sortie.gte.${depuis}`)
-        : requete.eq('actif', true)
-      const { data, error } = await requete.order('nom_prenom', { ascending: true })
-      if (error) throw error
-      return data as Employee[]
+      return await lireTout<Employee>((de, a) => {
+        let requete = supabase
+          .from('employees')
+          .select('*')
+          .in('site_id', siteIds)
+          .is('archive_le', null)
+        requete = depuis
+          ? requete.or(`date_sortie.is.null,date_sortie.gte.${depuis}`)
+          : requete.eq('actif', true)
+        return requete
+          .order('nom_prenom', { ascending: true })
+          .order('id', { ascending: true })
+          .range(de, a)
+      })
     },
   })
 }
@@ -190,14 +196,20 @@ export function usePointagesDesAnnexes(
     queryKey: ['pointages-des-annexes', cle, debut, fin],
     enabled: enabled && siteIds.length > 0,
     queryFn: async (): Promise<Map<string, Map<string, DayPointage>>> => {
-      const { data, error } = await supabase
+      // Par tranches : un site de quarante agents dépasse les 1 000
+      // lignes d'un mois, et au-delà Supabase coupe sans rien dire.
+      // Le tri est total (employé, jour, puis le plus récent d'abord)
+      // pour que les tranches ne se recouvrent pas.
+      const data = await lireTout<DayPointage>((de, a) => supabase
         .from('pointages')
         .select('id, employee_id, status, photo_path, pointed_at, pointed_on, type_garde, conge_id')
         .in('site_id', siteIds)
         .gte('pointed_on', debut)
         .lte('pointed_on', fin)
+        .order('employee_id', { ascending: true })
+        .order('pointed_on', { ascending: true })
         .order('pointed_at', { ascending: false })
-      if (error) throw error
+        .range(de, a))
       const map = new Map<string, Map<string, DayPointage>>()
       for (const p of data) {
         let days = map.get(p.employee_id)
@@ -238,12 +250,14 @@ export function useRemplacementsDuMois(debut: string, fin: string, enabled = tru
     queryKey: ['remplacements-du-mois', debut, fin],
     enabled,
     queryFn: async (): Promise<Map<string, Map<string, { nom: string; montant: number }>>> => {
-      const { data, error } = await supabase
+      const data = await lireTout((de, a) => supabase
         .from('remplacant_journees')
         .select('employee_id, date_jour, montant, remplacants(nom_prenom)')
         .gte('date_jour', debut)
         .lte('date_jour', fin)
-      if (error) throw error
+        .order('date_jour', { ascending: true })
+        .order('id', { ascending: true })
+        .range(de, a))
       const map = new Map<string, Map<string, { nom: string; montant: number }>>()
       for (const j of data as unknown as {
         employee_id: string | null; date_jour: string; montant: number
@@ -274,13 +288,14 @@ export function useSitePointages(siteId: string, date: string, enabled: boolean)
     queryKey: ['site-pointages', siteId, date],
     enabled,
     queryFn: async (): Promise<Map<string, DayPointage>> => {
-      const { data, error } = await supabase
+      const data = await lireTout<DayPointage>((de, a) => supabase
         .from('pointages')
         .select('id, employee_id, status, photo_path, pointed_at, pointed_on, type_garde, conge_id')
         .eq('site_id', siteId)
         .eq('pointed_on', date)
+        .order('employee_id', { ascending: true })
         .order('pointed_at', { ascending: false })
-      if (error) throw error
+        .range(de, a))
       const map = new Map<string, DayPointage>()
       // Trié du plus récent au plus ancien : on garde le plus récent par employé.
       for (const p of data) if (!map.has(p.employee_id)) map.set(p.employee_id, p)
@@ -301,14 +316,16 @@ export function useSiteWeekPointages(
     queryKey: ['site-week-pointages', siteId, monday],
     enabled,
     queryFn: async (): Promise<Map<string, Map<string, DayPointage>>> => {
-      const { data, error } = await supabase
+      const data = await lireTout<DayPointage>((de, a) => supabase
         .from('pointages')
         .select('id, employee_id, status, photo_path, pointed_at, pointed_on, type_garde, conge_id')
         .eq('site_id', siteId)
         .gte('pointed_on', monday)
         .lte('pointed_on', sunday)
+        .order('employee_id', { ascending: true })
+        .order('pointed_on', { ascending: true })
         .order('pointed_at', { ascending: false })
-      if (error) throw error
+        .range(de, a))
       const map = new Map<string, Map<string, DayPointage>>()
       for (const p of data) {
         let days = map.get(p.employee_id)

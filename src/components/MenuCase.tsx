@@ -328,7 +328,7 @@ export default function MenuCase({
                       {r.matricule != null ? `Mat. ${r.matricule}` : '—'}
                       {r.tarif_journalier != null
                         ? ` · ${r.tarif_journalier} DH / jour`
-                        : ' · au tarif de la personne remplacée'}
+                        : ' · 100 DH / jour'}
                     </span>
                   </button>
                 </li>

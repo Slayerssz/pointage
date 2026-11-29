@@ -43,6 +43,16 @@ const ICONS = {
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
     </svg>
   ),
+  fiches: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" />
+    </svg>
+  ),
+  notes: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 13h8M8 17h5" />
+    </svg>
+  ),
   remplacants: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
@@ -130,6 +140,9 @@ export default function Layout() {
           { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
           { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
+          { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
+            icon: ICONS.fiches },
+          { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
           { to: `/c/${companyId}/feries`, label: 'Jours fériés', icon: ICONS.feries },
           { to: `/c/${companyId}/entreprises`, label: 'Entreprises', icon: ICONS.entreprises },
           { to: `/c/${companyId}/utilisateurs`, label: 'Utilisateurs', icon: ICONS.users },
@@ -150,6 +163,9 @@ export default function Layout() {
             { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
             { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
+            { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
+              icon: ICONS.fiches },
+            { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
           ]
         : profile?.role === 'rh'
           ? [
@@ -159,14 +175,22 @@ export default function Layout() {
                 ? [{ to: `/c/${companyId}/validation`, label: 'Pointage',
                      icon: ICONS.validation, principal: true }]
                 : []),
+              { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
+                icon: ICONS.fiches },
+              { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
             ]
           : profile?.role === 'paie'
             ? [
                 { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
                 { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
+                { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
               ]
-            : [{ to: `/c/${companyId}/pointage`, label: 'Pointage', icon: ICONS.pointage, principal: true }]
+            : [
+                { to: `/c/${companyId}/pointage`, label: 'Pointage', icon: ICONS.pointage,
+                  principal: true },
+                { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+              ]
 
   const enBas = tabs.length <= AU_PLUS_EN_BAS + 1
     ? tabs

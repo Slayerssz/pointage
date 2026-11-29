@@ -315,12 +315,19 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // Les valeurs proposées viennent des lignes du mois : on ne propose que
   // ce qui existe réellement dans cette paie.
   const valeurs = useMemo(() => {
-    const uniq = (f: (l: LignePaie) => string | null) =>
-      [...new Set((lignes ?? []).map(f).filter((v): v is string => Boolean(v)))].sort()
+    const uniq = (f: (l: LignePaie) => string | null, source = lignes ?? []) =>
+      [...new Set(source.map(f).filter((v): v is string => Boolean(v)))].sort()
+    // Les annexes proposées sont celles du site choisi : proposer les
+    // cent annexes de la société quand on en regarde une seule
+    // reviendrait à ne rien proposer du tout.
+    const duPrincipal = filtrePrincipal
+      ? (lignes ?? []).filter((l) => rattachementDe(l) === filtrePrincipal)
+      : (lignes ?? [])
     return {
       principaux: uniq((l) => l.site_principal_nom),
+      annexes: uniq((l) => l.site_nom, duPrincipal),
     }
-  }, [lignes])
+  }, [lignes, filtrePrincipal])
 
   /** Les totaux d'une liste de lignes — c'est ce que le patron veut lire. */
   const totauxDe = (liste: LignePaie[]) => {
@@ -691,11 +698,31 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         {!filtreReglement && valeurs.principaux.length > 0 && (
           <select
             value={filtrePrincipal}
-            onChange={(e) => setFiltrePrincipal(e.target.value)}
+            onChange={(e) => {
+              setFiltrePrincipal(e.target.value)
+              // Changer de site remet l'annexe à zéro : celle d'avant
+              // n'appartient pas forcément au nouveau.
+              setFiltreSite('')
+            }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
           >
             <option value="">Tous les sites principaux</option>
             {valeurs.principaux.map((v) => (
+              <option key={v} value={v}>{v}</option>
+            ))}
+          </select>
+        )}
+
+        {!filtreReglement && valeurs.annexes.length > 0 && (
+          <select
+            value={filtreSite}
+            onChange={(e) => setFiltreSite(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">
+              {filtrePrincipal ? 'Toutes ses annexes' : 'Toutes les annexes'}
+            </option>
+            {valeurs.annexes.map((v) => (
               <option key={v} value={v}>{v}</option>
             ))}
           </select>
