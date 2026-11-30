@@ -44,8 +44,16 @@ const CHOIX = [
   { code: 'AJ', libelle: 'Absent', couleur: 'text-rose-700', fond: 'hover:bg-rose-50' },
 ] as const
 
-/** Un remplacement ne se pose que sur une absence — pas sur un présent. */
-const REMPLACABLES = ['R', 'C', 'M']
+/**
+ * UN REMPLACEMENT SE POSE PARTOUT, SAUF SUR UNE JOURNÉE TRAVAILLÉE.
+ *
+ * La liste d'avant n'autorisait que le repos, le congé et la maladie :
+ * sur un ABSENT — le cas le plus fréquent, celui où le poste est
+ * justement vide — l'option restait grise. On prend donc le problème
+ * par l'autre bout : on ne remplace pas quelqu'un qui est venu, et
+ * c'est la seule interdiction.
+ */
+const JOURNEES_TRAVAILLEES = ['X', 'X05', 'X15', 'XX', 'RT', 'XF']
 
 export default function MenuCase({
   employee,
@@ -169,9 +177,10 @@ export default function MenuCase({
   // sinon le bureau repose la même lettre en croyant la case vide.
   const actuel = pointage && pointage.status !== 'refused' ? pointage.type_garde : null
   const estConge = Boolean(pointage?.conge_id)
-  // Le poste d'un parti doit être tenu : on y pose un remplaçant comme
-  // sur un repos. C'est même le cas le plus fréquent.
-  const remplacable = sorti || REMPLACABLES.includes(String(actuel))
+  // Le poste d'un parti doit être tenu, celui d'un absent aussi, et
+  // celui d'une case encore vide tout autant : on ne refuse que la
+  // journée effectivement travaillée.
+  const remplacable = sorti || !JOURNEES_TRAVAILLEES.includes(String(actuel))
 
   const q = recherche.trim().toLowerCase()
   const liste = (remplacants.data ?? []).filter(
@@ -249,7 +258,7 @@ export default function MenuCase({
                     disabled={!remplacable}
                     title={remplacable
                       ? 'Choisir un remplaçant'
-                      : 'Un remplacement ne se pose que sur un repos, un congé ou une maladie.'}
+                      : 'Cette personne a travaillé ce jour-là : il n’y a personne à remplacer.'}
                     className="w-full px-4 py-2 text-left text-sm font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-40"
                   >
                     Remplacement…

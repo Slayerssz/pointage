@@ -13,13 +13,28 @@ export function useSites(companyId: string | undefined, opts?: { pointageOnly?: 
     queryKey: ['sites', companyId, pointageOnly],
     enabled: Boolean(companyId),
     queryFn: async (): Promise<Site[]> => {
-      let query = supabase
+      // LE POINTAGE NE CACHE PAS UN SITE QUI PORTE QUELQU'UN.
+      //
+      // Le filtre « pointage_actif » faisait disparaître de l'écran des
+      // sites où des agents travaillaient encore — le transfert des
+      // remplaçants avait éteint tous les sites nommés JOKER ou
+      // REMPLACEMENT — et l'on ne pouvait plus les pointer du tout.
+      // La base décide maintenant : éteint ET vide, il disparaît ;
+      // éteint mais occupé, il reste, et l'on voit qu'il est éteint.
+      if (pointageOnly) {
+        const { data, error } = await supabase.rpc('sites_du_pointage', {
+          p_company: companyId,
+        })
+        if (error) throw error
+        return (data ?? []).map((s: Site & { agents_actifs: number }) => ({
+          ...s, company_id: companyId!,
+        })) as Site[]
+      }
+      const { data, error } = await supabase
         .from('sites')
         .select('id, company_id, name, pointage_actif, site_principal_id')
         .eq('company_id', companyId!)
         .order('name')
-      if (pointageOnly) query = query.eq('pointage_actif', true)
-      const { data, error } = await query
       if (error) throw error
       return data
     },
@@ -184,17 +199,30 @@ export function useEmployesDesAnnexes(
   })
 }
 
-/** Les pointages d'un ensemble d'annexes, sur une période. */
-export function usePointagesDesAnnexes(
-  siteIds: string[],
+/**
+ * Les pointages des gens affichés, sur une période.
+ *
+ * ON LES CHERCHE PAR AGENT, ET NON PAR SITE.
+ *
+ * Un pointage porte le site où il a été posé. Déplacer quelqu'un d'une
+ * annexe à une autre ne réécrit pas ses journées passées : elles
+ * gardent l'ancien site. La grille, qui les cherchait par site, ne les
+ * voyait donc plus — « le pointage s'enregistre mais ne s'affiche pas »
+ * — et la case paraissait libre alors qu'une ligne l'occupait déjà.
+ *
+ * Une journée appartient à une personne et à une date. C'est sur ce
+ * couple qu'on la lit.
+ */
+export function usePointagesDesEmployes(
+  employeeIds: string[],
   debut: string,
   fin: string,
   enabled: boolean,
 ) {
-  const cle = [...siteIds].sort().join(',')
+  const cle = [...employeeIds].sort().join(',')
   return useQuery({
     queryKey: ['pointages-des-annexes', cle, debut, fin],
-    enabled: enabled && siteIds.length > 0,
+    enabled: enabled && employeeIds.length > 0,
     queryFn: async (): Promise<Map<string, Map<string, DayPointage>>> => {
       // Par tranches : un site de quarante agents dépasse les 1 000
       // lignes d'un mois, et au-delà Supabase coupe sans rien dire.
@@ -203,7 +231,7 @@ export function usePointagesDesAnnexes(
       const data = await lireTout<DayPointage>((de, a) => supabase
         .from('pointages')
         .select('id, employee_id, status, photo_path, pointed_at, pointed_on, type_garde, conge_id')
-        .in('site_id', siteIds)
+        .in('employee_id', employeeIds)
         .gte('pointed_on', debut)
         .lte('pointed_on', fin)
         .order('employee_id', { ascending: true })

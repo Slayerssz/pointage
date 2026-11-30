@@ -47,8 +47,9 @@ export default function BandeAnnexes({
   const [versAnnexe, setVersAnnexe] = useState('')
 
   const rafraichir = () => {
-    for (const cle of ['sites', 'sites-principaux', 'employes-des-annexes',
-                       'pointages-des-annexes', 'employees', 'site-employes-tous']) {
+    for (const cle of ['sites', 'sites-principaux', 'effectifs-sites',
+                       'employes-des-annexes', 'pointages-des-annexes',
+                       'employees', 'site-employes-tous']) {
       qc.invalidateQueries({ queryKey: [cle] })
     }
   }

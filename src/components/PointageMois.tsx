@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  useEmployesDesAnnexes, usePointagesDesAnnexes, useRemplacementsDuMois,
+  useEmployesDesAnnexes, usePointagesDesEmployes, useRemplacementsDuMois,
 } from '../lib/queries'
 import { JOURS_COURTS, formatDateFr, todayIso } from '../lib/dates'
 import type { Employee, Site } from '../lib/types'
@@ -90,9 +90,29 @@ export default function PointageMois({
 
   // Le mois affiché décide de qui doit y figurer : quelqu'un parti
   // depuis reste sur le mois qu'il a travaillé.
-  const idsAnnexes = annexes.map((a) => a.id)
+  // Les annexes du site, reprises de la liste FRAÎCHE quand on l'a :
+  // rattacher une annexe pendant que la grille est ouverte doit la
+  // faire apparaître sous la grille, et non au prochain démarrage.
+  const annexesVues = useMemo(() => {
+    const aJour = ouvrables?.find(
+      (o) => (principalId && o.principalId === principalId)
+        || (!principalId && o.annexes[0]?.id === annexes[0]?.id),
+    )
+    return aJour?.annexes ?? annexes
+  }, [ouvrables, principalId, annexes])
+
+  const idsAnnexes = annexesVues.map((a) => a.id)
   const employes = useEmployesDesAnnexes(idsAnnexes, true, { depuis: premier })
-  const pointages = usePointagesDesAnnexes(idsAnnexes, premier, dernier, true)
+  // Les journées se cherchent par AGENT : un agent déplacé d'une annexe
+  // à l'autre garde ses journées passées sous l'ancien site, et les
+  // chercher par site les faisait disparaître de la grille.
+  const idsEmployes = useMemo(
+    () => (employes.data ?? []).map((e) => e.id).sort(),
+    [employes.data],
+  )
+  const pointages = usePointagesDesEmployes(
+    idsEmployes, premier, dernier, idsEmployes.length > 0,
+  )
   // Qui a été couvert, quel jour, et par qui.
   const remplacements = useRemplacementsDuMois(premier, dernier, true)
 
@@ -241,6 +261,7 @@ export default function PointageMois({
                           isFuture={d > today}
                           remplacant={remplacements.data?.get(emp.id)?.get(d) ?? null}
                           sorti={Boolean(emp.date_sortie) && d > emp.date_sortie!}
+                          jourDeSortie={emp.date_sortie === d}
                           onClick={() => {
                             if (d > today) return
                             // Une case de quelqu'un de parti s'ouvre aussi :
@@ -249,7 +270,8 @@ export default function PointageMois({
                               employee: emp,
                               // La case appartient à l'annexe de la personne,
                               // qui n'est pas forcément celle qu'on regarde.
-                              site: annexes.find((a) => a.id === emp.site_id) ?? annexes[0],
+                              site: annexesVues.find((a) => a.id === emp.site_id)
+                                ?? annexesVues[0],
                               date: d,
                               pointage: empDays?.get(d) ?? null,
                             })
@@ -267,7 +289,7 @@ export default function PointageMois({
 
       <BandeAnnexes
         principalId={principalId}
-        annexes={annexes}
+        annexes={annexesVues}
         choisie={annexeChoisie}
         onChoisir={setAnnexeChoisie}
         employes={employes.data ?? []}

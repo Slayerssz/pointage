@@ -176,6 +176,12 @@ export function useTotauxPeriode(periodeId: string | undefined) {
 export function usePaieInvalidation(companyId: string | undefined, periodeId?: string) {
   const qc = useQueryClient()
   return () => {
+    // LA PÉRIODE AFFICHÉE D'ABORD. C'est elle qui porte le statut, et
+    // elle se lit sous une autre clé que la liste des périodes : sans
+    // cette ligne, l'administrateur validait le mois et l'écran
+    // continuait d'afficher « en attente de l'administrateur » jusqu'à
+    // ce qu'on recharge la page à la main.
+    qc.invalidateQueries({ queryKey: ['periode-du-mois', companyId] })
     qc.invalidateQueries({ queryKey: ['periodes-paie', companyId] })
     qc.invalidateQueries({ queryKey: ['apercu-mois', companyId] })
     qc.invalidateQueries({ queryKey: ['lignes-paie', periodeId] })

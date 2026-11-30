@@ -6,6 +6,8 @@ import { formatDH } from '../../lib/montants'
 import { lireNombre } from '../../lib/nombreSaisi'
 import { ChampDecimal, EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import { champsManquants } from '../../lib/ficheIncomplete'
+import { useAuth } from '../../contexts/AuthContext'
+import { estAdministrateur } from '../../lib/roles'
 
 /**
  * LES REMPLAÇANTS.
@@ -488,6 +490,9 @@ function FicheRemplacant({
   onClose: () => void
   onEnregistre: () => void
 }) {
+  const { profile } = useAuth()
+  const estAdmin = estAdministrateur(profile?.role)
+  const qc = useQueryClient()
   const [f, setF] = useState({
     nom_prenom: remplacant?.nom_prenom ?? '',
     cin: remplacant?.cin ?? '',
@@ -519,6 +524,27 @@ function FicheRemplacant({
       if (error) throw error
     },
     onSuccess: onEnregistre,
+  })
+
+  /**
+   * Supprimer un remplaçant — administrateur seulement, et la base le
+   * vérifie. Celui qui a déjà couvert des journées est ARCHIVÉ : les
+   * paies sorties portent son nom, et une paie sans nom ne se relit
+   * plus.
+   */
+  const supprimer = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase.rpc('supprimer_remplacant', {
+        p_id: remplacant!.id,
+      })
+      if (error) throw error
+      return data as string
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['remplacants-fiches'] })
+      qc.invalidateQueries({ queryKey: ['remplacants'] })
+      onEnregistre()
+    },
   })
 
   const champ = (label: string, noeud: React.ReactNode, aide?: string) => (
@@ -585,9 +611,13 @@ function FicheRemplacant({
           <div className="sm:col-span-2">
             {champ('Tarif par journée remplacée (DH)', (
               <ChampDecimal value={f.tarif_journalier} onChange={set('tarif_journalier')}
-                            className={cls} placeholder="laisser vide" />
-            ), 'Laissé vide, c’est la journée de la personne remplacée qui s’applique — '
-             + 'couvrir un chef d’équipe n’est pas couvrir un agent.')}
+                            className={`${cls} disabled:bg-slate-50 disabled:text-slate-500`}
+                            disabled={!estAdmin}
+                            placeholder="laisser vide : 100,00 DH" />
+            ), estAdmin
+              ? 'Laissé vide, c’est le tarif commun : 100,00 DH la journée.'
+              : 'Le tarif se fixe par l’administrateur. Laissé vide, c’est 100,00 DH '
+                + 'la journée — le tarif commun.')}
           </div>
           {champ('Mode de règlement', (
             <select value={f.mode_reglement} onChange={(e) => set('mode_reglement')(e.target.value)}
@@ -620,13 +650,28 @@ function FicheRemplacant({
           )}
         </div>
 
-        {enregistrer.error && (
+        {(enregistrer.error || supprimer.error) && (
           <div className="mt-3">
-            <ErrorNote>{(enregistrer.error as Error).message}</ErrorNote>
+            <ErrorNote>{((enregistrer.error ?? supprimer.error) as Error).message}</ErrorNote>
           </div>
+        )}
+        {supprimer.data && (
+          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            {supprimer.data}
+          </p>
         )}
 
         <div className="mt-5 flex justify-end gap-2">
+          {remplacant && estAdmin && (
+            <button
+              onClick={() => supprimer.mutate()}
+              disabled={supprimer.isPending}
+              title="Celui qui a déjà couvert des journées est archivé, pas effacé"
+              className="mr-auto rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
+            >
+              {supprimer.isPending ? '…' : 'Supprimer'}
+            </button>
+          )}
           <button
             onClick={onClose}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"

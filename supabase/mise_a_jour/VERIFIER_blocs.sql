@@ -236,7 +236,14 @@ with attendu (numero, bloc, objet, present) as (
        exists (select 1 from information_schema.tables
                 where table_schema = 'public' and table_name = 'notes')
        and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                    where n.nspname = 'public' and p.proname = 'fiche_pointage_mois'))
+                    where n.nspname = 'public' and p.proname = 'fiche_pointage_mois')),
+  (63, 'Annexes, sites, remplaçants', 'le pointage suit l''agent, les sites cachés reparaissent',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'sites_du_pointage')
+       and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                    where n.nspname = 'public' and p.proname = 'supprimer_remplacant')
+       and exists (select 1 from pg_indexes
+                    where schemaname = 'public' and indexname = 'sites_nom_sous_principal'))
 )
 select numero,
        bloc,

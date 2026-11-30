@@ -1470,9 +1470,12 @@ await refuse('le personnel ne se rattache pas lui-même',
 
 section('Reprendre quelqu’un qui était sorti')
 const aujRep = (await q1(`select (now() at time zone 'Africa/Casablanca')::date::text d`)).d
-const moisRep = aujRep.slice(0, 7)
+// UN MOIS ENTIÈREMENT DERRIÈRE NOUS. Sur le mois courant, l'essai
+// tombait en échec chaque début de mois : le 1er décembre, « le 3 » est
+// encore à venir, et l'on ne pointe pas l'avenir. Janvier 2026 ne sert
+// à aucune autre section et reste ouvert.
+const moisRep = '2026-01'
 const jourRep = (n) => `${moisRep}-${String(n).padStart(2, '0')}`
-const numeroRep = Number(aujRep.slice(8))
 console.log('    aujourd’hui :', aujRep)
 
 await connecte(bureau)
@@ -1482,18 +1485,25 @@ const eRevenant = (await q1(
                                  jour_de_repos, date_embauche)
    values ($1,$2,'REVENANT SAID',777,3000,7,'2024-01-15') returning id`, [co, site])).id
 
-// Il a travaillé les premiers joursPointes du mois, puis il est parti le 3.
-for (let j = 1; j <= 3; j++) {
+// Il a travaillé les premiers jours du mois, puis il est parti.
+//
+// Les premiers jours du mois ne sont pas tous derrière nous : le 1er
+// décembre, « le 3 » est encore à venir, et l'on ne pointe pas
+// l'avenir. On s'arrête donc à aujourd'hui — c'est ce qui faisait
+// échouer cet essai chaque début de mois.
+const dernierJourPointable = 3
+for (let j = 1; j <= dernierJourPointable; j++) {
   if (new Date(jourRep(j) + 'T12:00').getDay() === 0) continue
   await q1(`select public.marquer_present($1,$2::date,'X')`, [eRevenant, jourRep(j)])
 }
 await db.query(`update public.employees set date_sortie=$2, actif=false where id=$1`,
-               [eRevenant, jourRep(3)])
+               [eRevenant, jourRep(dernierJourPointable)])
 const avantReprise = await q1(`select count(*) n from public.pointages where employee_id=$1`, [eRevenant])
 console.log('    pointages avant la reprise :', avantReprise.n)
 
-// Reprise au milieu du mois, sur une AUTRE annexe.
-const dateRetour = jourRep(Math.max(5, numeroRep - 2))
+// Reprise au milieu du mois, sur une AUTRE annexe — jamais après
+// aujourd'hui, et jamais avant son départ.
+const dateRetour = jourRep(5)
 const journeesPosees = num((await q1(`select public.reprendre_employe($1,$2::date,$3) as n`,
                            [eRevenant, dateRetour, siteDeRetour])).n)
 const ficheRevenant = await q1(
@@ -1513,8 +1523,13 @@ ok('ses anciennes journées sont intactes', joursPointes.filter((d) => d <= jour
 ok('rien entre son départ et son retour',
    !joursPointes.some((d) => d > jourRep(3) && d < dateRetour),
    joursPointes.filter((d) => d > jourRep(3) && d < dateRetour).join(' '))
-ok('… et ses journées reprennent au jour du retour',
-   joursPointes.some((d) => d === dateRetour) || new Date(dateRetour + 'T12:00').getDay() === 0,
+// La reprise repointe à partir du retour, mais jamais au-delà du mois
+// courant : rouvrir dix mois de pointage d'un coup n'aurait aucun sens.
+// Sur un retour ancien, les journées reposées sont donc celles du mois
+// en cours.
+ok('… et ses journées reprennent après le retour',
+   joursPointes.every((d) => d <= jourRep(3) || d >= dateRetour)
+   && journeesPosees > 0,
    `posées : ${journeesPosees} · ${joursPointes.filter((d) => d >= dateRetour).join(' ')}`)
 
 await refuse('on ne reprend pas quelqu’un qui n’est pas sorti',
@@ -1844,9 +1859,11 @@ const eAbsent = (await q1(
 const joker1 = (await q1(
   `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
   [JSON.stringify({ nom_prenom: 'JOKER UN', cin: 'GB1', mode_reglement: 'Espece' })])).id
+await connecte(admin)   // fixer un tarif est un geste d'administrateur
 const joker2 = (await q1(
   `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
   [JSON.stringify({ nom_prenom: 'JOKER DEUX', tarif_journalier: '150' })])).id
+await connecte(bureau)
 ok('on enregistre un remplaçant sans société', Boolean(joker1) && Boolean(joker2))
 const ficheJoker = await q1(`select matricule, nom_prenom, actif from public.remplacants where id=$1`, [joker1])
 ok('… il reçoit son matricule', num(ficheJoker.matricule) > 0, String(ficheJoker.matricule))
@@ -2106,10 +2123,17 @@ const poses = num((await q1(
 ok('ses journées du mois sont posées depuis l’embauche', poses === ouvresDuMois,
    `${poses} posées / ${ouvresDuMois} ouvrées`)
 // Plus de jour épargné d'office : la semaine est posée en entier, et
-// le repos se marque ensuite, au jour choisi.
+// le repos se marque ensuite, au jour choisi. On le vérifie en
+// cherchant un jour manquant plutôt qu'un dimanche : le 1er du mois,
+// il n'y a pas encore de dimanche écoulé, et l'essai tombait en échec
+// chaque début de mois.
 ok('… la semaine entière est posée, repos compris',
-   num((await q1(`select count(*) n from public.pointages
-                   where employee_id=$1 and extract(isodow from pointed_on)=7`, [eArrive])).n) > 0)
+   num((await q1(`select count(*) n
+                    from generate_series($2::date, $3::date, interval '1 day') d
+                   where not exists (select 1 from public.pointages p
+                                      where p.employee_id = $1
+                                        and p.pointed_on = d::date)`,
+                 [eArrive, leMois, ceJour])).n) === 0)
 ok('… et rien n’est pointé dans l’avenir',
    num((await q1(`select count(*) n from public.pointages
                    where employee_id=$1 and pointed_on > $2::date`, [eArrive, ceJour])).n) === 0)
@@ -2502,9 +2526,11 @@ ok('aucune fonction ne met à jour une table sans WHERE',
    sansWhere.length === 0, sansWhere.join(' · '))
 
 // Et l'ajout d'un remplaçant passe, matricule compris.
+await connecte(admin)   // le tarif : un geste d'administrateur
 const jokerNeuf = (await q1(
   `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
   [JSON.stringify({ nom_prenom: 'JOKER TOUT NEUF', tarif_journalier: '140' })])).id
+await connecte(bureau)
 const ficheNeuve = await q1(
   `select matricule, nom_prenom, tarif_journalier from public.remplacants where id=$1`,
   [jokerNeuf])
@@ -2517,8 +2543,10 @@ ok('… le suivant prend le numéro d’après',
    num((await q1(`select matricule from public.remplacants where id=$1`,
                  [jokerSuivant])).matricule) === num(ficheNeuve.matricule) + 1)
 // Modifier et archiver ne demandent aucune société.
+await connecte(admin)
 await q1(`select public.enregistrer_remplacant($1, $2::jsonb)`,
          [jokerNeuf, JSON.stringify({ nom_prenom: 'JOKER RENOMME', tarif_journalier: '160' })])
+await connecte(bureau)
 ok('… il se modifie sans société',
    (await q1(`select nom_prenom from public.remplacants where id=$1`, [jokerNeuf]))
      .nom_prenom === 'JOKER RENOMME')
@@ -2838,9 +2866,11 @@ ok('remplacer un chef à 7 800 DH vaut cent dirhams, comme le reste',
                       where remplacant_id=$1 and date_jour='2026-07-14'`, [jokerCent])).montant))
 
 // Un tarif propre, s'il est renseigné, l'emporte toujours.
+await connecte(admin)   // le tarif : un geste d'administrateur
 const jokerSpecial = (await q1(
   `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
   [JSON.stringify({ nom_prenom: 'JOKER A PART', tarif_journalier: '175' })])).id
+await connecte(bureau)
 await q1(`select public.marquer_present($1,'2026-07-15','R')`, [chefPaye])
 await q1(`select public.poser_remplacement($1,$2,'2026-07-15')`, [jokerSpecial, chefPaye])
 ok('… sauf pour qui a un tarif à lui',
@@ -2986,6 +3016,165 @@ ok('… le remplacement posé y figure',
    bougé.slice(0, 3).map((c) => `${c.quoi}:${c.qui}`).join(' · '))
 ok('… et l’arrivée aussi',
    bougé.some((c) => c.quoi === 'arrivee' && c.qui === 'AGENT QUI ARRIVE'))
+
+// ═══════ CHANGER QUELQU'UN D'ANNEXE ═══════
+// Une journée appartient à une personne et à une date. Déplacer
+// quelqu'un d'une annexe à l'autre ne doit rien lui faire perdre — ni
+// à ses voisins.
+
+section('Déplacer un agent d’annexe')
+await connecte(bureau)
+const principalDeplace = (await q1(
+  `select public.creer_site_principal($1,'ATLAS ESSAI') as id`, [co])).id
+const annexeJoker = (await q1(
+  `select public.creer_annexe($1,'JOKER ESSAI') as id`, [principalDeplace])).id
+const annexeVraie = (await q1(
+  `select public.creer_annexe($1,'POSTE NORD') as id`, [principalDeplace])).id
+
+const deplace = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'BOULMZIAN ESSAI',2600,'2024-01-01') returning id`, [co, annexeJoker])).id
+const voisin = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'VOISIN TRANQUILLE',2600,'2024-01-01') returning id`, [co, annexeVraie])).id
+
+for (let j = 1; j <= 6; j++) {
+  await q1(`select public.marquer_present($1,$2::date,'X')`,
+           [deplace, `2025-11-${String(j).padStart(2, '0')}`])
+  await q1(`select public.marquer_present($1,$2::date,'X')`,
+           [voisin, `2025-11-${String(j).padStart(2, '0')}`])
+}
+
+const suivies = num((await q1(
+  `select public.affecter_employe_annexe($1,$2) as n`, [deplace, annexeVraie])).n)
+ok('ses six journées suivent l’agent', suivies === 6, String(suivies))
+ok('… elles portent désormais sa nouvelle annexe',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id=$1 and site_id=$2`, [deplace, annexeVraie])).n) === 6)
+ok('… et plus aucune ne reste sur l’ancienne',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id=$1 and site_id=$2`, [deplace, annexeJoker])).n) === 0)
+ok('… le voisin n’a rien perdu',
+   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                 [voisin])).n) === 6)
+
+// Et pointer après le déménagement ne touche que lui.
+await q1(`select public.marquer_present($1,'2025-11-08','R')`, [deplace])
+ok('pointer après le déménagement ne touche que sa ligne',
+   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                 [voisin])).n) === 6
+   && num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                    [deplace])).n) === 7)
+
+// L'annexe d'origine est maintenant vide de fiches : elle se supprime
+// sans qu'on ait à la rattacher à quoi que ce soit.
+await connecte(admin)
+ok('l’annexe vidée se supprime sans destination',
+   await reussit(`select public.supprimer_site($1, null)`, [annexeJoker]))
+await connecte(bureau)
+
+// ═══════ LES SITES QUI DISPARAISSENT DU POINTAGE ═══════
+// Le transfert des remplaçants a éteint tous les sites nommés JOKER ou
+// REMPLACEMENT. Ceux qui portaient encore quelqu'un sont devenus
+// impointables.
+
+section('Un site éteint qui porte des agents reparaît')
+const siteEteint = (await q1(
+  `select public.creer_annexe($1,'POSTE SUD') as id`, [principalDeplace])).id
+await db.query(`update public.sites set pointage_actif = false where id = $1`, [siteEteint])
+const vraimentVide = (await q1(
+  `select public.creer_annexe($1,'POSTE VIDE') as id`, [principalDeplace])).id
+await db.query(`update public.sites set pointage_actif = false where id = $1`, [vraimentVide])
+await db.query(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'OUBLIE AU POSTE',2600,'2024-01-01')`, [co, siteEteint])
+
+const pointables = await rows(`select * from public.sites_du_pointage($1)`, [co])
+ok('le site éteint qui porte quelqu’un reparaît',
+   pointables.some((s) => s.id === siteEteint), String(pointables.length))
+ok('… avec le compte de ses agents',
+   num(pointables.find((s) => s.id === siteEteint)?.agents_actifs) === 1)
+ok('… et l’on voit qu’il est éteint',
+   pointables.find((s) => s.id === siteEteint)?.pointage_actif === false)
+ok('un site éteint ET vide reste hors du pointage',
+   !pointables.some((s) => s.id === vraimentVide))
+
+await connecte(admin)
+await q1(`select public.allumer_site($1, true)`, [siteEteint])
+ok('l’administrateur le rallume',
+   (await q1(`select pointage_actif from public.sites where id=$1`, [siteEteint]))
+     .pointage_actif === true)
+await connecte(bureau)
+await refuse('le bureau ne rallume pas un site',
+  `select public.allumer_site($1, false)`, [siteEteint], /Action réservée/i)
+
+// ═══════ « CE SITE EXISTE DÉJÀ » ═══════
+// Deux sites principaux peuvent chacun avoir leur « ENTRÉE ». Avant, le
+// nom d'une annexe devait être unique dans toute la société — et un
+// site éteint, invisible, retenait son nom.
+
+section('Le nom d’une annexe vit sous son site')
+const premierLieu = (await q1(
+  `select public.creer_site_principal($1,'LIEU UN') as id`, [co])).id
+const secondLieu = (await q1(
+  `select public.creer_site_principal($1,'LIEU DEUX') as id`, [co])).id
+ok('une annexe « ENTREE » sous le premier',
+   await reussit(`select public.creer_annexe($1,'ENTREE')`, [premierLieu]))
+ok('… et une autre « ENTREE » sous le second',
+   await reussit(`select public.creer_annexe($1,'ENTREE')`, [secondLieu]))
+await refuse('deux « ENTREE » sous le MÊME site, non',
+  `select public.creer_annexe($1,'entree')`, [premierLieu], /a déjà une annexe/i)
+
+// Et le refus nomme ce qui bloque, même quand c'est un site éteint.
+const annexeInvisible = (await q1(
+  `select public.creer_annexe($1,'ANCIEN POSTE') as id`, [premierLieu])).id
+await db.query(`update public.sites set pointage_actif = false where id=$1`, [annexeInvisible])
+await refuse('… et il dit qu’elle est éteinte, donc invisible',
+  `select public.creer_annexe($1,'ANCIEN POSTE')`, [premierLieu], /éteinte/i)
+
+// ═══════ LE REMPLAÇANT : TARIF ET SUPPRESSION ═══════
+section('Le tarif et la suppression d’un remplaçant')
+await connecte(bureau)
+const jokerSansTarif = (await q1(
+  `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
+  [JSON.stringify({ nom_prenom: 'JOKER DU BUREAU' })])).id
+ok('le bureau inscrit un remplaçant', Boolean(jokerSansTarif))
+ok('… sans tarif : ce sera le tarif commun',
+   (await q1(`select tarif_journalier t from public.remplacants where id=$1`,
+             [jokerSansTarif])).t === null)
+await refuse('… mais il ne fixe pas son tarif',
+  `select public.enregistrer_remplacant($1, $2::jsonb)`,
+  [jokerSansTarif, JSON.stringify({ nom_prenom: 'JOKER DU BUREAU', tarif_journalier: '200' })],
+  /administrateur/i)
+await refuse('… et il ne le supprime pas',
+  `select public.supprimer_remplacant($1)`, [jokerSansTarif], /Action réservée/i)
+
+await connecte(admin)
+await q1(`select public.enregistrer_remplacant($1, $2::jsonb)`,
+         [jokerSansTarif, JSON.stringify({ nom_prenom: 'JOKER DU BUREAU', tarif_journalier: '200' })])
+ok('l’administrateur fixe le tarif',
+   num((await q1(`select tarif_journalier t from public.remplacants where id=$1`,
+                 [jokerSansTarif])).t) === 200)
+ok('… et supprime celui qui n’a jamais servi',
+   (await q1(`select public.supprimer_remplacant($1) as r`, [jokerSansTarif])).r === 'supprimé')
+
+// Celui qui a déjà couvert des journées est archivé, pas effacé : son
+// nom figure sur des paies déjà sorties.
+const jokerUtilise = (await q1(
+  `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
+  [JSON.stringify({ nom_prenom: 'JOKER DEJA PAYE' })])).id
+await connecte(bureau)
+await q1(`select public.marquer_present($1,'2025-11-09','R')`, [voisin])
+await q1(`select public.poser_remplacement($1,$2,'2025-11-09')`, [jokerUtilise, voisin])
+await connecte(admin)
+const sortJoker = (await q1(`select public.supprimer_remplacant($1) as r`, [jokerUtilise])).r
+ok('celui qui a servi est archivé, pas effacé', /archivé/.test(sortJoker), sortJoker)
+ok('… sa fiche existe toujours',
+   num((await q1(`select count(*) n from public.remplacants where id=$1`, [jokerUtilise])).n) === 1)
+ok('… et sa journée de paie est intacte',
+   num((await q1(`select count(*) n from public.remplacant_journees where remplacant_id=$1`,
+                 [jokerUtilise])).n) === 1)
+await connecte(bureau)
 
 section('Les relevés du tarif des remplaçants se lisent')
 for (const fichier of ['RELEVE_tarif_remplacants.sql', 'REPRICER_remplacants.sql']) {

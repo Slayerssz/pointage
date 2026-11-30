@@ -27,6 +27,7 @@ export function DayCell({
   isFuture,
   remplacant,
   sorti,
+  jourDeSortie,
   onClick,
   large = false,
 }: {
@@ -36,6 +37,8 @@ export function DayCell({
   remplacant?: { nom: string; montant: number } | null
   /** La personne avait déjà quitté ce jour-là. */
   sorti?: boolean
+  /** CE jour est sa date de sortie : son dernier jour. */
+  jourDeSortie?: boolean
   onClick: () => void
   /** Dans une carte de téléphone, la case prend toute sa colonne. */
   large?: boolean
@@ -96,13 +99,24 @@ export function DayCell({
     title = `${title.split(' — ')[0]} — remplacé par ${remplacant.nom}`
   }
 
+  // LE JOUR DE LA SORTIE SE VOIT, lui aussi. La case suivante porte ⊘,
+  // mais le départ, c'est CE jour-là : un liseré rouge le marque sans
+  // effacer la lettre, puisque la journée a bien été travaillée et
+  // qu'elle est payée.
+  if (jourDeSortie) {
+    title = `${title.split(' — ')[0]} — dernier jour : sorti ce jour-là`
+    if (!pointage) label = '⊘'
+  }
+
   return (
     <button
       onClick={onClick}
       title={title}
       className={`inline-flex items-center justify-center rounded-lg font-bold transition hover:scale-110 ${
         large ? 'h-10 w-full text-sm' : 'h-7 w-8 text-xs'
-      } ${cls} ${remplacant ? 'ring-2 ring-amber-400 ring-offset-1' : ''}`}
+      } ${cls} ${remplacant ? 'ring-2 ring-amber-400 ring-offset-1' : ''} ${
+        jourDeSortie ? 'ring-2 ring-red-500 ring-offset-1' : ''
+      }`}
     >
       {label}
     </button>

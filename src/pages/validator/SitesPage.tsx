@@ -80,6 +80,27 @@ export default function SitesPage() {
     e ? e.en_poste + e.sortis + e.archives : 0
   const enPoste = (id: string) => effectifs?.get(id)?.en_poste ?? 0
 
+  /**
+   * Remettre une annexe dans le pointage, ou l'en retirer.
+   *
+   * Le transfert des remplaçants avait éteint tous les sites nommés
+   * JOKER ou REMPLACEMENT : ceux qui portaient encore des agents sont
+   * devenus impointables, sans que rien ne le dise. On le voit, et on
+   * le défait d'un clic.
+   */
+  const allumer = useMutation({
+    mutationFn: async (v: { id: string; actif: boolean }) => {
+      const { error } = await supabase.rpc('allumer_site', {
+        p_site: v.id, p_actif: v.actif,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['sites'] })
+      qc.invalidateQueries({ queryKey: ['effectifs-sites'] })
+    },
+  })
+
   const lier = useMutation({
     mutationFn: async (principalId: string | null) => {
       const { error } = await supabase.rpc('lier_annexes', {
@@ -89,7 +110,10 @@ export default function SitesPage() {
       if (error) throw error
     },
     onSuccess: () => {
+      // « sites » couvre les deux listes : celle de cette page et celle
+      // du pointage, qui se lit sous la même clé avec pointageOnly.
       qc.invalidateQueries({ queryKey: ['sites'] })
+      qc.invalidateQueries({ queryKey: ['sites-principaux'] })
       setSelection(new Set())
       setCible('')
     },
@@ -230,6 +254,22 @@ export default function SitesPage() {
                           {estAdmin && (
                             <span className="flex shrink-0 gap-1">
                               <button
+                                onClick={() => allumer.mutate({
+                                  id: a.id, actif: a.pointage_actif === false,
+                                })}
+                                disabled={allumer.isPending}
+                                title={a.pointage_actif === false
+                                  ? 'Remettre cette annexe dans le pointage'
+                                  : 'La retirer du pointage'}
+                                className={`rounded-lg border px-2 py-1 text-xs ${
+                                  a.pointage_actif === false
+                                    ? 'border-amber-300 bg-amber-50 text-amber-700'
+                                    : 'border-slate-300 bg-white text-slate-500'
+                                }`}
+                              >
+                                {a.pointage_actif === false ? 'Rallumer' : 'Éteindre'}
+                              </button>
+                              <button
                                 onClick={() => setAnnexeEditee(a)}
                                 title="Renommer"
                                 className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
@@ -295,9 +335,9 @@ export default function SitesPage() {
         </div>
       )}
 
-      {lier.error && (
+      {(lier.error || allumer.error) && (
         <div className="mb-3">
-          <ErrorNote>{lier.error.message}</ErrorNote>
+          <ErrorNote>{(lier.error ?? allumer.error)!.message}</ErrorNote>
         </div>
       )}
 
