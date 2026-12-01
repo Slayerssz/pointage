@@ -13,6 +13,7 @@ const src = fs.readFileSync('src/lib/fichePointage.ts', 'utf8')
 const { code } = await transformWithOxc(src, 'm.ts', { lang: 'ts' })
 const {
   joursDeLaLigne, joursDuMois, mentionPeriode, periodePartielle, rangerLignes, lettreDuJour,
+  lignesDuJour, joursDuMoisIso, jourEnToutesLettres,
 } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
 
 let P = 0, F = 0
@@ -84,6 +85,48 @@ console.log('\n  ── La lettre du jour ────────────�
 // 1er décembre 2026 : un mardi.
 ok('le 1er décembre 2026 est un mardi', lettreDuJour(2026, 12, 1) === 'M')
 ok('le 6 décembre 2026 est un dimanche', lettreDuJour(2026, 12, 6) === 'D')
+
+console.log('\n  ── La feuille d’UN jour ──────────────────────────────────────')
+
+// Le papier est journalier : chaque feuille ne porte que les gens
+// présents au tableau ce jour-là.
+const equipe = [
+  { personne_id: 'a', ligne_type: 'agent', nom_prenom: 'TOUJOURS LA',
+    debut: '2026-12-01', fin: '2026-12-31' },
+  { personne_id: 'b', ligne_type: 'agent', nom_prenom: 'PARTI LE 14',
+    debut: '2026-12-01', fin: '2026-12-14' },
+  { personne_id: 'c', ligne_type: 'remplacant', nom_prenom: 'LE JOKER',
+    debut: '2026-12-15', fin: '2026-12-20', remplace: 'PARTI LE 14' },
+  { personne_id: 'd', ligne_type: 'agent', nom_prenom: 'ARRIVE LE 18',
+    debut: '2026-12-18', fin: '2026-12-31' },
+]
+const noms = (jour) => lignesDuJour(equipe, jour).map((l) => l.nom_prenom).sort().join(' · ')
+
+ok('le 10 : les deux qui sont là', noms('2026-12-10') === 'PARTI LE 14 · TOUJOURS LA',
+   noms('2026-12-10'))
+ok('le 14 : son dernier jour, il y est encore',
+   noms('2026-12-14').includes('PARTI LE 14'), noms('2026-12-14'))
+ok('le 15 : il n’y est plus, le remplaçant oui',
+   noms('2026-12-15') === 'LE JOKER · TOUJOURS LA', noms('2026-12-15'))
+ok('le 18 : l’arrivant paraît, le remplaçant tient encore',
+   noms('2026-12-18') === 'ARRIVE LE 18 · LE JOKER · TOUJOURS LA', noms('2026-12-18'))
+ok('le 25 : le remplaçant a fini', noms('2026-12-25') === 'ARRIVE LE 18 · TOUJOURS LA',
+   noms('2026-12-25'))
+ok('une date horodatée se lit pareil',
+   lignesDuJour(equipe, '2026-12-10T00:00:00.000Z').length === 2)
+
+ok('décembre fait trente et une feuilles', joursDuMoisIso(2026, 12).length === 31)
+ok('… la première est le 1er', joursDuMoisIso(2026, 12)[0] === '2026-12-01')
+ok('… la dernière le 31', joursDuMoisIso(2026, 12).at(-1) === '2026-12-31')
+ok('février 2026 en fait vingt-huit', joursDuMoisIso(2026, 2).length === 28)
+
+// L'en-tête de la feuille : « Lundi 02/11/2026 », comme sur le papier.
+ok('la date s’écrit en toutes lettres',
+   jourEnToutesLettres('2026-11-02') === 'Lundi 02/11/2026',
+   jourEnToutesLettres('2026-11-02'))
+ok('… et le dimanche se dit dimanche',
+   jourEnToutesLettres('2026-12-06') === 'Dimanche 06/12/2026',
+   jourEnToutesLettres('2026-12-06'))
 
 console.log('\n' + '═'.repeat(68))
 console.log(F === 0

@@ -1,288 +1,243 @@
-import { MOIS_FR } from './dates'
 import { enteteDe } from './entetes'
 import { chargerImage } from './chargerImage'
-import {
-  joursDeLaLigne, joursDuMois, lettreDuJour, mentionPeriode, rangerLignes,
-  type LigneFiche,
-} from './fichePointage'
+import { jourEnToutesLettres, lignesDuJour, type LigneFiche } from './fichePointage'
 
 /**
- * LA FICHE DE POINTAGE DU MOIS, TRACÉE — PAS PHOTOGRAPHIÉE.
+ * LA FICHE DE CONTRÔLE DU JOUR, TRACÉE — PAS PHOTOGRAPHIÉE.
  *
- * Elle reprend le papier que le groupe utilise déjà : le logo en haut à
- * gauche, le titre au milieu, le tableau des agents, et en bas le cadre
- * des remarques et le « contrôlé par ». Ce qui change, c'est qu'elle
- * couvre le MOIS entier au lieu d'une seule journée — une colonne par
- * jour, vide, à remplir au stylo.
+ * Une feuille par jour et par site, vierge, qu'on affiche au poste et
+ * que le superviseur remplit au stylo : l'heure de passage, la
+ * signature de l'agent, sa remarque s'il en a une. En fin de mois il
+ * en rapporte trente ou trente et une.
  *
- * Trois choses sont volontairement laissées en blanc, parce qu'elles
- * s'écrivent à la main au poste : l'heure de passage, la signature de
- * l'agent (c'est la case du jour), et tout le cadre du superviseur.
+ * Elle est donc dessinée pour la main, pas pour l'écran : portrait,
+ * colonnes larges, lignes hautes. Tout ce qui se remplit est laissé en
+ * blanc — on n'imprime jamais ce que le logiciel croit savoir de la
+ * journée, puisque c'est justement ce que la feuille va constater.
+ *
+ * Ce qu'elle porte, en revanche, est juste à la seconde où on
+ * l'imprime : qui travaille ce jour-là sur ce site. Un agent entré le
+ * 15 n'est pas sur la feuille du 14 ; un agent sorti le 14 n'est pas
+ * sur celle du 15 ; le remplaçant n'y est que les jours qu'il a tenus.
  */
 
-/** La page A4 à l'italienne : trente et une colonnes n'entrent pas autrement. */
-const MARGE = 8
-const LARGEUR_PAGE = 297
-const HAUTEUR_PAGE = 210
+const MARGE = 10
+const LARGEUR_PAGE = 210
+const HAUTEUR_PAGE = 297
 
-/** Les colonnes de gauche, avant la grille des jours. */
-const COL_NUM = 8
-const COL_NOM = 48
-const COL_PERIODE = 13
-/** Et celle de droite, pour un mot du superviseur sur la ligne même. */
-const COL_OBS = 18
+/** Les colonnes, dans l'ordre du papier du groupe. Total : 190 mm. */
+const COLONNES = [
+  { cle: 'num', titre: 'N°', largeur: 10 },
+  { cle: 'nom', titre: 'NOM & PRÉNOM', largeur: 54 },
+  { cle: 'site', titre: 'SITE / ANNEXE', largeur: 34 },
+  { cle: 'periode', titre: 'PÉRIODE', largeur: 16 },
+  { cle: 'heure', titre: 'HEURE', largeur: 16 },
+  { cle: 'signature', titre: 'SIGNATURE', largeur: 36 },
+  { cle: 'remarque', titre: 'REMARQUE', largeur: 24 },
+] as const
 
-const LIGNE_H = 7.4
-/** Ce qu'il faut garder en bas pour le cadre des remarques. */
-const PIED = 34
+/** Haut pour la main : on écrit mal dans six millimètres. */
+const LIGNE_H = 11
+/** Ce qu'on garde en bas pour le cadre du superviseur. */
+const PIED = 42
+/** Ce que prend l'en-tête de page. */
+const ENTETE_H = 32
 
-export interface FichePourPdf {
+export interface FicheDuJour {
   societe: string
   sitePrincipal: string | null
   annexe: string
-  annee: number
-  mois: number
+  /** Le jour, en ISO. */
+  jour: string
   lignes: LigneFiche[]
 }
 
-/** Largeur d'une colonne de jour, pour le mois donné. */
-export function largeurJour(annee: number, mois: number): number {
-  const n = joursDuMois(annee, mois)
-  const dispo = LARGEUR_PAGE - 2 * MARGE - COL_NUM - COL_NOM - COL_PERIODE - COL_OBS
-  return dispo / n
+/** Combien de lignes tiennent sur une page. */
+export function lignesParPage(): number {
+  return Math.max(1, Math.floor((HAUTEUR_PAGE - MARGE - PIED - ENTETE_H) / LIGNE_H))
 }
 
-export async function dessinerFichePointage(fiches: FichePourPdf[]) {
+export async function dessinerFichesDuJour(fiches: FicheDuJour[]) {
   const { jsPDF } = await import('jspdf')
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+
+  // Un logo par société, chargé une seule fois.
+  const logos = new Map<string, string | null>()
+  for (const f of fiches) {
+    if (logos.has(f.societe)) continue
+    const entete = enteteDe(f.societe)
+    logos.set(f.societe, entete.logo ? await chargerImage(entete.logo) : null)
+  }
 
   let premiere = true
   for (const fiche of fiches) {
-    const rangees = rangerLignes(fiche.lignes)
-    const n = joursDuMois(fiche.annee, fiche.mois)
-    const lj = largeurJour(fiche.annee, fiche.mois)
-
-    // Un logo chargé une fois par société, s'il y en a un.
-    const entete = enteteDe(fiche.societe)
-    // chargerImage rend les octets en data URL : jsPDF ne va rien
-    // chercher sur le réseau lui-même.
-    const logo = entete.logo ? await chargerImage(entete.logo) : null
-
-    // De quoi tenir sur une page ; au-delà, on enchaîne les pages avec
-    // le même en-tête — le papier se lit pareil.
-    const parPage = Math.max(
-      1, Math.floor((HAUTEUR_PAGE - MARGE - PIED - 46) / LIGNE_H),
-    )
-    const pages = Math.max(1, Math.ceil(rangees.length / parPage))
+    const duJour = lignesDuJour(fiche.lignes, fiche.jour)
+    const parPage = lignesParPage()
+    const pages = Math.max(1, Math.ceil(duJour.length / parPage))
 
     for (let p = 0; p < pages; p++) {
       if (!premiere) doc.addPage()
       premiere = false
-      const tranche = rangees.slice(p * parPage, (p + 1) * parPage)
-      let y = enTete(doc, fiche, logo, pages > 1 ? `${p + 1}/${pages}` : null)
-      y = grille(doc, fiche, tranche, y, n, lj)
-      pied(doc, y)
+      const tranche = duJour.slice(p * parPage, (p + 1) * parPage)
+      const y = enTete(doc, fiche, logos.get(fiche.societe) ?? null,
+                       pages > 1 ? `${p + 1}/${pages}` : null)
+      const bas = tableau(doc, tranche, y, p * parPage)
+      pied(doc, bas)
     }
   }
 
   return doc
 }
 
-/** Le haut de la feuille : logo, titre, société, site et mois. */
 function enTete(
   doc: import('jspdf').jsPDF,
-  fiche: FichePourPdf,
+  fiche: FicheDuJour,
   logo: string | null,
   pagination: string | null,
 ): number {
   if (logo) {
-    // Le rapport du logo est inconnu ici : on borne la boîte et jsPDF
-    // s'y adapte. Une image absente ne fait pas échouer la fiche.
-    try { doc.addImage(logo, 'PNG', MARGE, MARGE, 30, 13) } catch { /* sans logo */ }
+    try { doc.addImage(logo, 'PNG', MARGE, MARGE - 2, 28, 12) } catch { /* sans logo */ }
   }
 
-  doc.setFont('helvetica', 'bold').setFontSize(14)
-  doc.text('FICHE DE POINTAGE MENSUELLE', LARGEUR_PAGE / 2, MARGE + 6, { align: 'center' })
+  doc.setFont('helvetica', 'bold').setFontSize(13)
+  doc.text('FICHE DE CONTRÔLE QUOTIDIEN DES AGENTS',
+           LARGEUR_PAGE / 2, MARGE + 4, { align: 'center' })
 
   doc.setFont('helvetica', 'normal').setFontSize(10)
-  const lieu = [fiche.sitePrincipal, fiche.annexe]
-    .filter((x) => x && x.trim()).join(' — ')
-  doc.text(lieu.toUpperCase(), LARGEUR_PAGE / 2, MARGE + 12, { align: 'center' })
+  const lieu = [fiche.sitePrincipal, fiche.annexe].filter((x) => x && x.trim()).join(' — ')
+  doc.text(lieu.toUpperCase(), LARGEUR_PAGE / 2, MARGE + 10, { align: 'center' })
 
+  // La date en toutes lettres : c'est elle qu'on cherche dans une pile
+  // de trente feuilles.
   doc.setFont('helvetica', 'bold').setFontSize(11)
-  doc.text(
-    `${MOIS_FR[fiche.mois - 1].toUpperCase()} ${fiche.annee}`,
-    LARGEUR_PAGE - MARGE, MARGE + 6, { align: 'right' },
-  )
-  doc.setFont('helvetica', 'normal').setFontSize(8.5)
-  doc.text(fiche.societe.toUpperCase(), LARGEUR_PAGE - MARGE, MARGE + 11, { align: 'right' })
-  if (pagination) {
-    doc.text(`page ${pagination}`, LARGEUR_PAGE - MARGE, MARGE + 15, { align: 'right' })
-  }
+  doc.text(jourEnToutesLettres(fiche.jour), LARGEUR_PAGE / 2, MARGE + 17,
+           { align: 'center' })
 
-  // Ce que les lettres veulent dire, pour qui remplit au stylo.
-  doc.setFontSize(7.5).setTextColor(90)
-  doc.text(
-    'À remplir au stylo — X présent · XX deux gardes · RT repos travaillé · R repos · '
-    + 'A absent · M maladie · C congé. Cases barrées : hors période.',
-    MARGE, MARGE + 19,
-  )
+  doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(90)
+  doc.text(fiche.societe.toUpperCase(), LARGEUR_PAGE - MARGE, MARGE + 2, { align: 'right' })
+  if (pagination) {
+    doc.text(`page ${pagination}`, LARGEUR_PAGE - MARGE, MARGE + 7, { align: 'right' })
+  }
   doc.setTextColor(0)
 
-  return MARGE + 22
+  return MARGE + ENTETE_H - 10
 }
 
-/** Le tableau : l'en-tête des jours, puis une ligne par personne. */
-function grille(
+function tableau(
   doc: import('jspdf').jsPDF,
-  fiche: FichePourPdf,
-  rangees: LigneFiche[],
+  lignes: LigneFiche[],
   yDepart: number,
-  n: number,
-  lj: number,
+  decalage: number,
 ): number {
   const x0 = MARGE
-  const xJours = x0 + COL_NUM + COL_NOM + COL_PERIODE
-  const xObs = xJours + n * lj
-  const xFin = xObs + COL_OBS
   let y = yDepart
 
-  // ── L'en-tête : deux bandes, la lettre du jour puis son numéro.
-  const hEntete = 9
+  // ── L'en-tête du tableau
+  const hEntete = 8
   doc.setFillColor(238, 240, 243)
-  doc.rect(x0, y, xFin - x0, hEntete, 'F')
-  doc.setDrawColor(60).setLineWidth(0.3)
-  doc.rect(x0, y, xFin - x0, hEntete)
+  doc.rect(x0, y, 190, hEntete, 'F')
+  doc.setDrawColor(40).setLineWidth(0.4)
+  doc.rect(x0, y, 190, hEntete)
 
-  doc.setFont('helvetica', 'bold').setFontSize(8)
-  doc.text('N°', x0 + COL_NUM / 2, y + 6, { align: 'center' })
-  doc.text('NOM & PRÉNOM', x0 + COL_NUM + 2, y + 6)
-  // « PÉRIODE » ne tient pas dans treize millimètres à huit points :
-  // il mordait sur la première colonne de jour.
-  doc.setFontSize(6.5)
-  doc.text('PÉRIODE', x0 + COL_NUM + COL_NOM + COL_PERIODE / 2, y + 6, { align: 'center' })
-  doc.text('REMARQUE', xObs + COL_OBS / 2, y + 6, { align: 'center' })
-  doc.setFontSize(8)
-
-  doc.setFontSize(6)
-  for (let j = 1; j <= n; j++) {
-    const x = xJours + (j - 1) * lj
-    doc.setFont('helvetica', 'normal')
-    doc.text(lettreDuJour(fiche.annee, fiche.mois, j), x + lj / 2, y + 3.5,
-             { align: 'center' })
-    doc.setFont('helvetica', 'bold')
-    doc.text(String(j), x + lj / 2, y + 7.5, { align: 'center' })
-  }
-  // Les filets verticaux de l'en-tête
-  doc.setLineWidth(0.1).setDrawColor(130)
-  for (let j = 0; j <= n; j++) {
-    const x = xJours + j * lj
-    doc.line(x, y, x, y + hEntete)
-  }
-  doc.setDrawColor(60).setLineWidth(0.3)
-  for (const x of [x0 + COL_NUM, x0 + COL_NUM + COL_NOM, xJours, xObs]) {
-    doc.line(x, y, x, y + hEntete)
+  doc.setFont('helvetica', 'bold').setFontSize(7.5)
+  let x = x0
+  for (const c of COLONNES) {
+    doc.text(c.titre, x + c.largeur / 2, y + 5.3, { align: 'center' })
+    if (x > x0) doc.line(x, y, x, y + hEntete)
+    x += c.largeur
   }
   y += hEntete
 
-  // ── Les lignes
-  rangees.forEach((ligne, i) => {
-    const estJoker = ligne.ligne_type !== 'agent'
-    const jours = joursDeLaLigne(ligne, fiche.annee, fiche.mois)
-    const mention = mentionPeriode(ligne, fiche.annee, fiche.mois)
+  // ── Les lignes, hautes et vides
+  lignes.forEach((ligne, i) => {
+    const joker = ligne.ligne_type !== 'agent'
+    doc.setDrawColor(40).setLineWidth(0.3)
+    doc.rect(x0, y, 190, LIGNE_H)
 
-    if (i % 2 === 1) {
-      doc.setFillColor(248, 249, 250)
-      doc.rect(x0, y, xFin - x0, LIGNE_H, 'F')
+    let xc = x0
+    for (const c of COLONNES) {
+      if (xc > x0) {
+        doc.setLineWidth(0.3)
+        doc.line(xc, y, xc, y + LIGNE_H)
+      }
+      xc += c.largeur
     }
 
-    doc.setDrawColor(60).setLineWidth(0.2)
-    doc.rect(x0, y, xFin - x0, LIGNE_H)
+    doc.setFont('helvetica', 'normal').setTextColor(0).setFontSize(9)
+    doc.text(String(decalage + i + 1), x0 + COLONNES[0].largeur / 2, y + 7,
+             { align: 'center' })
 
-    doc.setTextColor(0).setFont('helvetica', 'normal').setFontSize(8)
-    doc.text(String(i + 1), x0 + COL_NUM / 2, y + 5, { align: 'center' })
-
-    // Le nom, et sous lui ce qui le précise : la période quand elle est
-    // partielle, et « remplace X » pour un joker.
-    const nom = ligne.nom_prenom.length > 30
-      ? ligne.nom_prenom.slice(0, 29) + '…' : ligne.nom_prenom
-    const precision = [
-      estJoker ? `remplaçant${ligne.remplace ? ` de ${ligne.remplace}` : ''}` : null,
-      mention || null,
-    ].filter(Boolean).join(' · ')
-
-    if (precision) {
-      doc.setFontSize(7.6)
-      doc.text(nom, x0 + COL_NUM + 2, y + 3.4)
-      doc.setFontSize(5.6).setTextColor(100)
-      const court = precision.length > 46 ? precision.slice(0, 45) + '…' : precision
-      doc.text(court, x0 + COL_NUM + 2, y + 6.4)
+    // Le nom, et sous lui ce qui le précise.
+    const xNom = x0 + COLONNES[0].largeur + 2
+    const nom = ligne.nom_prenom.length > 32
+      ? ligne.nom_prenom.slice(0, 31) + '…' : ligne.nom_prenom
+    if (joker) {
+      doc.setFontSize(8.5)
+      doc.text(nom, xNom, y + 5)
+      doc.setFontSize(6).setTextColor(110)
+      doc.text(`remplaçant${ligne.remplace ? ` de ${ligne.remplace}` : ''}`.slice(0, 40),
+               xNom, y + 8.6)
       doc.setTextColor(0)
     } else {
-      doc.setFontSize(8)
-      doc.text(nom, x0 + COL_NUM + 2, y + 5)
+      doc.setFontSize(9)
+      doc.text(nom, xNom, y + 7)
     }
 
-    // La période (jour / nuit) se remplit au stylo : la qualification
-    // n'en dit rien de sûr, et une case fausse est pire qu'une case vide.
-    doc.setFontSize(7)
+    doc.setFontSize(8).setTextColor(60)
+    const xSite = x0 + COLONNES[0].largeur + COLONNES[1].largeur + 2
+    doc.text((ligne.annexe ?? '').slice(0, 22), xSite, y + 7)
+    doc.setTextColor(0)
 
-    // Les cases du mois
-    for (let j = 0; j < n; j++) {
-      const x = xJours + j * lj
-      if (!jours[j]) {
-        // Hors période : grisée et barrée.
-        doc.setFillColor(226, 228, 231)
-        doc.rect(x, y, lj, LIGNE_H, 'F')
-        doc.setDrawColor(150).setLineWidth(0.15)
-        doc.line(x + 0.6, y + LIGNE_H - 0.6, x + lj - 0.6, y + 0.6)
-      }
-      doc.setDrawColor(150).setLineWidth(0.1)
-      doc.line(x, y, x, y + LIGNE_H)
-    }
-
-    doc.setDrawColor(60).setLineWidth(0.3)
-    for (const x of [x0 + COL_NUM, x0 + COL_NUM + COL_NOM, xJours, xObs]) {
-      doc.line(x, y, x, y + LIGNE_H)
-    }
-
+    // PÉRIODE, HEURE, SIGNATURE, REMARQUE restent vides : c'est la
+    // feuille qui les recueille, au stylo.
     y += LIGNE_H
   })
+
+  // On remplit la page de lignes vierges : il en arrive toujours un
+  // qu'on n'attendait pas, et un formulaire à moitié vide invite à
+  // écrire dans la marge.
+  while (y + LIGNE_H <= HAUTEUR_PAGE - PIED - 4) {
+    doc.setDrawColor(150).setLineWidth(0.2)
+    doc.rect(x0, y, 190, LIGNE_H)
+    let xc = x0
+    for (const c of COLONNES) {
+      if (xc > x0) doc.line(xc, y, xc, y + LIGNE_H)
+      xc += c.largeur
+    }
+    y += LIGNE_H
+  }
 
   return y
 }
 
-/** Le bas : le cadre des remarques et le contrôleur, tous deux au stylo. */
-function pied(doc: import('jspdf').jsPDF, yApresTableau: number) {
-  const y = Math.max(yApresTableau + 6, HAUTEUR_PAGE - PIED)
-  const largeurCadre = 150
+function pied(doc: import('jspdf').jsPDF, yApres: number) {
+  const y = Math.max(yApres + 8, HAUTEUR_PAGE - PIED)
 
   doc.setFont('helvetica', 'bold').setFontSize(8).setTextColor(0)
-  doc.text('REMARQUES DU SUPERVISEUR', MARGE + 2, y + 4)
-  doc.setDrawColor(60).setLineWidth(0.3)
-  doc.rect(MARGE, y, largeurCadre, 24)
-  // Des lignes d'écriture : on écrit droit sans y penser.
-  doc.setDrawColor(200).setLineWidth(0.1)
-  for (const dy of [11, 17, 23]) {
-    doc.line(MARGE + 2, y + dy, MARGE + largeurCadre - 2, y + dy)
-  }
+  doc.text('REMARQUE GÉNÉRALE', MARGE + 2, y + 5)
+  doc.setDrawColor(40).setLineWidth(0.3)
+  doc.rect(MARGE, y, 110, 30)
+  doc.setDrawColor(205).setLineWidth(0.1)
+  for (const dy of [12, 19, 26]) doc.line(MARGE + 2, y + dy, MARGE + 108, y + dy)
 
-  const xDroite = MARGE + largeurCadre + 10
-  doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(0)
-  doc.text('Contrôlé par :', xDroite, y + 6)
-  doc.setDrawColor(120).setLineWidth(0.2)
-  doc.line(xDroite + 24, y + 6.5, LARGEUR_PAGE - MARGE, y + 6.5)
-  doc.text('Date :', xDroite, y + 14)
-  doc.line(xDroite + 24, y + 14.5, LARGEUR_PAGE - MARGE, y + 14.5)
-  doc.text('Signature & cachet :', xDroite, y + 22)
-  doc.line(xDroite + 34, y + 22.5, LARGEUR_PAGE - MARGE, y + 22.5)
+  // Le superviseur signe : son nom, sa signature, et de la place.
+  const xD = MARGE + 118
+  doc.setFont('helvetica', 'bold').setFontSize(8).setTextColor(0)
+  doc.text('CONTRÔLÉ PAR', xD + 36, y + 5, { align: 'center' })
+  doc.setDrawColor(40).setLineWidth(0.3)
+  doc.rect(xD, y, 72, 30)
+  doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(70)
+  doc.text('Nom :', xD + 2, y + 12)
+  doc.text('Signature :', xD + 2, y + 20)
+  doc.setDrawColor(205).setLineWidth(0.1)
+  doc.line(xD + 14, y + 12.5, xD + 70, y + 12.5)
+  doc.setTextColor(0)
 }
 
-/** Enregistre le fichier. Un nom qui dit le site et le mois. */
-export async function enregistrerFichePointagePdf(
-  fiches: FichePourPdf[],
+export async function enregistrerFichesDuJourPdf(
+  fiches: FicheDuJour[],
   nomFichier: string,
 ) {
-  const doc = await dessinerFichePointage(fiches)
+  const doc = await dessinerFichesDuJour(fiches)
   doc.save(`${nomFichier}.pdf`)
 }

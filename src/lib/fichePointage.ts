@@ -94,6 +94,38 @@ export function mentionPeriode(
   return `du ${de} au ${a}`
 }
 
+/**
+ * Les lignes à faire figurer sur la fiche D'UN JOUR : celles dont la
+ * période couvre ce jour-là. L'agent entré le 15 n'est pas sur la
+ * feuille du 14, celui qui est parti le 14 n'est pas sur celle du 15,
+ * et le remplaçant n'y est que les jours qu'il a tenus.
+ */
+export function lignesDuJour<T extends Pick<LigneFiche, 'debut' | 'fin'>>(
+  lignes: T[],
+  jour: string,
+): T[] {
+  const j = jour.slice(0, 10)
+  return lignes.filter((l) => {
+    const debut = (l.debut ?? '').slice(0, 10)
+    const fin = (l.fin ?? '').slice(0, 10)
+    return (!debut || j >= debut) && (!fin || j <= fin)
+  })
+}
+
+/** Les jours d'un mois, en ISO : la série des feuilles à imprimer. */
+export function joursDuMoisIso(annee: number, mois: number): string[] {
+  return Array.from({ length: joursDuMois(annee, mois) },
+                    (_, i) => jourIso(annee, mois, i + 1))
+}
+
+/** « Lundi 02/11/2026 » — l'en-tête de la feuille du jour. */
+export function jourEnToutesLettres(iso: string): string {
+  const JOURS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi']
+  const d = new Date(iso.slice(0, 10) + 'T12:00:00')
+  const [a, m, j] = iso.slice(0, 10).split('-')
+  return `${JOURS[d.getDay()]} ${j}/${m}/${a}`
+}
+
 /** Les initiales du jour de la semaine, pour la ligne des dates. */
 export const JOURS_LETTRE = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
 
