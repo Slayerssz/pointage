@@ -1,3 +1,4 @@
+import type React from 'react'
 import type { DayPointage, SiteEmployee } from '../lib/queries'
 import type { Site } from '../lib/types'
 import { gardeCouleur, gardeLabel, gardeSymbole } from '../lib/gardes'
@@ -20,6 +21,8 @@ export interface CellSelection {
   site: Site
   date: string
   pointage: DayPointage | null
+  /** Le point cliqué, pour ouvrir le menu sous le curseur. */
+  ancre?: { x: number; y: number }
 }
 
 export function DayCell({
@@ -39,7 +42,8 @@ export function DayCell({
   sorti?: boolean
   /** CE jour est sa date de sortie : son dernier jour. */
   jourDeSortie?: boolean
-  onClick: () => void
+  /** Le point cliqué : le menu s'ouvre là, comme un clic droit. */
+  onClick: (e: React.MouseEvent) => void
   /** Dans une carte de téléphone, la case prend toute sa colonne. */
   large?: boolean
 }) {

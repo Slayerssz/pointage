@@ -287,11 +287,13 @@ export default function PointageMois({
                           remplacant={remplacements.data?.get(emp.id)?.get(d) ?? null}
                           sorti={Boolean(emp.date_sortie) && d > emp.date_sortie!}
                           jourDeSortie={emp.date_sortie === d}
-                          onClick={() => {
+                          onClick={(ev) => {
                             if (d > today) return
                             // Une case de quelqu'un de parti s'ouvre aussi :
                             // remplacement, ou annulation de la sortie.
                             setSelection({
+                              // Là où la main vient de cliquer.
+                              ancre: { x: ev.clientX, y: ev.clientY },
                               employee: emp,
                               // La case appartient à l'annexe de la personne,
                               // qui n'est pas forcément celle qu'on regarde.
@@ -327,6 +329,7 @@ export default function PointageMois({
 
       {selection && (
         <MenuCase
+          ancre={selection.ancre}
           employee={selection.employee}
           site={selection.site}
           date={selection.date}

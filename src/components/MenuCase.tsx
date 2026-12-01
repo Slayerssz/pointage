@@ -1,18 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { useRemplacants } from '../lib/queries'
 import { formatDateFr } from '../lib/dates'
 import type { DayPointage, SiteEmployee } from '../lib/queries'
 import type { Site } from '../lib/types'
+import { gardeCouleur, gardeSymbole } from '../lib/gardes'
 import { ErrorNote } from './ui'
 
 /**
- * LE MENU D'UNE CASE.
+ * LE MENU D'UNE CASE — AU CURSEUR, COMME UN CLIC DROIT.
  *
  * Pointer, c'est répéter le même geste trois cents fois par mois. Une
- * fenêtre qui s'ouvre, se lit et se referme à chaque case était un
- * écran de trop : on choisit ici d'un seul clic, sur place.
+ * fenêtre au milieu de l'écran, qu'il faut chercher des yeux puis
+ * revenir à sa case, coûtait un aller-retour à chaque clic. Le menu
+ * s'ouvre donc SOUS LE CURSEUR, là où la main est déjà.
+ *
+ * Il se replie tout seul près des bords — jamais une option hors de
+ * l'écran — se ferme sur Échap ou sur un clic à côté, et chaque ligne
+ * porte sa lettre : « X · Présent », de la couleur qu'aura la case.
+ * Une frappe au clavier suffit : X, D (deux gardes), T (repos
+ * travaillé), R, M, C, A.
  *
  * REMPLACEMENT ne s'offre que sur un repos, un congé ou une maladie :
  * on ne remplace pas quelqu'un qui est venu. Il ouvre alors la liste
@@ -35,13 +43,13 @@ import { ErrorNote } from './ui'
  * pointages qui les portent gardent leur valeur, on n'en crée plus.
  */
 const CHOIX = [
-  { code: 'X', libelle: 'Présent', couleur: 'text-emerald-700', fond: 'hover:bg-emerald-50' },
-  { code: 'XX', libelle: 'Deux gardes', couleur: 'text-emerald-800', fond: 'hover:bg-emerald-50' },
-  { code: 'RT', libelle: 'Repos travaillé', couleur: 'text-teal-700', fond: 'hover:bg-teal-50' },
-  { code: 'R', libelle: 'Repos', couleur: 'text-blue-700', fond: 'hover:bg-blue-50' },
-  { code: 'M', libelle: 'Malade', couleur: 'text-violet-700', fond: 'hover:bg-violet-50' },
-  { code: 'C', libelle: 'Congé', couleur: 'text-sky-700', fond: 'hover:bg-sky-50' },
-  { code: 'AJ', libelle: 'Absent', couleur: 'text-rose-700', fond: 'hover:bg-rose-50' },
+  { code: 'X', libelle: 'Présent', touche: 'x', fond: 'hover:bg-emerald-50' },
+  { code: 'XX', libelle: 'Deux gardes', touche: 'd', fond: 'hover:bg-emerald-50' },
+  { code: 'RT', libelle: 'Repos travaillé', touche: 't', fond: 'hover:bg-teal-50' },
+  { code: 'R', libelle: 'Repos', touche: 'r', fond: 'hover:bg-blue-50' },
+  { code: 'M', libelle: 'Malade', touche: 'm', fond: 'hover:bg-violet-50' },
+  { code: 'C', libelle: 'Congé', touche: 'c', fond: 'hover:bg-sky-50' },
+  { code: 'AJ', libelle: 'Absent', touche: 'a', fond: 'hover:bg-rose-50' },
 ] as const
 
 /**
@@ -62,6 +70,7 @@ export default function MenuCase({
   pointage,
   remplacant,
   sorti = false,
+  ancre = null,
   onFerme,
 }: {
   employee: SiteEmployee
@@ -72,6 +81,8 @@ export default function MenuCase({
   remplacant: { nom: string; montant: number } | null
   /** La personne était déjà partie ce jour-là. */
   sorti?: boolean
+  /** Où le clic a eu lieu : le menu s'ouvre là. */
+  ancre?: { x: number; y: number } | null
   onFerme: () => void
 }) {
   const qc = useQueryClient()
@@ -188,14 +199,70 @@ export default function MenuCase({
       || String(r.matricule ?? '').includes(q)),
   )
 
+  // ── Où le poser ────────────────────────────────────────────────
+  //
+  // Sous le curseur, et replié vers l'intérieur quand il n'y a plus la
+  // place : un menu dont la dernière ligne tombe hors de l'écran ne
+  // vaut pas mieux que pas de menu. On mesure APRÈS le rendu, avant
+  // que le navigateur ne peigne — sinon on le verrait sauter.
+  const boite = useRef<HTMLDivElement>(null)
+  const [pose, setPose] = useState<{ left: number; top: number } | null>(null)
+
+  useLayoutEffect(() => {
+    if (!ancre || !boite.current) return
+    const MARGE = 8
+    const r = boite.current.getBoundingClientRect()
+    const l = Math.max(MARGE, Math.min(ancre.x + 4, window.innerWidth - r.width - MARGE))
+    const t = ancre.y + 4 + r.height > window.innerHeight - MARGE
+      ? Math.max(MARGE, ancre.y - r.height - 4)
+      : ancre.y + 4
+    setPose({ left: l, top: t })
+  }, [ancre, vue, liste.length, erreur])
+
+  // ── Le clavier ─────────────────────────────────────────────────
+  //
+  // Échap ferme — ou revient au menu quand on est dans une sous-vue.
+  // Sur le menu, la lettre de l'option suffit : X, D, T, R, M, C, A.
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (vue === 'menu') onFerme()
+        else setVue('menu')
+        return
+      }
+      if (vue !== 'menu' || sorti || estConge) return
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const choix = CHOIX.find((c) => c.touche === e.key.toLowerCase())
+      if (choix) {
+        e.preventDefault()
+        poser.mutate(choix.code)
+      }
+    }
+    window.addEventListener('keydown', touche)
+    return () => window.removeEventListener('keydown', touche)
+  }, [vue, sorti, estConge, poser, onFerme])
+
   return (
-    <div className="modale fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4"
-         onClick={onFerme}>
+    // La couche transparente attrape le clic à côté. Pas de voile
+    // sombre : on doit continuer de voir la grille derrière, c'est
+    // elle qu'on est en train de remplir.
+    <div className="modale fixed inset-0 z-[60]" onClick={onFerme}>
       <div
-        className="w-full max-w-xs overflow-hidden rounded-2xl bg-white shadow-2xl"
+        ref={boite}
+        style={pose
+          ? { position: 'fixed', left: pose.left, top: pose.top }
+          : ancre
+            // Le premier rendu sert à la mesure : on le pose hors de
+            // vue plutôt que de le laisser clignoter au mauvais endroit.
+            ? { position: 'fixed', left: -9999, top: 0 }
+            : undefined}
+        className={`w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl ${
+          ancre ? '' : 'mx-auto mt-24 max-w-xs'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="border-b border-slate-100 px-4 py-2.5">
+        <div className="border-b border-slate-100 px-3 py-2">
           <p className="truncate text-sm font-semibold text-slate-900">{employee.nom_prenom}</p>
           <p className="text-xs text-slate-500">{site.name} · {formatDateFr(date)}</p>
         </div>
@@ -228,10 +295,20 @@ export default function MenuCase({
                   <button
                     disabled={estConge || poser.isPending}
                     onClick={() => poser.mutate(c.code)}
-                    className={`flex w-full items-center justify-between px-4 py-2 text-left text-sm font-medium disabled:opacity-40 ${c.couleur} ${c.fond}`}
+                    className={`flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm disabled:opacity-40 ${c.fond}`}
                   >
-                    {c.libelle}
-                    {actuel === c.code && <span className="text-xs">●</span>}
+                    {/* La pastille a la couleur qu'aura la case : on
+                        reconnaît l'option sans lire la ligne. */}
+                    <span className={`flex h-5 w-7 shrink-0 items-center justify-center rounded text-[10px] font-bold ${gardeCouleur(c.code)}`}>
+                      {gardeSymbole(c.code)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-slate-700">{c.libelle}</span>
+                    {actuel === c.code && (
+                      <span className="shrink-0 text-xs text-slate-500">●</span>
+                    )}
+                    <span className="shrink-0 text-[10px] text-slate-300 uppercase">
+                      {c.touche}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -245,7 +322,7 @@ export default function MenuCase({
                   <button
                     onClick={() => retirerRemplacement.mutate()}
                     disabled={retirerRemplacement.isPending}
-                    className="flex w-full items-center justify-between px-4 py-2 text-left text-sm font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-40"
+                    className="flex w-full items-center justify-between px-3 py-1.5 text-left text-sm font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-40"
                   >
                     <span className="min-w-0 truncate">
                       Remplacé par {remplacant.nom}
@@ -259,7 +336,7 @@ export default function MenuCase({
                     title={remplacable
                       ? 'Choisir un remplaçant'
                       : 'Cette personne a travaillé ce jour-là : il n’y a personne à remplacer.'}
-                    className="w-full px-4 py-2 text-left text-sm font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-40"
+                    className="w-full px-3 py-1.5 text-left text-sm font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-40"
                   >
                     Remplacement…
                   </button>
@@ -272,7 +349,7 @@ export default function MenuCase({
                   <button
                     onClick={() => effacer.mutate()}
                     disabled={effacer.isPending}
-                    className="w-full px-4 py-2 text-left text-sm font-medium text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+                    className="w-full px-3 py-1.5 text-left text-sm font-medium text-slate-500 hover:bg-slate-100 disabled:opacity-40"
                   >
                     Effacer la journée
                   </button>
@@ -284,7 +361,7 @@ export default function MenuCase({
                 <li>
                   <button
                     onClick={() => setVue('annulation')}
-                    className="w-full px-4 py-2 text-left text-sm font-semibold text-amber-700 hover:bg-amber-50"
+                    className="w-full px-3 py-1.5 text-left text-sm font-semibold text-amber-700 hover:bg-amber-50"
                   >
                     Annuler la sortie…
                   </button>
@@ -293,7 +370,7 @@ export default function MenuCase({
                 <li>
                   <button
                     onClick={() => setVue('sortie')}
-                    className="w-full px-4 py-2 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
+                    className="w-full px-3 py-1.5 text-left text-sm font-semibold text-red-600 hover:bg-red-50"
                   >
                     Sortie…
                   </button>
