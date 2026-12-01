@@ -250,7 +250,17 @@ with attendu (numero, bloc, objet, present) as (
                   and pg_get_functiondef(p.oid) like '%''XX'',''RT'',''XF''%')
        and exists (select 1 from information_schema.columns
                     where table_schema = 'public' and table_name = 'employees'
-                      and column_name = 'jours_travail'))
+                      and column_name = 'jours_travail')),
+  (65, 'Raccourcis, permissions, postes', 'le « + », les sections et les PC enregistrés',
+       exists (select 1 from information_schema.tables
+                where table_schema = 'public' and table_name = 'raccourcis_pointage')
+       and exists (select 1 from information_schema.tables
+                    where table_schema = 'public' and table_name = 'permissions_sections')
+       and exists (select 1 from information_schema.tables
+                    where table_schema = 'public' and table_name = 'postes_connexion')
+       and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                    where n.nspname = 'public' and p.proname = 'marquer_present'
+                      and pg_get_functiondef(p.oid) like '%exiger_section%'))
 )
 select numero,
        bloc,

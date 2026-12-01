@@ -3292,6 +3292,204 @@ ok('la paie ne tient pas encore compte des jours de travail',
 await connecte(bureau)
 await q1(`select public.definir_jours_travail(null,$1,null)`, [site])
 
+// ═══════ LE RACCOURCI DE POINTAGE ═══════
+// Vingt-six clics pour une information qu'on connaissait le 1er du
+// mois. Le raccourci les écrit — des X et des R ordinaires, jamais un
+// montant — et s'efface devant la moindre saisie à la main.
+
+section('Les raccourcis de pointage')
+await connecte(admin)
+const raccourci26 = (await q1(
+  `select id from public.raccourcis_pointage order by ordre limit 1`)).id
+ok('« 26 jours (dimanche repos) » existe d’office', Boolean(raccourci26))
+const r26 = await q1(`select * from public.raccourcis_pointage where id=$1`, [raccourci26])
+ok('… vingt-six jours visés', num(r26.jours_cible) === 26)
+ok('… le dimanche en repos', String(r26.jours_repos) === '7', String(r26.jours_repos))
+
+const raccourci22 = (await q1(
+  `select public.enregistrer_raccourci(null,'22 jours (ven. + dim.)',22,'X','{5,7}',true,2) as id`)).id
+ok('l’administrateur en crée un second', Boolean(raccourci22))
+await connecte(bureau)
+await refuse('le bureau n’en crée pas',
+  `select public.enregistrer_raccourci(null,'Essai',26,'X','{7}',true,9)`, [],
+  /Action réservée/i)
+await connecte(admin)
+await refuse('un raccourci ne pose pas d’absence',
+  `select public.enregistrer_raccourci(null,'Absent partout',26,'AJ','{}',true,9)`, [],
+  /journées travaillées/i)
+
+// ── Poser le raccourci sur UN agent, et sur lui seul
+section('Le mois se remplit tout seul')
+await connecte(bureau)
+const eProg = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT PROGRAMME',2600,'2024-01-01') returning id`, [co, site])).id
+const eVoisin = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'VOISIN NON PROGRAMME',2600,'2024-01-01') returning id`, [co, site])).id
+
+// Une journée déjà saisie à la main : elle ne doit jamais être écrasée.
+const laVeille = (await q1(
+  `select ((now() at time zone 'Africa/Casablanca')::date - 1)::text d`)).d
+await q1(`select public.marquer_present($1,$2::date,'M')`, [eProg, laVeille])
+
+await q1(`select public.programmer_agent($1,$2)`, [eProg, raccourci26])
+const posees = await rows(
+  `select pointed_on::text d, type_garde from public.pointages
+    where employee_id=$1 order by 1`, [eProg])
+ok('les journées écoulées sont posées', posees.length > 1, String(posees.length))
+ok('… la maladie saisie à la main est intacte',
+   posees.find((p) => p.d === laVeille)?.type_garde === 'M',
+   String(posees.find((p) => p.d === laVeille)?.type_garde))
+ok('… les dimanches sont en repos',
+   posees.filter((p) => new Date(p.d + 'T12:00').getDay() === 0)
+     .every((p) => p.type_garde === 'R'))
+ok('… les autres jours en présent',
+   posees.filter((p) => p.d !== laVeille && new Date(p.d + 'T12:00').getDay() !== 0)
+     .every((p) => p.type_garde === 'X'))
+ok('… rien n’est posé dans l’avenir',
+   posees.every((p) => p.d <= (new Date().toISOString().slice(0, 10))))
+ok('le voisin n’a rien reçu',
+   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                 [eVoisin])).n) === 0)
+ok('… et les jours de travail de l’agent suivent le raccourci',
+   num((await q1(`select jours_travail j from public.employees where id=$1`, [eProg])).j) === 26)
+
+// Relancer ne double rien.
+const avantRelance = num((await q1(
+  `select count(*) n from public.pointages where employee_id=$1`, [eProg])).n)
+await q1(`select public.appliquer_programmations($1)`, [co])
+ok('relancer la pose ne double aucune journée',
+   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                 [eProg])).n) === avantRelance, String(avantRelance))
+
+// Arrêter : ce qui est posé reste, rien de neuf ne s'écrit.
+const arretees = num((await q1(
+  `select public.arreter_programmation($1) as n`, [eProg])).n)
+ok('on arrête la programmation d’un clic', arretees === 1)
+ok('… et ce qui était posé reste',
+   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                 [eProg])).n) === avantRelance)
+ok('… elle ne figure plus parmi les agents programmés',
+   (await rows(`select * from public.agents_programmes()`))
+     .every((a) => a.employee_id !== eProg))
+
+// Un agent sorti arrête d'être pointé tout seul.
+const eSortant = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'PROGRAMME PUIS SORTI',2600,'2024-01-01') returning id`, [co, site])).id
+await q1(`select public.programmer_agent($1,$2)`, [eSortant, raccourci26])
+// La sortie, par le vrai geste : elle retire les journées d'après.
+await q1(`select public.sortir_employe_depuis($1,$2::date - 2)`, [eSortant, laVeille])
+await q1(`select public.appliquer_programmations($1)`, [co])
+ok('un agent sorti n’est plus pointé au-delà de son départ',
+   num((await q1(`select count(*) n from public.pointages p
+                   join public.employees e on e.id = p.employee_id
+                  where p.employee_id=$1 and p.pointed_on > e.date_sortie`,
+                 [eSortant])).n) === 0)
+
+// L'avertissement avant de toucher à un raccourci.
+await connecte(admin)
+await q1(`select public.programmer_agent($1,$2)`, [eVoisin, raccourci22])
+ok('on sait combien d’agents suivent un raccourci',
+   num((await q1(`select public.agents_du_raccourci($1) n`, [raccourci22])).n) === 1)
+const sortRaccourci = (await q1(
+  `select public.supprimer_raccourci($1) as r`, [raccourci22])).r
+ok('… et le supprimer arrête leur programmation sans rien effacer',
+   /programmation\(s\) arrêtée/.test(sortRaccourci), sortRaccourci)
+ok('… les journées déjà posées restent',
+   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                 [eVoisin])).n) > 0)
+
+// ═══════ LES PERMISSIONS PAR SECTION ═══════
+section('Les sections confiées')
+await connecte(admin)
+ok('les neuf sections sont inscrites',
+   (await rows(`select * from public.sections_logiciel`)).length === 9)
+await connecte(rh)
+ok('un compte sans liste garde tout ce que son rôle lui donnait',
+   (await q1(`select public.peut_voir_section('pointage') v`)).v === true)
+
+await connecte(admin)
+await q1(`select public.admin_definir_sections($1, array['employes','notes'])`, [rh])
+await connecte(rh)
+ok('on lui confie deux sections',
+   (await q1(`select public.peut_voir_section('employes') v`)).v === true
+   && (await q1(`select public.peut_voir_section('notes') v`)).v === true)
+ok('… et il perd les autres',
+   (await q1(`select public.peut_voir_section('paie') v`)).v === false)
+ok('… ce que son menu lit en une fois',
+   (await rows(`select * from public.mes_sections() where ouverte`)).length === 2)
+
+// Et surtout : la base refuse l'écriture, pas seulement le menu.
+// Les remplaçants ne lui ont PAS été confiés : la base refuse, même si
+// son rôle l'y autoriserait.
+await refuse('écrire dans une section non confiée est refusé EN BASE',
+  `select public.enregistrer_remplacant(null, $1::jsonb)`,
+  [JSON.stringify({ nom_prenom: 'JOKER INTERDIT' })], /confiée/i)
+ok('… alors qu’une section confiée s’écrit normalement',
+   await reussit(`select public.enregistrer_note(null,'Essai','Texte',null)`))
+
+await connecte(admin)
+await q1(`select public.admin_definir_sections($1, array['employes','notes','remplacants'])`, [rh])
+await connecte(rh)
+ok('… et la section rendue rouvre l’écriture',
+   await reussit(`select public.enregistrer_remplacant(null, $1::jsonb)`,
+                 [JSON.stringify({ nom_prenom: 'JOKER AUTORISE' })]))
+
+await connecte(admin)
+await refuse('un administrateur ne se retire pas ses propres sections',
+  `select public.admin_definir_sections($1, array['notes'])`, [admin],
+  /administrateur ouvre toutes/i)
+await refuse('une section inventée est refusée',
+  `select public.admin_definir_sections($1, array['tresorerie'])`, [rh], /n'existe pas/i)
+// On rend tout au personnel pour la suite de l'audit.
+await q1(`select public.admin_definir_sections($1, array[]::text[])`, [rh])
+
+// ═══════ LES POSTES DE TRAVAIL ═══════
+section('Les postes de travail')
+await connecte(bureau)
+const premier = await q1(
+  `select * from public.annoncer_poste('poste-du-bureau','Chrome / Windows')`)
+ok('le premier poste d’un compte est autorisé d’office', premier.autorise === true)
+ok('… et il est noté comme nouveau', premier.connu === false)
+
+const encoreLui = await q1(`select * from public.annoncer_poste('poste-du-bureau', null)`)
+ok('… il est reconnu la fois suivante', encoreLui.connu === true)
+ok('… et compté', num((await q1(
+   `select connexions n from public.postes_connexion
+     where empreinte='poste-du-bureau'`)).n) === 2)
+
+const second = await q1(
+  `select * from public.annoncer_poste('poste-inconnu','Firefox / Mac')`)
+ok('un second poste attend l’administrateur', second.autorise === false)
+ok('… en mode « signaler » par défaut', second.mode === 'signaler')
+
+await connecte(admin)
+const listePostes = await rows(`select * from public.admin_postes($1)`, [bureau])
+ok('l’administrateur voit les deux postes du compte', listePostes.length === 2,
+   String(listePostes.length))
+const aAutoriser = listePostes.find((p) => !p.autorise)
+await q1(`select public.admin_decider_poste($1, true, 'PC du bureau 2')`, [aAutoriser.id])
+ok('… il en autorise un', (await q1(
+   `select autorise a from public.postes_connexion where id=$1`, [aAutoriser.id])).a === true)
+await q1(`select public.admin_decider_poste($1, false, null)`, [aAutoriser.id])
+
+// En mode « bloquer », le poste refusé n'écrit plus.
+await q1(`select public.admin_mode_postes('bloquer')`)
+await connecte(bureau)
+await q1(`select public.annoncer_poste('poste-inconnu', null)`)
+await refuse('en mode « bloquer », un poste refusé n’écrit rien',
+  `select public.enregistrer_note(null,'Depuis un poste inconnu','Texte',null)`, [],
+  /poste n'est pas autorisé|poste n’est pas autorisé/i)
+await q1(`select public.annoncer_poste('poste-du-bureau', null)`)
+ok('… et depuis son poste habituel, il écrit de nouveau',
+   await reussit(`select public.enregistrer_note(null,'Depuis son poste','Texte',null)`))
+
+await connecte(admin)
+await q1(`select public.admin_mode_postes('signaler')`)
+await connecte(bureau)
+
 section('Les relevés du tarif des remplaçants se lisent')
 for (const fichier of ['RELEVE_tarif_remplacants.sql', 'REPRICER_remplacants.sql']) {
   const texte = fs.readFileSync(path.join(BLOCS, fichier), 'utf8')

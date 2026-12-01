@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer, useSociete } from '../lib/queries'
 import { estAdministrateur, estAuDessus } from '../lib/roles'
@@ -41,6 +43,12 @@ const ICONS = {
   sorties: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+    </svg>
+  ),
+  parametres: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.34.4.62.73.79" />
     </svg>
   ),
   fiches: (
@@ -115,11 +123,25 @@ const ICONS = {
 
 export default function Layout() {
   const { companyId } = useParams()
-  const { profile, signOut, sessionPerdue, reprendreSession } = useAuth()
+  const { profile, signOut, sessionPerdue, reprendreSession, poste } = useAuth()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
 
   const { data: company } = useSociete(companyId)
+  // Les sections confiées à ce compte. Sans réponse — ou sans aucune
+  // ligne en base — tout reste ouvert, comme avant ce réglage.
+  const { data: sections } = useQuery({
+    queryKey: ['mes-sections'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('mes_sections')
+      if (error) throw error
+      const m = new Map<string, boolean>()
+      for (const s of (data ?? []) as { code: string; ouverte: boolean }[]) {
+        m.set(s.code, s.ouverte)
+      }
+      return m
+    },
+  })
   // Le personnel ne pointe que les sociétés qu'on lui a confiées :
   // ailleurs, l'onglet ne lui est pas montré du tout.
   const { data: peutPointer } = usePeutPointer(companyId)
@@ -151,6 +173,8 @@ export default function Layout() {
           ...(auDessus
             ? [{ to: `/c/${companyId}/journal`, label: 'Journal', icon: ICONS.journal }]
             : []),
+          // Tout à droite, après le reste : ce qui règle le logiciel.
+          { to: `/c/${companyId}/parametres`, label: 'Paramètres', icon: ICONS.parametres },
         ]
       : profile?.role === 'validator'
         ? [
@@ -192,10 +216,22 @@ export default function Layout() {
                 { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
               ]
 
-  const enBas = tabs.length <= AU_PLUS_EN_BAS + 1
-    ? tabs
-    : tabs.filter((t) => t.principal).slice(0, AU_PLUS_EN_BAS)
-  const dansLeMenu = tabs.filter((t) => !enBas.includes(t))
+  /** La section d'un onglet, d'après son adresse. */
+  const sectionDe = (to: string) => to.split('/').pop() ?? ''
+  const CORRESPONDANCE: Record<string, string> = {
+    employes: 'employes', sorties: 'sorties', remplacants: 'remplacants',
+    validation: 'pointage', pointage: 'pointage', paie: 'paie',
+    bulletins: 'bulletins', sites: 'sites', fiches: 'fiches', notes: 'notes',
+  }
+  const onglets = tabs.filter((t) => {
+    const code = CORRESPONDANCE[sectionDe(t.to)]
+    return !code || (sections?.get(code) ?? true)
+  })
+
+  const enBas = onglets.length <= AU_PLUS_EN_BAS + 1
+    ? onglets
+    : onglets.filter((t) => t.principal).slice(0, AU_PLUS_EN_BAS)
+  const dansLeMenu = onglets.filter((t) => !enBas.includes(t))
   // « Plus » s'allume quand c'est derrière lui que se trouve la page ouverte.
   const ailleurs = dansLeMenu.some((t) => pathname.startsWith(t.to))
 
@@ -330,6 +366,7 @@ export default function Layout() {
 
       <main className="min-w-0 flex-1 px-4 pb-24 pt-18 md:ml-60 md:px-8 md:pb-10 md:pt-8">
         {sessionPerdue && <BandeauSession onReprendre={reprendreSession} />}
+        {poste && !poste.autorise && <BandeauPoste mode={poste.mode} />}
         <Outlet />
       </main>
     </div>
@@ -369,6 +406,31 @@ function BandeauSession({ onReprendre }: { onReprendre: () => Promise<boolean> }
       >
         {enCours ? '…' : 'Reprendre la main'}
       </button>
+    </div>
+  )
+}
+
+/**
+ * CE POSTE N'EST PAS ENCORE AUTORISÉ.
+ *
+ * En mode « signaler », c'est un simple avertissement : le travail
+ * continue, et l'administrateur voit le poste apparaître dans ses
+ * paramètres. En mode « bloquer », la base refuse les écritures — on le
+ * dit ici plutôt que de laisser découvrir le refus au premier clic.
+ */
+function BandeauPoste({ mode }: { mode: string }) {
+  const bloque = mode === 'bloquer'
+  return (
+    <div className={`mb-4 rounded-xl border px-4 py-3 ${
+      bloque ? 'border-red-300 bg-red-50' : 'border-amber-300 bg-amber-50'
+    }`}>
+      <p className={`text-sm ${bloque ? 'text-red-900' : 'text-amber-900'}`}>
+        <strong>Ce poste n’est pas encore autorisé pour votre compte.</strong>{' '}
+        {bloque
+          ? 'Vous pouvez consulter, mais rien ne sera enregistré tant que '
+            + 'l’administrateur ne l’aura pas autorisé.'
+          : 'Il a été signalé à l’administrateur ; vous pouvez continuer à travailler.'}
+      </p>
     </div>
   )
 }

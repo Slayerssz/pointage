@@ -2,12 +2,22 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 import { EVENEMENT_SESSION_PERDUE, supabase } from '../lib/supabase'
+import { descriptionNavigateur, empreintePoste } from '../lib/poste'
 import type { Profile } from '../lib/types'
+
+/** Ce que la base répond quand le poste s'annonce. */
+export interface EtatPoste {
+  autorise: boolean
+  connu: boolean
+  mode: string
+}
 
 interface AuthState {
   session: Session | null
   profile: Profile | null
   loading: boolean
+  /** Le poste d'où l'on travaille, une fois annoncé. */
+  poste: EtatPoste | null
   /** La session n'a pas pu être renouvelée : on prévient sans fermer. */
   sessionPerdue: boolean
   /** Réessayer de renouveler, depuis le bandeau. */
@@ -19,6 +29,7 @@ const AuthContext = createContext<AuthState>({
   session: null,
   profile: null,
   loading: true,
+  poste: null,
   sessionPerdue: false,
   reprendreSession: async () => false,
   signOut: async () => {},
@@ -29,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
   const [sessionPerdue, setSessionPerdue] = useState(false)
+  const [poste, setPoste] = useState<EtatPoste | null>(null)
   const qc = useQueryClient()
   // Le compte en place. On s'en souvient pour savoir qu'on en change.
   const compteEnPlace = useRef<string | null>(null)
@@ -94,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // donc ce qui en dépend en revenant sur la page, plutôt que de
       // laisser l'écran croire ce qu'il savait ce matin.
       for (const cle of ['companies', 'societes', 'societes-toutes', 'acces-societes',
-                         'peut-pointer', 'societe']) {
+                         'peut-pointer', 'societe', 'mes-sections', 'mode-postes']) {
         qc.invalidateQueries({ queryKey: [cle] })
       }
     }
@@ -106,6 +118,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', auRetour)
     }
   }, [])
+
+  // LE POSTE S'ANNONCE À CHAQUE OUVERTURE DE SESSION. Le premier poste
+  // d'un compte est autorisé d'office ; les suivants attendent la
+  // décision de l'administrateur.
+  useEffect(() => {
+    if (!session) { setPoste(null); return }
+    let annule = false
+    supabase
+      .rpc('annoncer_poste', {
+        p_empreinte: empreintePoste(),
+        p_navigateur: descriptionNavigateur(),
+      })
+      .then(({ data, error }) => {
+        if (annule || error) return
+        const ligne = Array.isArray(data) ? data[0] : data
+        if (ligne) setPoste(ligne as EtatPoste)
+      })
+    return () => { annule = true }
+  }, [session])
 
   useEffect(() => {
     if (!session) {
@@ -136,7 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ session, profile, loading, sessionPerdue, reprendreSession, signOut }}
+      value={{ session, profile, loading, poste, sessionPerdue, reprendreSession, signOut }}
     >
       {children}
     </AuthContext.Provider>

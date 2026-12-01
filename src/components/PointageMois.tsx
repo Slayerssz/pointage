@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../lib/supabase'
 import {
   useEmployesDesAnnexes, usePointagesDesEmployes, useRemplacementsDuMois,
 } from '../lib/queries'
@@ -86,6 +88,7 @@ export default function PointageMois({
   const [recherche, setRecherche] = useState('')
   const [selection, setSelection] = useState<CellSelection | null>(null)
   const [{ annee, mois }, setMois] = useState(moisInitial)
+  const qc = useQueryClient()
 
   // On ne va pas pointer un mois qui n'a pas commencé.
   const maintenant = new Date()
@@ -135,6 +138,53 @@ export default function PointageMois({
   )
   // Qui a été couvert, quel jour, et par qui.
   const remplacements = useRemplacementsDuMois(premier, dernier, true)
+
+  // Les raccourcis proposés par le bouton « + », et qui est programmé.
+  const raccourcis = useQuery({
+    queryKey: ['raccourcis'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('raccourcis_pointage').select('*').eq('actif', true).order('ordre')
+      if (error) throw error
+      return data as { id: string; nom: string; jours_cible: number }[]
+    },
+  })
+
+  const programmes = useQuery({
+    queryKey: ['agents-programmes'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('agents_programmes')
+      if (error) throw error
+      const m = new Map<string, { raccourci: string | null; jours_cible: number }>()
+      for (const a of (data ?? []) as {
+        employee_id: string; raccourci: string | null; jours_cible: number
+      }[]) m.set(a.employee_id, { raccourci: a.raccourci, jours_cible: a.jours_cible })
+      return m
+    },
+  })
+
+  /**
+   * LE RATTRAPAGE. Les journées d'un agent programmé s'écrivent le jour
+   * venu, par la tâche du serveur. Si elle n'a pas tourné — personne
+   * n'a rien ouvert de la semaine, ou le cron n'est pas posé — on
+   * rattrape en ouvrant la grille. Poser deux fois ne double rien.
+   */
+  const [rattrape, setRattrape] = useState(false)
+  useEffect(() => {
+    if (rattrape || !annexes[0]?.company_id) return
+    setRattrape(true)
+    void supabase
+      .rpc('appliquer_programmations', { p_company: annexes[0].company_id })
+      .then(({ data }) => {
+        if (Number(data ?? 0) > 0) {
+          qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
+        }
+      })
+  }, [rattrape, annexes, qc])
+
+  const [menuPlus, setMenuPlus] = useState<
+    { employe: Employee; x: number; y: number } | null
+  >(null)
 
   const today = todayIso()
   const q = recherche.trim().toLowerCase()
@@ -231,6 +281,8 @@ export default function PointageMois({
                 <th className="sticky top-0 left-0 z-30 min-w-56 border-r border-b border-slate-200 bg-white px-4 py-2 text-left text-xs font-medium text-slate-500">
                   Employé
                 </th>
+                {/* La colonne du « + » : les raccourcis de la ligne. */}
+                <th className="sticky top-0 z-20 w-8 border-b border-slate-200 bg-white" />
                 {jours.map((d) => {
                   const jourSemaine = JOURS_COURTS[(new Date(d + 'T12:00:00').getDay() + 6) % 7]
                   const futur = d > today
@@ -276,6 +328,27 @@ export default function PointageMois({
                         </span>
                       </button>
                     </th>
+                    {/* Le « + » : les raccourcis, au curseur. Un point
+                        vert dit que la ligne se remplit toute seule. */}
+                    <td className="border-b border-slate-100 px-0.5 py-1 text-center group-hover:bg-slate-50">
+                      <button
+                        onClick={(ev) => setMenuPlus({
+                          employe: emp, x: ev.clientX, y: ev.clientY,
+                        })}
+                        title={programmes.data?.get(emp.id)
+                          ? `Se remplit tout seul : ${
+                              programmes.data.get(emp.id)!.raccourci
+                              ?? `${programmes.data.get(emp.id)!.jours_cible} jours`}`
+                          : 'Raccourcis de saisie'}
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border text-sm font-bold transition hover:bg-slate-100 ${
+                          programmes.data?.get(emp.id)
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                            : 'border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        +
+                      </button>
+                    </td>
                     {jours.map((d) => (
                       <td
                         key={d}
@@ -326,6 +399,21 @@ export default function PointageMois({
         Du {formatDateFr(premier)} au {formatDateFr(dernier)}. Les jours à venir ne se
         pointent pas.
       </footer>
+
+      {menuPlus && (
+        <MenuRaccourcis
+          employe={menuPlus.employe}
+          ancre={{ x: menuPlus.x, y: menuPlus.y }}
+          raccourcis={raccourcis.data ?? []}
+          programme={programmes.data?.get(menuPlus.employe.id) ?? null}
+          onFerme={() => setMenuPlus(null)}
+          onFait={() => {
+            setMenuPlus(null)
+            qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
+            qc.invalidateQueries({ queryKey: ['agents-programmes'] })
+          }}
+        />
+      )}
 
       {selection && (
         <MenuCase
@@ -437,6 +525,150 @@ function SelecteurSite({
           </ul>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * LE MENU DU BOUTON « + » — LES RACCOURCIS D'UNE LIGNE.
+ *
+ * Au curseur, comme le menu d'une case. Il ne propose que des gestes
+ * de SAISIE : remplir le mois de cet agent au rythme choisi, ou
+ * arrêter de le remplir. Jamais un montant, jamais une autre ligne.
+ *
+ * Ce qui est déjà saisi à la main ne bouge pas, et les jours à venir
+ * s'écriront le jour venu — même si personne n'ouvre le logiciel, la
+ * tâche du serveur s'en charge.
+ */
+function MenuRaccourcis({
+  employe,
+  ancre,
+  raccourcis,
+  programme,
+  onFerme,
+  onFait,
+}: {
+  employe: Employee
+  ancre: { x: number; y: number }
+  raccourcis: { id: string; nom: string; jours_cible: number }[]
+  programme: { raccourci: string | null; jours_cible: number } | null
+  onFerme: () => void
+  onFait: () => void
+}) {
+  const boite = useRef<HTMLDivElement>(null)
+  const [pose, setPose] = useState<{ left: number; top: number } | null>(null)
+
+  useLayoutEffect(() => {
+    if (!boite.current) return
+    const MARGE = 8
+    const r = boite.current.getBoundingClientRect()
+    const l = Math.max(MARGE, Math.min(ancre.x + 4, window.innerWidth - r.width - MARGE))
+    const t = ancre.y + 4 + r.height > window.innerHeight - MARGE
+      ? Math.max(MARGE, ancre.y - r.height - 4)
+      : ancre.y + 4
+    setPose({ left: l, top: t })
+  }, [ancre, raccourcis.length, programme])
+
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => { if (e.key === 'Escape') onFerme() }
+    window.addEventListener('keydown', touche)
+    return () => window.removeEventListener('keydown', touche)
+  }, [onFerme])
+
+  const programmer = useMutation({
+    mutationFn: async (raccourciId: string) => {
+      const { error } = await supabase.rpc('programmer_agent', {
+        p_employee: employe.id, p_raccourci: raccourciId,
+      })
+      if (error) throw error
+    },
+    onSuccess: onFait,
+  })
+
+  const arreter = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('arreter_programmation', {
+        p_employee: employe.id,
+      })
+      if (error) throw error
+    },
+    onSuccess: onFait,
+  })
+
+  const erreur = programmer.error ?? arreter.error
+
+  return (
+    <div className="modale fixed inset-0 z-[60]" onClick={onFerme}>
+      <div
+        ref={boite}
+        style={pose
+          ? { position: 'fixed', left: pose.left, top: pose.top }
+          : { position: 'fixed', left: -9999, top: 0 }}
+        className="w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="border-b border-slate-100 px-3 py-2">
+          <p className="truncate text-sm font-semibold text-slate-900">
+            {employe.nom_prenom}
+          </p>
+          <p className="text-xs text-slate-500">
+            {programme
+              ? `Se remplit tout seul : ${programme.raccourci ?? `${programme.jours_cible} jours`}`
+              : 'Remplir son mois d’un geste'}
+          </p>
+        </div>
+
+        {erreur && (
+          <div className="px-3 pt-2">
+            <ErrorNote>{(erreur as Error).message}</ErrorNote>
+          </div>
+        )}
+
+        <ul className="py-1">
+          {raccourcis.length === 0 && (
+            <li className="px-3 py-2 text-sm text-slate-500">
+              Aucun raccourci. L’administrateur les crée dans Paramètres.
+            </li>
+          )}
+          {raccourcis.map((r) => (
+            <li key={r.id}>
+              <button
+                onClick={() => programmer.mutate(r.id)}
+                disabled={programmer.isPending}
+                className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm hover:bg-emerald-50 disabled:opacity-40"
+              >
+                <span className="flex h-5 w-7 shrink-0 items-center justify-center rounded bg-emerald-600 text-[10px] font-bold text-white">
+                  {r.jours_cible}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-slate-700">{r.nom}</span>
+                {programme?.raccourci === r.nom && (
+                  <span className="shrink-0 text-xs text-emerald-600">●</span>
+                )}
+              </button>
+            </li>
+          ))}
+
+          {programme && (
+            <>
+              <li className="my-1 border-t border-slate-100" />
+              <li>
+                <button
+                  onClick={() => arreter.mutate()}
+                  disabled={arreter.isPending}
+                  className="w-full px-3 py-1.5 text-left text-sm font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-40"
+                >
+                  Arrêter de remplir sa ligne
+                </button>
+              </li>
+            </>
+          )}
+        </ul>
+
+        <p className="border-t border-slate-100 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+          Les journées saisies à la main ne sont jamais écrasées, et rien ne s’écrit
+          dans l’avenir : chaque jour se pose le jour venu.
+        </p>
+      </div>
     </div>
   )
 }

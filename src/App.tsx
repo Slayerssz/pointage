@@ -11,6 +11,7 @@ import SortiesPage from './pages/validator/SortiesPage'
 import RemplacantsPage from './pages/validator/RemplacantsPage'
 import FichesPointagePage from './pages/validator/FichesPointagePage'
 import NotesPage from './pages/NotesPage'
+import ParametresPage from './pages/admin/ParametresPage'
 import AnalyticsPage from './pages/admin/AnalyticsPage'
 import UsersPage from './pages/admin/UsersPage'
 import JournalPage from './pages/admin/JournalPage'
@@ -172,6 +173,15 @@ export default function App() {
               />
               {/* Les notes : chacun les siennes, quel que soit son rôle. */}
               <Route path="notes" element={<NotesPage />} />
+              {/* Les paramètres : l'administrateur seul, ici comme en base. */}
+              <Route
+                path="parametres"
+                element={
+                  <RequireRole roles={['admin']}>
+                    <ParametresPage />
+                  </RequireRole>
+                }
+              />
               <Route
                 path="paie"
                 element={
