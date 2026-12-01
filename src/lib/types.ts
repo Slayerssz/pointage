@@ -51,6 +51,9 @@ export interface Employee {
   telephone: string | null
   jour_de_repos: number | null
   jours_travailles: number
+  /** Les jours qu'il doit faire dans le mois. Vide : ceux de son site,
+   *  sinon la base de la société. La paie ne s'en sert pas encore. */
+  jours_travail?: number | null
   actif: boolean
   rib: string | null
   banque: string | null

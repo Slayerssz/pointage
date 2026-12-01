@@ -1592,10 +1592,11 @@ ok('sans brut saisi, la base reste celle du contrat', num(brutSansSaisie.base) =
    String(brutSansSaisie.base))
 
 // ═══════ SORTIR QUELQU'UN DEPUIS SA CASE ═══════
-// Un départ se constate en pointant. La case cliquée EST la date de
-// sortie — son dernier jour, celui que la section Sorties affichera.
-// Les journées d'APRÈS sont retirées, qui seraient payées, mais gardées
-// en archive : la sortie s'annule.
+// Un départ se constate en pointant. La case cliquée est son PREMIER
+// JOUR D'ABSENCE : c'est elle qui porte le ⊘, et son dernier jour
+// travaillé — celui qu'on paie, celui qu'affiche la section Sorties —
+// est la veille. Les journées à partir de la case sont retirées, mais
+// gardées en archive : la sortie s'annule.
 
 section('Sortir quelqu’un depuis sa case')
 await connecte(bureau)
@@ -1614,25 +1615,26 @@ const idDepart = (await q1(
   `select public.sortir_employe_depuis($1,'2026-04-11') as id`, [ePartant])).id
 const ficheSortie = await q1(
   `select actif, date_sortie::text ds from public.employees where id=$1`, [ePartant])
-ok('son dernier jour est la case cliquée, sans décalage',
-   ficheSortie.ds === '2026-04-11', String(ficheSortie.ds))
+ok('son dernier jour est la veille de la case cliquée',
+   ficheSortie.ds === '2026-04-10', String(ficheSortie.ds))
 ok('… il n’est plus en poste', ficheSortie.actif === false)
-ok('… les journées d’après sont retirées',
+ok('… la case cliquée et les suivantes sont retirées',
    num((await q1(`select count(*) n from public.pointages
-                   where employee_id=$1 and pointed_on > '2026-04-11'`, [ePartant])).n) === 0)
-ok('… son dernier jour et ceux d’avant sont intacts',
+                   where employee_id=$1 and pointed_on >= '2026-04-11'`, [ePartant])).n) === 0)
+ok('… ce qui précède est intact',
    num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
-                 [ePartant])).n) === 11)
-ok('… et les neuf journées retirées sont gardées en archive',
+                 [ePartant])).n) === 10)
+ok('… et les dix journées retirées sont gardées en archive',
    num((await q1(`select count(*) n from public.pointages_retires
-                   where employee_id=$1 and restaure_le is null`, [ePartant])).n) === 9,
+                   where employee_id=$1 and restaure_le is null`, [ePartant])).n) === 10,
    String((await q1(`select count(*) n from public.pointages_retires where employee_id=$1`,
                     [ePartant])).n))
 
 const departOuvert = await q1(
   `select date_sortie::text ds, valide from public.sorties where id=$1`, [idDepart])
 ok('un départ est ouvert dans la section Sorties', Boolean(idDepart))
-ok('… à la date qu’on a cliquée', departOuvert.ds === '2026-04-11', String(departOuvert.ds))
+ok('… à la veille de la case, son dernier jour payé',
+   departOuvert.ds === '2026-04-10', String(departOuvert.ds))
 ok('… et pas encore validé', departOuvert.valide === false)
 
 await q1(`select public.sortir_employe_depuis($1,'2026-04-06')`, [ePartant])
@@ -1643,8 +1645,8 @@ await refuse('on ne sort pas quelqu’un avant son embauche',
   `select public.sortir_employe_depuis($1,'2023-01-01')`, [ePartant], /pas encore commencé/i)
 
 // Annuler la sortie : il revient en poste, ses journées reviennent, et
-// la ligne de la section Sorties s'en va. On a cliqué le 6 à l'instant,
-// donc les journées du 7 au 20 doivent revenir — quatorze.
+// la ligne de la section Sorties s'en va. On vient de cliquer la case
+// du 6 : les journées du 6 au 20 doivent revenir — quinze.
 const rendues = num((await q1(
   `select public.annuler_sortie_employe($1) as n`, [ePartant])).n)
 const ficheRevenue = await q1(
@@ -1654,7 +1656,7 @@ ok('… sa date de sortie s’effface', ficheRevenue.date_sortie === null)
 ok('… la ligne de la section Sorties s’en va',
    num((await q1(`select count(*) n from public.sorties where employee_id=$1`,
                  [ePartant])).n) === 0)
-ok('… ses journées reviennent', rendues === 14, String(rendues))
+ok('… ses journées reviennent', rendues === 15, String(rendues))
 ok('… et le mois est de nouveau complet',
    num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
                  [ePartant])).n) === 20)
@@ -3175,6 +3177,120 @@ ok('… et sa journée de paie est intacte',
    num((await q1(`select count(*) n from public.remplacant_journees where remplacant_id=$1`,
                  [jokerUtilise])).n) === 1)
 await connecte(bureau)
+
+// ═══════ LA GARDE DOUBLE SE PAIE EN PLUS ═══════
+// Deux postes tenus dans la même journée valent deux journées. Sous le
+// plafond du mois, la seconde ne valait rien dès que le mois était
+// plein : l'agent faisait le travail et ne touchait pas un dirham de
+// plus. Elle passe par-dessus, comme le repos travaillé.
+
+section('La garde double passe par-dessus le plafond')
+await connecte(bureau)
+const eDouble = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'GARDE DOUBLANTE',2600,'2024-01-01') returning id`, [co, site])).id
+const eSimple = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'MOIS ORDINAIRE',2600,'2024-01-01') returning id`, [co, site])).id
+
+// Un mois PLEIN pour les deux : vingt-six journées travaillées.
+for (let j = 1; j <= 26; j++) {
+  const jour = `2025-10-${String(j).padStart(2, '0')}`
+  await q1(`select public.marquer_present($1,$2::date,'X')`, [eSimple, jour])
+  await q1(`select public.marquer_present($1,$2::date,'X')`, [eDouble, jour])
+}
+// … et le vingt-septième jour, l'un double sa garde.
+await q1(`select public.marquer_present($1,'2025-10-27','XX')`, [eDouble])
+
+const compteDouble = await q1(
+  `select * from public.compte_pointage_mois($1,'2025-10-01','2025-10-31')
+    where employee_id=$2`, [co, eDouble])
+ok('vingt-six gardes plus une doublante font vingt-huit',
+   num(compteDouble.gardes_travaillees) === 28, String(compteDouble.gardes_travaillees))
+ok('… dont une journée qui passe par-dessus le plafond',
+   num(compteDouble.jours_supplementaires) === 1,
+   String(compteDouble.jours_supplementaires))
+
+const perDouble = (await q1(
+  `select public.periode_du_mois($1,2025,10) as id`, [co])).id
+await connecte(paie)
+await q1(`select public.generer_lignes_paie($1)`, [perDouble])
+const lDouble = await q1(
+  `select jours_payes, salaire_brut from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [perDouble, eDouble])
+const lSimple = await q1(
+  `select jours_payes, salaire_brut from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [perDouble, eSimple])
+ok('le mois ordinaire reste plafonné à vingt-six',
+   num(lSimple.jours_payes) === 26, String(lSimple.jours_payes))
+ok('… et la garde doublante en ajoute une vingt-septième',
+   num(lDouble.jours_payes) === 27, String(lDouble.jours_payes))
+ok('… ce qui se voit sur le salaire',
+   num(lDouble.salaire_brut) > num(lSimple.salaire_brut),
+   `${lDouble.salaire_brut} contre ${lSimple.salaire_brut}`)
+// 2 600 ÷ 26 × 27 = 2 700
+ok('… à l’exactitude du dirham près', num(lDouble.salaire_brut) === 2700,
+   String(lDouble.salaire_brut))
+await connecte(bureau)
+
+// ═══════ LE PLAFOND DES 26 JOURS TIENT, 4 OU 5 DIMANCHES ═══════
+// Un mois à cinq dimanches ne paie pas davantage qu'un mois à quatre :
+// le mois ordinaire s'arrête à la base de jours de la société.
+
+section('Le plafond des vingt-six jours')
+const eCinq = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'TOUS LES JOURS',2600,'2024-01-01') returning id`, [co, site])).id
+// Août 2025 : trente et un jours, cinq dimanches. On les pointe TOUS.
+for (let j = 1; j <= 31; j++) {
+  await q1(`select public.marquer_present($1,$2::date,'X')`,
+           [eCinq, `2025-08-${String(j).padStart(2, '0')}`])
+}
+const dimanchesAout = num((await q1(`
+  select count(*) n from generate_series('2025-08-01'::date,'2025-08-31'::date,
+                                         interval '1 day') d
+   where extract(isodow from d) = 7`)).n)
+ok('août 2025 compte bien cinq dimanches', dimanchesAout === 5, String(dimanchesAout))
+
+const perCinq = (await q1(`select public.periode_du_mois($1,2025,8) as id`, [co])).id
+await connecte(paie)
+await q1(`select public.generer_lignes_paie($1)`, [perCinq])
+const lCinq = await q1(
+  `select gardes_travaillees g, jours_payes jp, salaire_brut from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [perCinq, eCinq])
+ok('les trente et une journées sont comptées', num(lCinq.g) === 31, String(lCinq.g))
+ok('… mais la paie s’arrête à vingt-six', num(lCinq.jp) === 26, String(lCinq.jp))
+ok('… soit le salaire entier, et pas davantage',
+   num(lCinq.salaire_brut) === 2600, String(lCinq.salaire_brut))
+await connecte(bureau)
+
+// ═══════ LES JOURS DE TRAVAIL ═══════
+// Le champ existe et se lit. LA PAIE NE S'EN SERT PAS ENCORE.
+
+section('Les jours de travail, par agent ou par site')
+ok('sans rien de posé, c’est la base de la société',
+   num((await q1(`select public.jours_travail_de($1) j`, [eSimple])).j) === 26,
+   String((await q1(`select public.jours_travail_de($1) j`, [eSimple])).j))
+await q1(`select public.definir_jours_travail(null,$1,22)`, [site])
+ok('le site en pose vingt-deux pour tout le monde',
+   num((await q1(`select public.jours_travail_de($1) j`, [eSimple])).j) === 22)
+await q1(`select public.definir_jours_travail($1,null,24)`, [eSimple])
+ok('… et l’agent qui a les siens les garde',
+   num((await q1(`select public.jours_travail_de($1) j`, [eSimple])).j) === 24)
+await refuse('un nombre de jours impossible est refusé',
+  `select public.definir_jours_travail($1,null,40)`, [eSimple], /1 à 31/i)
+
+// Et la paie, elle, n'a pas bougé d'un dirham.
+await connecte(paie)
+await q1(`select public.generer_lignes_paie($1)`, [perDouble])
+ok('la paie ne tient pas encore compte des jours de travail',
+   num((await q1(`select salaire_brut from public.lignes_paie
+                   where periode_id=$1 and employee_id=$2`,
+                 [perDouble, eSimple])).salaire_brut) === 2600,
+   'elle divise toujours par la base de la société')
+// On remet le site d'aplomb pour la suite de l'audit.
+await connecte(bureau)
+await q1(`select public.definir_jours_travail(null,$1,null)`, [site])
 
 section('Les relevés du tarif des remplaçants se lisent')
 for (const fichier of ['RELEVE_tarif_remplacants.sql', 'REPRICER_remplacants.sql']) {

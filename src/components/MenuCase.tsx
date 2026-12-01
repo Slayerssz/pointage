@@ -390,13 +390,13 @@ export default function MenuCase({
         {vue === 'sortie' && (
           <div className="p-4">
             <p className="text-sm text-slate-700">
-              Dernier jour de <strong>{employee.nom_prenom}</strong> :{' '}
+              <strong>{employee.nom_prenom}</strong> ne travaille plus à partir du{' '}
               <strong>{formatDateFr(date)}</strong>.
             </p>
             <p className="mt-2 text-xs text-slate-500">
-              C’est cette date qui paraîtra dans la section Sorties. Les journées posées
-              après seront retirées — gardées de côté, l’annulation les rend — et son
-              départ s’ouvrira dans Sorties, à compléter.
+              Son dernier jour payé est la veille : c’est cette date que porteront sa
+              fiche, la paie et la section Sorties. À partir de la case cliquée, les
+              journées sont retirées — gardées de côté, l’annulation les rend.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button

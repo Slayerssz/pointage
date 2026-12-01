@@ -99,12 +99,11 @@ export function DayCell({
     title = `${title.split(' — ')[0]} — remplacé par ${remplacant.nom}`
   }
 
-  // LE JOUR DE LA SORTIE SE VOIT, lui aussi. La case suivante porte ⊘,
-  // mais le départ, c'est CE jour-là : un liseré rouge le marque sans
-  // effacer la lettre, puisque la journée a bien été travaillée et
-  // qu'elle est payée.
+  // SON DERNIER JOUR PAYÉ SE VOIT. Le ⊘ commence le lendemain — ce
+  // jour-là, il a travaillé et il est payé — mais un liseré rouge dit
+  // que c'est le dernier, sans effacer la lettre.
   if (jourDeSortie) {
-    title = `${title.split(' — ')[0]} — dernier jour : sorti ce jour-là`
+    title = `${title.split(' — ')[0]} — dernier jour travaillé`
     if (!pointage) label = '⊘'
   }
 

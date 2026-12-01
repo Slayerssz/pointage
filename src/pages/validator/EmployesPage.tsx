@@ -192,7 +192,7 @@ export default function EmployesPage() {
       let query = supabase
         .from('employees')
         .select(
-          'id, company_id, site_id, matricule, nom_prenom, cin, cnss, date_naissance, date_embauche, qualification, departement, adresse, ville, mode_reglement, telephone, jour_de_repos, jours_travailles, actif, rib, banque, salaire, heures_par_jour, dette, horaire, situation_familiale, nombre_enfants, photo_path, date_sortie',
+          'id, company_id, site_id, matricule, nom_prenom, cin, cnss, date_naissance, date_embauche, qualification, departement, adresse, ville, mode_reglement, telephone, jour_de_repos, jours_travailles, jours_travail, actif, rib, banque, salaire, heures_par_jour, dette, horaire, situation_familiale, nombre_enfants, photo_path, date_sortie',
           { count: 'exact' },
         )
         .is('archive_le', null)
@@ -249,7 +249,7 @@ export default function EmployesPage() {
       let q = supabase
         .from('employees')
         .select(
-          'id, company_id, site_id, matricule, nom_prenom, cin, cnss, date_naissance, date_embauche, qualification, departement, adresse, ville, mode_reglement, telephone, jour_de_repos, jours_travailles, actif, rib, banque, salaire, heures_par_jour, dette, horaire, situation_familiale, nombre_enfants, photo_path, date_sortie',
+          'id, company_id, site_id, matricule, nom_prenom, cin, cnss, date_naissance, date_embauche, qualification, departement, adresse, ville, mode_reglement, telephone, jour_de_repos, jours_travailles, jours_travail, actif, rib, banque, salaire, heures_par_jour, dette, horaire, situation_familiale, nombre_enfants, photo_path, date_sortie',
         )
         .is('archive_le', null)
         .order('matricule', { ascending: true, nullsFirst: false })
@@ -1006,6 +1006,7 @@ function EmployeeFormModal({
     banque: employee?.banque ?? '',
     salaire: employee?.salaire?.toString() ?? '',
     heures_par_jour: employee?.heures_par_jour?.toString() ?? '8',
+    jours_travail: employee?.jours_travail?.toString() ?? '',
     situation_familiale: employee?.situation_familiale ?? '',
     nombre_enfants: employee?.nombre_enfants?.toString() ?? '0',
   })
@@ -1308,6 +1309,13 @@ function EmployeeFormModal({
             </select>
           ))}
           
+{field('Jours de travail', (
+            <input type="number" min={1} max={31} value={form.jours_travail}
+                   onChange={(e) => set('jours_travail')(e.target.value)}
+                   className={inputCls} placeholder="celui du site" />
+          ), 'Le nombre de jours qu’il doit faire dans le mois. Vide : celui de son '
+           + 'site, sinon la base de la société. La paie n’en tient pas encore compte.')}
+
 {field('Département', (
             <input type="text" value={form.departement} onChange={(e) => set('departement')(e.target.value)}
                    className={inputCls} placeholder="ex. NETTOYAGE, SÉCURITÉ" />

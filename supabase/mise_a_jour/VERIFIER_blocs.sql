@@ -243,7 +243,14 @@ with attendu (numero, bloc, objet, present) as (
        and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                     where n.nspname = 'public' and p.proname = 'supprimer_remplacant')
        and exists (select 1 from pg_indexes
-                    where schemaname = 'public' and indexname = 'sites_nom_sous_principal'))
+                    where schemaname = 'public' and indexname = 'sites_nom_sous_principal')),
+  (64, 'Garde double et sortie', 'le XX se paie en plus, la sortie part de la case cliquée',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'compte_pointage_mois'
+                  and pg_get_functiondef(p.oid) like '%''XX'',''RT'',''XF''%')
+       and exists (select 1 from information_schema.columns
+                    where table_schema = 'public' and table_name = 'employees'
+                      and column_name = 'jours_travail'))
 )
 select numero,
        bloc,

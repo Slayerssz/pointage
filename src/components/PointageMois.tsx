@@ -3,9 +3,11 @@ import {
   useEmployesDesAnnexes, usePointagesDesEmployes, useRemplacementsDuMois,
 } from '../lib/queries'
 import { JOURS_COURTS, formatDateFr, todayIso } from '../lib/dates'
+import type { DayPointage } from '../lib/queries'
 import type { Employee, Site } from '../lib/types'
 import { MOIS_FR } from '../lib/dates'
 import { DayCell, type CellSelection } from './PointageCellule'
+import { gardeInfo } from '../lib/gardes'
 import MenuCase from './MenuCase'
 import BandeAnnexes from './BandeAnnexes'
 import { EmptyState, ErrorNote, Spinner } from './ui'
@@ -30,6 +32,24 @@ export interface SiteOuvrable {
   titre: string
   principalId: string | null
   annexes: Site[]
+}
+
+/**
+ * Ce qu'une ligne a travaillé dans le mois affiché.
+ *
+ * On compte ce que vaut chaque lettre, comme la paie : une garde
+ * double en vaut deux, un repos travaillé aussi, un repos aucune. Le
+ * nombre qu'on lit sous le nom est donc celui qu'on retrouvera sur
+ * l'état de paie — et non un compte de cases remplies.
+ */
+function joursTravailles(jours: Map<string, DayPointage> | undefined): number {
+  if (!jours) return 0
+  let total = 0
+  for (const p of jours.values()) {
+    if (p.status !== 'validated') continue
+    total += gardeInfo(p.type_garde)?.valeur ?? 0
+  }
+  return total
 }
 
 export default function PointageMois({
@@ -245,8 +265,13 @@ export default function PointageMois({
                         <span className="block truncate text-sm font-medium text-slate-900 underline-offset-2 hover:underline">
                           {emp.nom_prenom}
                         </span>
+                        {/* Ce qu'on regarde en pointant, ce n'est pas son
+                            matricule : c'est où il en est de son mois. */}
                         <span className="block truncate text-xs text-slate-400">
-                          {emp.matricule != null ? `Mat. ${emp.matricule}` : '—'}
+                          {(() => {
+                            const j = joursTravailles(empDays)
+                            return `${j} jour${j > 1 ? 's' : ''} travaillé${j > 1 ? 's' : ''}`
+                          })()}
                           {emp.qualification ? ` · ${emp.qualification}` : ''}
                         </span>
                       </button>
