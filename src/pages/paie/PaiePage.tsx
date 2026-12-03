@@ -12,12 +12,14 @@ import {
   moisLabel,
   usePaieInvalidation,
   useDettesOuvertes,
+  useSortiesDuMois,
   useLignesPaie,
   usePeriodes,
   usePeriodeDuMois,
   useTotauxPeriode,
 } from '../../lib/paie'
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
+import { formatDateFr } from '../../lib/dates'
 import OrdreVirementPrint, { type OrdreDeSite } from '../../components/OrdreVirementPrint'
 import ChoixDansLaPaie from '../../components/ChoixDansLaPaie'
 import ChoixCompte from '../../components/ChoixCompte'
@@ -137,6 +139,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   const { data: lignes, isLoading } = useLignesPaie(periode.id)
   const { data: totaux } = useTotauxPeriode(periode.id)
   const { data: dettes } = useDettesOuvertes(companyId)
+  // Les départs du mois : la ligne de paie ne les porte pas, la fiche si.
+  const { data: sorties } = useSortiesDuMois(companyId, periode.annee, periode.mois)
   const invalider = usePaieInvalidation(companyId, periode.id)
   const [recherche, setRecherche] = useState('')
   // Le parcours : un mode de règlement, puis un site (virement, espèces)
@@ -148,6 +152,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // Le virement sans R.I.B. ne part pas. On veut pouvoir sortir la
   // liste de ceux qu'il bloque, le mois où la banque les renvoie.
   const [sansRib, setSansRib] = useState(false)
+  // Les sortants du mois : mois incomplet, solde de tout compte, payés
+  // en espèces le plus souvent. On les sort à part.
+  const [filtreSortie, setFiltreSortie] = useState(false)
   const [motifReouverture, setMotifReouverture] = useState('')
   const [exportEnCours, setExportEnCours] = useState<string | null>(null)
   const [erreurExport, setErreurExport] = useState<string | null>(null)
@@ -257,6 +264,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       // isolée, choisie sous son propre nom, ne ramènerait personne.
       if (filtrePrincipal && rattachementDe(l) !== filtrePrincipal) return false
       if (sansRib && String(l.rib ?? '').trim() !== '') return false
+      if (filtreSortie && !sorties?.has(l.employee_id)) return false
       if (!q) return true
       return (
         l.nom_prenom.toLowerCase().includes(q) ||
@@ -264,11 +272,12 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         (l.site_nom ?? '').toLowerCase().includes(q)
       )
     })
-  }, [lignes, recherche, filtreReglement, filtreSite, filtreBanque, filtrePrincipal, sansRib])
+  }, [lignes, recherche, filtreReglement, filtreSite, filtreBanque, filtrePrincipal,
+      sansRib, filtreSortie, sorties])
 
   const filtreActif = Boolean(
     filtreReglement || filtreSite || filtreBanque || filtrePrincipal || sansRib
-      || recherche.trim(),
+      || filtreSortie || recherche.trim(),
   )
 
   // Les étapes du parcours, comptées sur le mois entier (pas sur ce qui
@@ -506,7 +515,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       // actif, on n'exporte que cette sélection, avec ses propres totaux.
       // Un mode de règlement seul s'exporte de la même façon, à son nom.
       const selection = sousEnsemble?.lignes ?? filtrees
-      const libelleFiltre = [filtrePrincipal, filtreSite, filtreBanque, filtreReglement, sousEnsemble?.libelle]
+      const libelleFiltre = [filtrePrincipal, filtreSite, filtreBanque, filtreReglement,
+        filtreSortie ? 'sortants du mois' : '', sansRib ? 'sans R.I.B.' : '',
+        sousEnsemble?.libelle]
         .filter(Boolean).join(' · ')
       const opts = {
         entreprise: company?.name ?? 'Entreprise',
@@ -794,6 +805,21 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         />
 
         <button
+          onClick={() => setFiltreSortie((v) => !v)}
+          title="Ceux qui ont quitté la société dans le mois : mois incomplet, solde de tout compte"
+          className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+            filtreSortie
+              ? 'border-red-300 bg-red-100 text-red-900'
+              : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          Sortis du mois
+          {(sorties?.size ?? 0) > 0 && (
+            <span className="ml-1.5 tabular-nums opacity-70">{sorties!.size}</span>
+          )}
+        </button>
+
+        <button
           onClick={() => setSansRib((v) => !v)}
           title="Ceux dont le R.I.B. manque : leur virement ne partira pas"
           className={`rounded-lg border px-3 py-2 text-sm font-medium ${
@@ -813,6 +839,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
             onClick={() => {
               setRecherche(''); setFiltreReglement(''); setFiltreSite('')
               setFiltreBanque(''); setFiltrePrincipal(''); setSansRib(false)
+              setFiltreSortie(false)
             }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
@@ -891,6 +918,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 <CartePaie
                   key={l.id}
                   ligne={l}
+                  dateSortie={sorties?.get(l.employee_id) ?? null}
                   modifiable={modifiable}
                   resteDette={dettes?.get(l.employee_id) ?? 0}
                   onSaved={invalider}
@@ -990,6 +1018,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 <LigneRow
                   key={l.id}
                   ligne={l}
+                  dateSortie={sorties?.get(l.employee_id) ?? null}
                   modifiable={modifiable}
                   resteDette={dettes?.get(l.employee_id) ?? 0}
                   onSaved={invalider}
@@ -1268,8 +1297,15 @@ function NomVersPointage({ ligne }: { ligne: LignePaie }) {
 }
 
 function LigneRow({
-  ligne, modifiable, resteDette, onSaved,
-}: { ligne: LignePaie; modifiable: boolean; resteDette: number; onSaved: () => void }) {
+  ligne, dateSortie, modifiable, resteDette, onSaved,
+}: {
+  ligne: LignePaie
+  /** Le jour où il a quitté la société, s'il est parti dans ce mois. */
+  dateSortie?: string | null
+  modifiable: boolean
+  resteDette: number
+  onSaved: () => void
+}) {
   const {
     prime, setPrime, dette, setDette, autres, setAutres,
     transport, setTransport, panier, setPanier, champ, enregistrer, complet,
@@ -1284,6 +1320,11 @@ function LigneRow({
           </span>
           <div className="min-w-0">
             <p className="min-w-0"><NomVersPointage ligne={ligne} /></p>
+            {dateSortie && (
+              <p className="text-xs font-medium text-red-600">
+                Sorti le {formatDateFr(dateSortie)} — solde de tout compte
+              </p>
+            )}
             {ligne.qualification && (
               <p className="truncate text-xs text-slate-500">{ligne.qualification}</p>
             )}
@@ -1351,8 +1392,15 @@ function LigneRow({
  * seulement lu — jours, brut, net — se lit au-dessus.
  */
 function CartePaie({
-  ligne, modifiable, resteDette, onSaved,
-}: { ligne: LignePaie; modifiable: boolean; resteDette: number; onSaved: () => void }) {
+  ligne, dateSortie, modifiable, resteDette, onSaved,
+}: {
+  ligne: LignePaie
+  /** Le jour où il a quitté la société, s'il est parti dans ce mois. */
+  dateSortie?: string | null
+  modifiable: boolean
+  resteDette: number
+  onSaved: () => void
+}) {
   const {
     prime, setPrime, dette, setDette, autres, setAutres,
     transport, setTransport, panier, setPanier, champ, enregistrer, complet,
@@ -1382,6 +1430,11 @@ function CartePaie({
         </span>
         <div className="min-w-0 flex-1">
           <p className="min-w-0"><NomVersPointage ligne={ligne} /></p>
+          {dateSortie && (
+            <p className="text-xs font-medium text-red-600">
+              Sorti le {formatDateFr(dateSortie)} — solde de tout compte
+            </p>
+          )}
           <p className="truncate text-xs text-slate-500">
             {ligne.site_nom ?? '—'}
             {ligne.qualification ? ` · ${ligne.qualification}` : ''}

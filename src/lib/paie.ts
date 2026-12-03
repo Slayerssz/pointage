@@ -320,5 +320,44 @@ export function useDettesOuvertes(companyId: string | undefined) {
   })
 }
 
+/**
+ * CEUX QUI SONT PARTIS DANS LE MOIS, ET LE JOUR OÙ ILS SONT PARTIS.
+ *
+ * À La Paie c'est une catégorie à part, et la plus délicate : leur mois
+ * est incomplet, ils touchent un solde de tout compte, on les paie
+ * souvent en espèces faute de pouvoir attendre le virement, et ils ne
+ * reviendront pas réclamer. Il faut donc pouvoir les isoler, sortir
+ * leur liste et leurs reçus séparément — sans les chercher un par un
+ * dans soixante lignes.
+ *
+ * La ligne de paie ne porte pas la date de sortie : elle est sur la
+ * fiche. On la lit donc ici, pour le mois affiché seulement — quelqu'un
+ * parti en mars n'est pas « un sortant » de la paie de novembre.
+ */
+export function useSortiesDuMois(
+  companyId: string | undefined,
+  annee: number,
+  mois: number,
+) {
+  const premier = `${annee}-${String(mois).padStart(2, '0')}-01`
+  const dernier = `${annee}-${String(mois).padStart(2, '0')}-${
+    String(new Date(annee, mois, 0).getDate()).padStart(2, '0')}`
+  return useQuery({
+    queryKey: ['sorties-du-mois', companyId, premier],
+    enabled: Boolean(companyId),
+    queryFn: async (): Promise<Map<string, string>> => {
+      const data = await lireTout<{ id: string; date_sortie: string }>((de, a) => supabase
+        .from('employees')
+        .select('id, date_sortie')
+        .eq('company_id', companyId!)
+        .gte('date_sortie', premier)
+        .lte('date_sortie', dernier)
+        .order('id', { ascending: true })
+        .range(de, a))
+      return new Map(data.map((e) => [e.id, e.date_sortie]))
+    },
+  })
+}
+
 // --- Bulletin journalier ------------------------------------------------------
 
