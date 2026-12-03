@@ -72,11 +72,15 @@ export default function MenuCase({
   sorti = false,
   ancre = null,
   onFerme,
+  onPose,
 }: {
   employee: SiteEmployee
   site: Site
   date: string
   pointage: DayPointage | null
+  /** La lettre qui vient d'être posée : la grille s'en sert comme
+   *  source de la poignée de recopie. */
+  onPose?: (type: string) => void
   /** Le remplaçant déjà posé sur cette case, s'il y en a un. */
   remplacant: { nom: string; montant: number } | null
   /** La personne était déjà partie ce jour-là. */
@@ -130,7 +134,7 @@ export default function MenuCase({
       })
       if (error) throw error
     },
-    onSuccess: () => { rafraichirPointage(); onFerme() },
+    onSuccess: (_d, type) => { rafraichirPointage(); onPose?.(type); onFerme() },
   })
 
   const effacer = useMutation({

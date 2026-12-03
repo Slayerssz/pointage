@@ -56,6 +56,11 @@ function joursTravailles(jours: Map<string, DayPointage> | undefined): number {
   return total
 }
 
+/** La case d'où part la recopie, et la lettre qu'elle porte. */
+interface Source { empId: string; date: string; type: string }
+/** Les quatre coins de ce que la poignée a couvert, en indices. */
+interface Etendue { l0: number; c0: number; l1: number; c1: number }
+
 export default function PointageMois({
   titre,
   principalId,
@@ -94,6 +99,17 @@ export default function PointageMois({
   const [recherche, setRecherche] = useState(() => parametres.get('agent') ?? '')
   const [selection, setSelection] = useState<CellSelection | null>(null)
   const [nouvelAgent, setNouvelAgent] = useState(false)
+  // ── LA POIGNÉE DE RECOPIE
+  //
+  // Celle d'Excel : la dernière case saisie porte un petit carré en bas
+  // à droite ; on le tire, et la lettre se recopie sur tout ce qu'on
+  // survole — à droite, à gauche, en haut, en bas, et en rectangle si
+  // l'on descend en biais. C'est le geste du mois : vingt-six « X » à
+  // la file, posés en une fois au lieu de vingt-six menus.
+  const [source, setSource] = useState<Source | null>(null)
+  const [etendue, setEtendue] = useState<Etendue | null>(null)
+  const [recopie, setRecopie] = useState<{ faits: number; total: number } | null>(null)
+  const tirage = useRef(false)
   const [{ annee, mois }, setMois] = useState(moisInitial)
   const qc = useQueryClient()
 
@@ -117,6 +133,15 @@ export default function PointageMois({
     return Array.from({ length: n }, (_, i) =>
       `${annee}-${String(mois).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`)
   }, [annee, mois])
+
+  // Ce que la poignée a couvert, remis à l'endroit : on tire aussi bien
+  // vers le haut et vers la gauche, et les bornes arrivent alors à
+  // l'envers.
+  const dansEtendue = (l: number, c: number) => {
+    if (!etendue) return false
+    return l >= Math.min(etendue.l0, etendue.l1) && l <= Math.max(etendue.l0, etendue.l1)
+      && c >= Math.min(etendue.c0, etendue.c1) && c <= Math.max(etendue.c0, etendue.c1)
+  }
 
   // Le mois affiché décide de qui doit y figurer : quelqu'un parti
   // depuis reste sur le mois qu'il a travaillé.
@@ -208,6 +233,72 @@ export default function PointageMois({
       || e.nom_prenom.toLowerCase().includes(q)
       || String(e.matricule ?? '').includes(q),
   )
+
+  /**
+   * CE QUE LA POIGNÉE POSE, ET CE QU'ELLE REFUSE DE POSER.
+   *
+   * Les mêmes interdits qu'au clic, cellule par cellule : on ne pointe
+   * pas un jour à venir, ni un jour postérieur au départ de quelqu'un,
+   * ni quelqu'un qui n'était pas encore embauché. Une case refusée est
+   * sautée en silence — tirer sur trente jours ne doit pas s'arrêter au
+   * premier dimanche hors sujet.
+   *
+   * L'écriture est séquentielle : la base pose une journée à la fois, et
+   * trente appels en parallèle sur le même agent finiraient par se
+   * marcher dessus.
+   */
+  const appliquerRecopie = async (src: Source, zone: Etendue) => {
+    const l0 = Math.min(zone.l0, zone.l1); const l1 = Math.max(zone.l0, zone.l1)
+    const c0 = Math.min(zone.c0, zone.c1); const c1 = Math.max(zone.c0, zone.c1)
+
+    const aFaire: { employee_id: string; date: string }[] = []
+    for (let l = l0; l <= l1; l++) {
+      const emp = lignes[l]
+      if (!emp) continue
+      for (let c = c0; c <= c1; c++) {
+        const d = jours[c]
+        if (!d) continue
+        if (emp.id === src.empId && d === src.date) continue  // la case de départ
+        if (d > today) continue                               // pas l'avenir
+        if (emp.date_sortie && d > emp.date_sortie) continue  // plus là
+        if (emp.date_embauche && d < emp.date_embauche) continue // pas encore là
+        aFaire.push({ employee_id: emp.id, date: d })
+      }
+    }
+    if (aFaire.length === 0) return
+
+    setRecopie({ faits: 0, total: aFaire.length })
+    let faits = 0
+    for (const cible of aFaire) {
+      const { error } = await supabase.rpc('marquer_present', {
+        p_employee_id: cible.employee_id, p_date: cible.date, p_type: src.type,
+      })
+      // Un refus de la base — mois clôturé, droit manquant — arrête
+      // tout : insister trente fois donnerait trente fois la même
+      // erreur. Ce qui est déjà posé reste posé.
+      if (error) { setRecopie(null); alert(error.message); break }
+      faits += 1
+      setRecopie({ faits, total: aFaire.length })
+    }
+    setRecopie(null)
+    void qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
+    void qc.invalidateQueries({ queryKey: ['periode-du-mois'] })
+  }
+
+  // On relâche la souris n'importe où : le tirage s'arrête là, même si
+  // la main a quitté le tableau.
+  useEffect(() => {
+    if (!source) return
+    const relache = () => {
+      if (!tirage.current) return
+      tirage.current = false
+      const zone = etendue
+      setEtendue(null)
+      if (zone) void appliquerRecopie(source, zone)
+    }
+    window.addEventListener('mouseup', relache)
+    return () => window.removeEventListener('mouseup', relache)
+  })
 
   const enChargement = employes.isLoading || pointages.isLoading
   const erreur = employes.error ?? pointages.error
@@ -326,7 +417,7 @@ export default function PointageMois({
               </tr>
             </thead>
             <tbody>
-              {lignes.map((emp) => {
+              {lignes.map((emp, iLigne) => {
                 const empDays = pointages.data?.get(emp.id)
                 return (
                   <tr key={emp.id} className="group">
@@ -375,10 +466,16 @@ export default function PointageMois({
                         +
                       </button>
                     </td>
-                    {jours.map((d) => (
+                    {jours.map((d, iJour) => (
                       <td
                         key={d}
-                        className="border-b border-slate-100 px-0.5 py-1 text-center group-hover:bg-slate-50"
+                        onMouseEnter={() => {
+                          if (!tirage.current) return
+                          setEtendue((e) => (e ? { ...e, l1: iLigne, c1: iJour } : e))
+                        }}
+                        className={`relative border-b border-slate-100 px-0.5 py-1 text-center group-hover:bg-slate-50 ${
+                          dansEtendue(iLigne, iJour) ? 'bg-emerald-100' : ''
+                        }`}
                       >
                         <DayCell
                           pointage={empDays?.get(d) ?? null}
@@ -403,6 +500,22 @@ export default function PointageMois({
                             })
                           }}
                         />
+                        {/* La poignée : le petit carré d'Excel. Il ne
+                            paraît que sur la dernière case saisie, et
+                            seulement si l'on peut encore écrire. */}
+                        {source?.empId === emp.id && source.date === d && (
+                          <span
+                            role="presentation"
+                            title={`Tirer pour recopier « ${source.type} »`}
+                            onMouseDown={(ev) => {
+                              ev.preventDefault()
+                              ev.stopPropagation()
+                              tirage.current = true
+                              setEtendue({ l0: iLigne, c0: iJour, l1: iLigne, c1: iJour })
+                            }}
+                            className="absolute -right-0.5 -bottom-0.5 z-10 h-2.5 w-2.5 cursor-crosshair rounded-[2px] border border-white bg-emerald-600"
+                          />
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -467,8 +580,19 @@ export default function PointageMois({
           remplacant={
             remplacements.data?.get(selection.employee.id)?.get(selection.date) ?? null
           }
+          onPose={(type) => setSource({
+            empId: selection.employee.id, date: selection.date, type,
+          })}
           onFerme={() => setSelection(null)}
         />
+      )}
+
+      {/* La recopie en cours : trente journées prennent une seconde ou
+          deux, et il faut qu'on voie qu'il se passe quelque chose. */}
+      {recopie && (
+        <div className="fixed bottom-6 left-1/2 z-[80] -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-lg">
+          Recopie… {recopie.faits}/{recopie.total}
+        </div>
       )}
     </div>
   )
