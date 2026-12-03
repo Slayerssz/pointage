@@ -173,12 +173,13 @@ export function useSiteEmployesTous(
 export function useEmployesDesAnnexes(
   siteIds: string[],
   enabled: boolean,
-  opts?: { depuis?: string },
+  opts?: { depuis?: string; jusquAu?: string },
 ) {
   const depuis = opts?.depuis ?? null
+  const jusquAu = opts?.jusquAu ?? null
   const cle = [...siteIds].sort().join(',')
   return useQuery({
-    queryKey: ['employes-des-annexes', cle, depuis],
+    queryKey: ['employes-des-annexes', cle, depuis, jusquAu],
     enabled: enabled && siteIds.length > 0,
     queryFn: async (): Promise<Employee[]> => {
       return await lireTout<Employee>((de, a) => {
@@ -190,6 +191,18 @@ export function useEmployesDesAnnexes(
         requete = depuis
           ? requete.or(`date_sortie.is.null,date_sortie.gte.${depuis}`)
           : requete.eq('actif', true)
+        // ── CHAQUE MOIS DIT CE QU'IL ÉTAIT
+        //
+        // Un mois passé doit se relire tel qu'il a été vécu. Quelqu'un
+        // embauché le 15 novembre n'a rien à faire dans la grille
+        // d'octobre : il n'y était pas, et l'y montrer avec trente
+        // cases vides laisse croire à un mois d'absences.
+        //
+        // La date d'embauche manquante ne filtre rien : on ne fait pas
+        // disparaître une fiche parce qu'elle est incomplète.
+        if (jusquAu) {
+          requete = requete.or(`date_embauche.is.null,date_embauche.lte.${jusquAu}`)
+        }
         return requete
           .order('nom_prenom', { ascending: true })
           .order('id', { ascending: true })

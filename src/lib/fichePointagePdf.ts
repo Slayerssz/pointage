@@ -28,16 +28,19 @@ const HAUTEUR_PAGE = 297
 /** Les colonnes, dans l'ordre du papier du groupe. Total : 190 mm. */
 const COLONNES = [
   { cle: 'num', titre: 'N°', largeur: 10 },
-  { cle: 'nom', titre: 'NOM & PRÉNOM', largeur: 54 },
+  { cle: 'nom', titre: 'NOM & PRÉNOM', largeur: 46 },
   { cle: 'site', titre: 'SITE / ANNEXE', largeur: 34 },
   { cle: 'periode', titre: 'PÉRIODE', largeur: 16 },
   { cle: 'heure', titre: 'HEURE', largeur: 16 },
-  { cle: 'signature', titre: 'SIGNATURE', largeur: 36 },
-  { cle: 'remarque', titre: 'REMARQUE', largeur: 24 },
+  { cle: 'signature', titre: 'SIGNATURE', largeur: 30 },
+  // Pas « remarque » : un nom. Celui de qui a tenu le poste à la place
+  // de l'agent attendu. C'est ce que le superviseur écrit en pratique,
+  // et c'est ce qu'on relit en fin de mois.
+  { cle: 'remplace', titre: 'REMPLACÉ PAR', largeur: 38 },
 ] as const
 
 /** Haut pour la main : on écrit mal dans six millimètres. */
-const LIGNE_H = 11
+export const LIGNE_H = 10
 /** Ce qu'on garde en bas pour le cadre du superviseur. */
 const PIED = 42
 /** Ce que prend l'en-tête de page. */

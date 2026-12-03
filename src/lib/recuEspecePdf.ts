@@ -91,7 +91,7 @@ export async function dessinerRecusEspece(opts: {
     texte(nomSociete, x, y, { gras: true, taille: 13 })
     texte(dateTexte, P.l - MARGE, y, { taille: 10, aligne: 'right' })
     y += 6
-    texte(`Reçue ${numeroRecu(annee, mois, i + 1)}`, x, y, { gras: true, taille: 11 })
+    texte(`Reçu ${numeroRecu(annee, mois, i + 1)}`, x, y, { gras: true, taille: 11 })
     y += 8
 
     // Le cadre de signature commence à la hauteur du premier renseignement :
@@ -103,10 +103,12 @@ export async function dessinerRecusEspece(opts: {
     texte('SIGNATURE', cadreX + cadreL / 2, cadreY - 2, { taille: 9, aligne: 'center' })
     doc.roundedRect(cadreX, cadreY, cadreL, cadreH, 2, 2)
 
+    const lieu = lieuDuRecu(l)
     const champs: [string, string][] = [
       ['Nom Prenom :', l.nom_prenom.toUpperCase()],
       ['Matricul :', l.matricule != null ? String(l.matricule) : '—'],
-      ['Site:', (l.site_nom ?? '—').toUpperCase()],
+      ['Site :', lieu.site],
+      ...(lieu.annexe ? [['Annexe :', lieu.annexe] as [string, string]] : []),
       ['Salaire Net :', n2(l.net_a_payer)],
     ]
     for (const [label, valeur] of champs) {
@@ -130,4 +132,22 @@ export async function enregistrerRecusEspecePdf(opts: {
 }): Promise<void> {
   const doc = await dessinerRecusEspece(opts)
   doc.save(opts.nomFichier.endsWith('.pdf') ? opts.nomFichier : `${opts.nomFichier}.pdf`)
+}
+
+/**
+ * LE LIEU, SUR DEUX LIGNES : le site, puis l'annexe en dessous.
+ *
+ * Le reçu se classe par site et se retrouve par annexe. Les deux ne
+ * tiennent pas sur une ligne sans qu'on finisse par n'en lire qu'une.
+ * Une annexe sans site principal occupe la ligne « Site » à elle seule :
+ * elle est son propre lieu, inutile de la répéter.
+ */
+export function lieuDuRecu(l: { site_nom: string | null; site_principal_nom?: string | null }) {
+  const annexe = (l.site_nom ?? '').trim()
+  const principal = (l.site_principal_nom ?? '').trim()
+  if (!principal) return { site: (annexe || '—').toUpperCase(), annexe: null as string | null }
+  if (!annexe || annexe.toUpperCase() === principal.toUpperCase()) {
+    return { site: principal.toUpperCase(), annexe: null as string | null }
+  }
+  return { site: principal.toUpperCase(), annexe: annexe.toUpperCase() }
 }

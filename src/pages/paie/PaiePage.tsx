@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
@@ -56,7 +56,7 @@ export default function PaiePage() {
     periodes?.find((p) => p.annee === a && p.mois === m) ?? null
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto w-full max-w-none">
       <div className="mb-5">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">La Paie</h1>
         <p className="text-sm text-slate-500">
@@ -145,6 +145,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   const [filtreSite, setFiltreSite] = useState('')
   const [filtreBanque, setFiltreBanque] = useState('')
   const [filtrePrincipal, setFiltrePrincipal] = useState('')
+  // Le virement sans R.I.B. ne part pas. On veut pouvoir sortir la
+  // liste de ceux qu'il bloque, le mois où la banque les renvoie.
+  const [sansRib, setSansRib] = useState(false)
   const [motifReouverture, setMotifReouverture] = useState('')
   const [exportEnCours, setExportEnCours] = useState<string | null>(null)
   const [erreurExport, setErreurExport] = useState<string | null>(null)
@@ -253,6 +256,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       // Le rattachement, et non le seul site principal : sinon une annexe
       // isolée, choisie sous son propre nom, ne ramènerait personne.
       if (filtrePrincipal && rattachementDe(l) !== filtrePrincipal) return false
+      if (sansRib && String(l.rib ?? '').trim() !== '') return false
       if (!q) return true
       return (
         l.nom_prenom.toLowerCase().includes(q) ||
@@ -260,10 +264,11 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         (l.site_nom ?? '').toLowerCase().includes(q)
       )
     })
-  }, [lignes, recherche, filtreReglement, filtreSite, filtreBanque, filtrePrincipal])
+  }, [lignes, recherche, filtreReglement, filtreSite, filtreBanque, filtrePrincipal, sansRib])
 
   const filtreActif = Boolean(
-    filtreReglement || filtreSite || filtreBanque || filtrePrincipal || recherche.trim(),
+    filtreReglement || filtreSite || filtreBanque || filtrePrincipal || sansRib
+      || recherche.trim(),
   )
 
   // Les étapes du parcours, comptées sur le mois entier (pas sur ce qui
@@ -369,6 +374,11 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       ).map(([banque, v]) => ({ banque, ...v })).sort((a, b) => b.montant - a.montant),
     }
   }
+  const sansRibCompte = useMemo(
+    () => (lignes ?? []).filter((l) => String(l.rib ?? '').trim() === '').length,
+    [lignes],
+  )
+
   const totauxFiltres = useMemo(() => totauxDe(filtrees), [filtrees])
 
   // Les lignes, un mode de règlement après l'autre : les virements
@@ -783,11 +793,26 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
           className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm sm:w-52"
         />
 
+        <button
+          onClick={() => setSansRib((v) => !v)}
+          title="Ceux dont le R.I.B. manque : leur virement ne partira pas"
+          className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+            sansRib
+              ? 'border-amber-300 bg-amber-100 text-amber-900'
+              : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          Sans R.I.B.
+          {sansRibCompte > 0 && (
+            <span className="ml-1.5 tabular-nums opacity-70">{sansRibCompte}</span>
+          )}
+        </button>
+
         {filtreActif && (
           <button
             onClick={() => {
               setRecherche(''); setFiltreReglement(''); setFiltreSite('')
-              setFiltreBanque(''); setFiltrePrincipal('')
+              setFiltreBanque(''); setFiltrePrincipal(''); setSansRib(false)
             }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
@@ -1220,6 +1245,28 @@ function useSaisieLigne(ligne: LignePaie, modifiable: boolean, onSaved: () => vo
   }
 }
 
+/**
+ * LE NOM, ET CE QU'IL Y A DERRIÈRE.
+ *
+ * On lit une paie et quelque chose cloche — vingt-deux jours alors qu'on
+ * en attendait vingt-six. La question suivante est toujours la même :
+ * qu'a-t-il fait, jour par jour ? Le nom y mène, sur son site et sur lui
+ * seul, au lieu de rouvrir le pointage et d'y retrouver le lieu à la main.
+ */
+function NomVersPointage({ ligne }: { ligne: LignePaie }) {
+  const cible = `../validation?agent=${encodeURIComponent(ligne.nom_prenom)}${
+    ligne.site_id ? `&site=${encodeURIComponent(ligne.site_id)}` : ''}`
+  return (
+    <Link
+      to={cible}
+      title="Voir son pointage du mois"
+      className="truncate font-medium text-slate-900 underline decoration-slate-300 decoration-dotted underline-offset-2 hover:text-emerald-700 hover:decoration-emerald-500"
+    >
+      {ligne.nom_prenom}
+    </Link>
+  )
+}
+
 function LigneRow({
   ligne, modifiable, resteDette, onSaved,
 }: { ligne: LignePaie; modifiable: boolean; resteDette: number; onSaved: () => void }) {
@@ -1236,7 +1283,7 @@ function LigneRow({
             {ligne.matricule ?? '—'}
           </span>
           <div className="min-w-0">
-            <p className="truncate font-medium text-slate-900">{ligne.nom_prenom}</p>
+            <p className="min-w-0"><NomVersPointage ligne={ligne} /></p>
             {ligne.qualification && (
               <p className="truncate text-xs text-slate-500">{ligne.qualification}</p>
             )}
@@ -1334,7 +1381,7 @@ function CartePaie({
           {ligne.matricule ?? '—'}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium text-slate-900">{ligne.nom_prenom}</p>
+          <p className="min-w-0"><NomVersPointage ligne={ligne} /></p>
           <p className="truncate text-xs text-slate-500">
             {ligne.site_nom ?? '—'}
             {ligne.qualification ? ` · ${ligne.qualification}` : ''}

@@ -103,7 +103,7 @@ export default function EtatSalairesPrint({
         ) : (
           <div
             style={{ '--zoom-apercu': 0.46 } as React.CSSProperties}
-            className="document-imprimable mx-auto my-6 bg-white p-[10mm] text-black shadow-xl print:my-0 print:p-0 print:shadow-none"
+            className="document-imprimable marge-impression mx-auto my-6 bg-white p-[10mm] text-black shadow-xl print:my-0 print:shadow-none"
           >
             <header className="text-center">
               <h1 style={{ fontSize: '14pt', fontWeight: 700 }}>
@@ -162,7 +162,7 @@ export default function EtatSalairesPrint({
           </div>
         )}
 
-        <style>{`@media print { @page { size: A4 portrait; margin: 10mm; } }`}</style>
+        <style>{`@media print { @page { size: A4 portrait; margin: 0; } }`}</style>
       </div>
     </PortailImpression>
   )

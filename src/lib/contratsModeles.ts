@@ -618,14 +618,14 @@ const MODELES: Record<string, ModeleContrat> = {
   'VIGILMA GARD MAROC': VIGILMA,
 
   'AL SAFAE EL MAGHREB': familleD(
-    'AL SAFAE EL MAGHREB',
+    'Coopérative Al Safae el Maghreb',
     'درادب 1 زنقة 2 رقم 35 الطابق الثالث طنجة',
     'النظافة',
     'يقوم المشغل بتوظيف الأجيرة بصفتها عاملة نظافة للقيام بمهام التنظيف في أماكن مختلفة، ويجوز تكليف الأجيرة بمواقع أخرى حسب احتياجات المشغل.',
   ),
 
   'EDEN VERT SERVICE': familleD(
-    'EDEN VERT SERVICE',
+    'Coopérative Eden Vert Service',
     'طنجة',
     'النظافة',
     'يقوم المشغل بتوظيف الأجيرة بصفتها عاملة نظافة للقيام بمهام التنظيف في أماكن مختلفة، ويجوز تكليف الأجيرة بمواقع أخرى حسب احتياجات المشغل.',
@@ -653,6 +653,7 @@ const ALIAS: Record<string, string> = {
   'SERCLEAN': 'SERCLEAN NEGOCE',
   'AL SAFAE EL MAGHRIB': 'AL SAFAE EL MAGHREB',
   'COOPERATIVE AL SAFAE EL MAGHRIB': 'AL SAFAE EL MAGHREB',
+  'COOPERATIVE AL SAFAE EL MAGHREB': 'AL SAFAE EL MAGHREB',
   'COOPERATIVE EDEN VERT SERVICE': 'EDEN VERT SERVICE',
   'TRIMAX SURVEILLANCE': 'TRIMAX',
   'VIGILMA GARD': 'VIGILMA GARD MAROC',

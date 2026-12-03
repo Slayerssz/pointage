@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { NouvelEmployeModal } from '../pages/validator/EmployesPage'
 import {
   useEmployesDesAnnexes, usePointagesDesEmployes, useRemplacementsDuMois,
 } from '../lib/queries'
@@ -85,8 +87,13 @@ export default function PointageMois({
   // On change de site : la bande d'annexes repart sur « Toutes », sinon
   // la grille s'ouvrirait filtrée sur une annexe d'un autre lieu.
   useEffect(() => { setAnnexeChoisie(null) }, [principalId, annexes[0]?.id])
-  const [recherche, setRecherche] = useState('')
+  // Un nom passé dans l'adresse — on arrive de La Paie, où l'on a cliqué
+  // sur quelqu'un : la grille s'ouvre déjà sur lui plutôt que sur les
+  // soixante autres.
+  const [parametres] = useSearchParams()
+  const [recherche, setRecherche] = useState(() => parametres.get('agent') ?? '')
   const [selection, setSelection] = useState<CellSelection | null>(null)
+  const [nouvelAgent, setNouvelAgent] = useState(false)
   const [{ annee, mois }, setMois] = useState(moisInitial)
   const qc = useQueryClient()
 
@@ -125,7 +132,9 @@ export default function PointageMois({
   }, [ouvrables, principalId, annexes])
 
   const idsAnnexes = annexesVues.map((a) => a.id)
-  const employes = useEmployesDesAnnexes(idsAnnexes, true, { depuis: premier })
+  const employes = useEmployesDesAnnexes(idsAnnexes, true, {
+    depuis: premier, jusquAu: jours[jours.length - 1],
+  })
   // Les journées se cherchent par AGENT : un agent déplacé d'une annexe
   // à l'autre garde ses journées passées sous l'ancien site, et les
   // chercher par site les faisait disparaître de la grille.
@@ -252,6 +261,16 @@ export default function PointageMois({
           placeholder="Chercher un agent…"
           className="w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-sm sm:w-64"
         />
+
+        {/* Quelqu'un arrive en cours de mois : on le crée d'ici, déjà
+            posé sur l'annexe ouverte, sans quitter la grille. */}
+        <button
+          onClick={() => setNouvelAgent(true)}
+          title="Créer un agent sur cette annexe et le pointer tout de suite"
+          className="shrink-0 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
+        >
+          + Agent
+        </button>
 
         <button
           onClick={onClose}
@@ -418,6 +437,20 @@ export default function PointageMois({
             setMenuPlus(null)
             qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
             qc.invalidateQueries({ queryKey: ['agents-programmes'] })
+          }}
+        />
+      )}
+
+      {nouvelAgent && annexes[0]?.company_id && (
+        <NouvelEmployeModal
+          companyId={annexes[0].company_id}
+          siteId={annexeChoisie ?? annexes[0]?.id ?? null}
+          onClose={() => {
+            setNouvelAgent(false)
+            // L'arrivant doit paraître dans la grille sans qu'on la
+            // referme : ses journées viennent d'être posées en base.
+            qc.invalidateQueries({ queryKey: ['employes-des-annexes'] })
+            qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
           }}
         />
       )}

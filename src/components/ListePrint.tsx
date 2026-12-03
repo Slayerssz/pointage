@@ -92,7 +92,7 @@ export default function ListePrint({
       {/* A4 paysage : le tableau a besoin de largeur */}
       <div
         style={{ '--zoom-apercu': 0.34 } as React.CSSProperties}
-        className="document-imprimable mx-auto my-6 max-w-[297mm] bg-white p-[12mm] text-[9pt] leading-snug text-black shadow-xl print:my-0 print:max-w-none print:p-0 print:shadow-none">
+        className="document-imprimable marge-impression mx-auto my-6 max-w-[297mm] bg-white p-[12mm] text-[9pt] leading-snug text-black shadow-xl print:my-0 print:max-w-none print:shadow-none">
         {/* Le filtre — le plus souvent l'annexe — tient sur la ligne du
             titre : sur sa propre ligne, il coûtait une rangée du tableau. */}
         <header className="mb-2.5 border-b-2 border-black pb-1.5 text-center">
@@ -199,7 +199,7 @@ export default function ListePrint({
       </div>
 
       {/* Cette liste s'imprime en paysage, contrairement aux autres documents */}
-      <style>{`@media print { @page { size: A4 landscape; margin: 10mm; } }`}</style>
+      <style>{`@media print { @page { size: A4 landscape; margin: 0; } }`}</style>
     </div>
     </PortailImpression>
   )

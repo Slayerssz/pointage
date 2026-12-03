@@ -2,7 +2,7 @@ import { jourEnToutesLettres, lignesDuJour } from '../lib/fichePointage'
 import { enteteDe } from '../lib/entetes'
 import { useFermerSurEchap, useImpression, useModeImpression } from '../lib/impression'
 import {
-  enregistrerFichesDuJourPdf, lignesParPage, type FicheDuJour,
+  enregistrerFichesDuJourPdf, LIGNE_H, lignesParPage, type FicheDuJour,
 } from '../lib/fichePointagePdf'
 import BarreImpression from './BarreImpression'
 import PortailImpression from './PortailImpression'
@@ -51,7 +51,7 @@ export default function FichePointagePrint({
         />
 
         {/* Portrait, comme le papier du groupe. */}
-        <style>{`@media print { @page { size: A4 portrait; margin: 10mm; } }`}</style>
+        <style>{`@media print { @page { size: A4 portrait; margin: 0; } }`}</style>
 
         <div className="document-imprimable mx-auto w-fit p-4 print:p-0">
           {fiches.map((fiche, i) => (
@@ -70,12 +70,12 @@ export default function FichePointagePrint({
 /** Les colonnes du papier, dans l'ordre, et ce qui s'y écrit. */
 const COLONNES: { titre: string; largeur: string }[] = [
   { titre: 'N°', largeur: '10mm' },
-  { titre: 'NOM & PRÉNOM', largeur: '54mm' },
+  { titre: 'NOM & PRÉNOM', largeur: '46mm' },
   { titre: 'SITE / ANNEXE', largeur: '34mm' },
   { titre: 'PÉRIODE', largeur: '16mm' },
   { titre: 'HEURE', largeur: '16mm' },
-  { titre: 'SIGNATURE', largeur: '36mm' },
-  { titre: 'REMARQUE', largeur: '24mm' },
+  { titre: 'SIGNATURE', largeur: '30mm' },
+  { titre: 'REMPLACÉ PAR', largeur: '38mm' },
 ]
 
 function UneFeuille({ fiche, derniere }: { fiche: FicheDuJour; derniere: boolean }) {
@@ -92,7 +92,7 @@ function UneFeuille({ fiche, derniere }: { fiche: FicheDuJour; derniere: boolean
     // feuille 210. Les mesurer au même endroit évite que les lignes
     // débordent du cadre d'un millimètre ou deux.
     <article
-      className={`mb-4 bg-white shadow-xl print:mb-0 print:p-0 print:shadow-none ${
+      className={`marge-impression mb-4 bg-white shadow-xl print:mb-0 print:shadow-none ${
         derniere ? '' : 'print:break-after-page'
       }`}
       style={{ width: '210mm', padding: '10mm' }}
@@ -137,7 +137,7 @@ function UneFeuille({ fiche, derniere }: { fiche: FicheDuJour; derniere: boolean
           {duJour.map((ligne, i) => (
             <tr key={`${ligne.personne_id}-${i}`}>
               <td className="border border-slate-700 text-center text-[9px]"
-                  style={{ height: '11mm' }}>
+                  style={{ height: `${LIGNE_H}mm` }}>
                 {i + 1}
               </td>
               <td className="border border-slate-700 px-1.5 leading-tight">
@@ -164,7 +164,7 @@ function UneFeuille({ fiche, derniere }: { fiche: FicheDuJour; derniere: boolean
             <tr key={`vide-${i}`}>
               {COLONNES.map((c) => (
                 <td key={c.titre} className="border border-slate-400"
-                    style={{ height: '11mm' }} />
+                    style={{ height: `${LIGNE_H}mm` }} />
               ))}
             </tr>
           ))}

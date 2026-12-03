@@ -1,7 +1,7 @@
 import { MOIS_FR } from '../lib/paie'
 import { societeDe } from '../lib/societes'
 import { useFermerSurEchap, useImpression, useModeImpression } from '../lib/impression'
-import { enregistrerRecusEspecePdf, numeroRecu } from '../lib/recuEspecePdf'
+import { enregistrerRecusEspecePdf, lieuDuRecu, numeroRecu } from '../lib/recuEspecePdf'
 import BarreImpression from './BarreImpression'
 import PortailImpression from './PortailImpression'
 import type { LignePaie } from '../lib/types'
@@ -16,6 +16,24 @@ import type { LignePaie } from '../lib/types'
  * (lib/recuEspecePdf). Ce qui suit est l'aperçu et ce qui part à
  * l'imprimante.
  */
+/** Deux décimales, à la française. */
+const n2 = (v: number | null | undefined) =>
+  v == null ? '' : Number(v).toLocaleString('fr-FR', {
+    minimumFractionDigits: 2, maximumFractionDigits: 2,
+  })
+
+/** Les renseignements du talon, dans l'ordre du papier. */
+function champsDuRecu(l: LignePaie): [string, string][] {
+  const lieu = lieuDuRecu(l)
+  return [
+    ['Nom Prenom :', l.nom_prenom.toUpperCase()],
+    ['Matricul :', l.matricule != null ? String(l.matricule) : '—'],
+    ['Site :', lieu.site],
+    ...(lieu.annexe ? [['Annexe :', lieu.annexe] as [string, string]] : []),
+    ['Salaire Net :', n2(l.net_a_payer)],
+  ]
+}
+
 export default function RecusEspecePrint({
   lignes,
   entreprise,
@@ -37,10 +55,6 @@ export default function RecusEspecePrint({
 
   const societe = societeDe(entreprise, modeleDocument)
   const nomSociete = (societe?.raisonSociale ?? entreprise).toUpperCase()
-  const n2 = (v: number | null | undefined) =>
-    v == null ? '' : Number(v).toLocaleString('fr-FR', {
-      minimumFractionDigits: 2, maximumFractionDigits: 2,
-    })
   const dateTexte = new Date(annee, mois, 0).toLocaleDateString('fr-FR')
 
   // Le rang suit le matricule, comme dans le PDF.
@@ -86,7 +100,7 @@ export default function RecusEspecePrint({
                 <p style={{ fontSize: '10pt' }}>{dateTexte}</p>
               </div>
               <p style={{ fontSize: '11pt', fontWeight: 700, marginTop: '1.5mm' }}>
-                Reçue {numeroRecu(annee, mois, i + 1)}
+                Reçu {numeroRecu(annee, mois, i + 1)}
               </p>
 
               {/* Le cadre de signature démarre à la hauteur du premier
@@ -99,12 +113,7 @@ export default function RecusEspecePrint({
               </div>
 
               <dl style={{ marginTop: '5mm', fontSize: '9.5pt' }}>
-                {[
-                  ['Nom Prenom :', l.nom_prenom.toUpperCase()],
-                  ['Matricul :', l.matricule != null ? String(l.matricule) : '—'],
-                  ['Site:', (l.site_nom ?? '—').toUpperCase()],
-                  ['Salaire Net :', n2(l.net_a_payer)],
-                ].map(([label, valeur]) => (
+                {champsDuRecu(l).map(([label, valeur]) => (
                   <div key={label} className="flex" style={{ marginBottom: '1.8mm' }}>
                     <dt style={{ width: '32mm', flexShrink: 0 }}>{label}</dt>
                     <dd style={{ margin: 0 }}>{valeur}</dd>

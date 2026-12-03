@@ -159,6 +159,24 @@ body {
    garderaient leur place et ajouteraient des pages blanches.
    ------------------------------------------------------------------ */
 @media print {
+  /* ------------------------------------------------------------------
+     NI DATE EN HAUT À GAUCHE, NI TITRE AU MILIEU.
+
+     Le navigateur imprime ses propres en-têtes — la date, le titre de
+     la page, l'adresse, le numéro de page — DANS LA MARGE de @page.
+     Sans marge, il n'a plus où les mettre : ils disparaissent, sans
+     que personne ait à décocher quoi que ce soit dans la boîte
+     d'impression.
+
+     La marge du papier est donc portée par le document lui-même, avec
+     la classe « marge-impression » ci-dessous. Un document qui gère
+     déjà sa propre marge intérieure ne la porte pas.
+     ------------------------------------------------------------------ */
+  @page {
+    margin: 0;
+  }
+
+
   html,
   body {
     background: #fff !important;
@@ -199,6 +217,13 @@ body {
     width: auto !important;
     margin: 0 !important;
     padding: 0 !important;
+  }
+
+  /* La marge du papier, portée par le document lui-même puisque @page
+     n'en a plus. Le sélecteur est long à dessein : il doit passer devant
+     le « padding: 0 » que le document imprimable s'impose plus haut. */
+  body.impression .zone-impression .marge-impression {
+    padding: 10mm !important;
   }
 
   /* Chaque document se cale sur la zone imprimable de son propre @page */

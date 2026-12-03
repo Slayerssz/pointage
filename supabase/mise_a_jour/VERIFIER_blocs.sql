@@ -266,7 +266,11 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'valider_paie'
                   and pg_get_functiondef(p.oid) not like '%alors que sa dette%')
        and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                    where n.nspname = 'public' and p.proname = 'peut_imprimer_paie'))
+                    where n.nspname = 'public' and p.proname = 'peut_imprimer_paie')),
+  (67, 'Coopératives', 'les deux coopératives portent leur nom entier',
+       not exists (select 1 from public.companies
+                    where upper(name) in ('EDEN VERT SERVICE', 'AL SAFAE EL MAGHREB',
+                                          'AL SAFAE EL MAGHRIB')))
 )
 select numero,
        bloc,

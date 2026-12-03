@@ -53,12 +53,12 @@ const SOCIETES: Record<string, Societe> = {
     rc: '135975', patente: '50211305', if: '53692100', ice: '003258325000054',
   },
   'AL SAFAE EL MAGHREB': {
-    raisonSociale: 'AL SAFAE EL MAGHREB',
+    raisonSociale: 'Coopérative Al Safae el Maghreb',
     siege: 'Dradeb 1 Rue 2 N°35, 3ème étage, Tanger',
     siegeAr: 'درادب 1 زنقة 2 رقم 35 الطابق الثالث طنجة',
   },
   'EDEN VERT SERVICE': {
-    raisonSociale: 'EDEN VERT SERVICE',
+    raisonSociale: 'Coopérative Eden Vert Service',
     siege: 'Tanger',
     siegeAr: 'طنجة',
   },
@@ -84,6 +84,7 @@ const ALIAS: Record<string, string> = {
   'SERCLEAN': 'SERCLEAN NEGOCE',
   'AL SAFAE EL MAGHRIB': 'AL SAFAE EL MAGHREB',
   'COOPERATIVE AL SAFAE EL MAGHRIB': 'AL SAFAE EL MAGHREB',
+  'COOPERATIVE AL SAFAE EL MAGHREB': 'AL SAFAE EL MAGHREB',
   'COOPERATIVE EDEN VERT SERVICE': 'EDEN VERT SERVICE',
   'TRIMAX SURVEILLANCE': 'TRIMAX',
   'VIGILMA GARD': 'VIGILMA GARD MAROC',

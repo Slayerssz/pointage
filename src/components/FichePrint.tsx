@@ -39,7 +39,7 @@ import { PIECES, type Piece } from '../lib/pieces'
  * sa hauteur naturelle reste lisible quelle que soit la réduction déjà
  * appliquée, et le calcul ne tourne donc pas en rond.
  */
-const ZONE_IMPRIMABLE = 273 // mm : A4 moins les 12 mm de marge de @page
+const ZONE_IMPRIMABLE = 273 // mm : A4 (297) moins les 12 mm de marge haute et basse
 const LARGEUR = 186
 
 function UnePage({ children }: { children: React.ReactNode }) {
@@ -66,8 +66,10 @@ function UnePage({ children }: { children: React.ReactNode }) {
   return (
     <article
       className="fiche mx-auto my-6 bg-white shadow-xl print:my-0 print:shadow-none"
+      // La feuille entière, marge comprise : @page n'en porte plus, sans
+      // quoi le navigateur imprimerait sa date et son titre dedans.
       style={{
-        width: `${LARGEUR}mm`, height: `${ZONE_IMPRIMABLE}mm`,
+        width: '210mm', height: '297mm', padding: '12mm',
         overflow: 'hidden', color: '#1a1a1a',
       }}
     >
@@ -334,7 +336,7 @@ export default function FichePrint({
         })}
       </div>
 
-      <style>{`@media print { @page { size: A4 portrait; margin: 12mm; } }`}</style>
+      <style>{`@media print { @page { size: A4 portrait; margin: 0; } }`}</style>
     </div>
     </PortailImpression>
   )

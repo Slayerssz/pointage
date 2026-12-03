@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePeutPointer } from '../../lib/queries'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { useSites, useSitesPrincipaux } from '../../lib/queries'
 import type { Employee, Site } from '../../lib/types'
 import {
@@ -32,6 +32,7 @@ export default function ValidationPage() {
   >(null)
   const [fiche, setFiche] = useState<Employee | null>(null)
   const [recherche, setRecherche] = useState('')
+  const [parametres] = useSearchParams()
 
   const maintenant = new Date()
   const moisCourant = { annee: maintenant.getFullYear(), mois: maintenant.getMonth() + 1 }
@@ -54,6 +55,20 @@ export default function ValidationPage() {
       }))
     return [...parPrincipal, ...seules].sort((a, b) => a.titre.localeCompare(b.titre, 'fr'))
   }, [sites, principaux])
+
+  // ── On arrive de La Paie, par un clic sur un nom
+  //
+  // L'adresse porte alors le site de l'agent et son nom. Le site s'ouvre
+  // tout seul ; la grille, elle, se chargera de ne montrer que lui.
+  // Faute de cela le clic retomberait sur l'arbre des sites, et il
+  // faudrait retrouver à la main le lieu d'où l'on vient.
+  const siteDemande = parametres.get('site')
+  useEffect(() => {
+    if (!siteDemande || ouvert || ouvrables.length === 0) return
+    const cible = ouvrables.find((o) =>
+      o.principalId === siteDemande || o.annexes.some((a) => a.id === siteDemande))
+    if (cible) setOuvert(cible)
+  }, [siteDemande, ouvert, ouvrables])
 
   if (droitEnCours) return <Spinner label="Ouverture du pointage…" />
   if (peutPointer === false) {

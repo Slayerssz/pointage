@@ -954,11 +954,38 @@ export function FicheEmployeModal({
   )
 }
 
+/**
+ * UN AGENT DE PLUS, DEPUIS LA GRILLE DE POINTAGE.
+ *
+ * Quelqu'un arrive en cours de mois et il faut le pointer tout de suite.
+ * Jusqu'ici il fallait quitter la grille, passer par Employés, créer la
+ * fiche, revenir, retrouver le site. C'est la même fiche, ouverte sur
+ * place et déjà posée sur l'annexe qu'on regarde ; à l'enregistrement,
+ * « pointer_depuis_embauche » remplit ses journées et il apparaît dans
+ * la grille.
+ */
+export function NouvelEmployeModal({
+  companyId, siteId, onClose,
+}: { companyId: string; siteId?: string | null; onClose: () => void }) {
+  return (
+    <EmployeeFormModal
+      companyId={companyId}
+      employee={null}
+      siteParDefaut={siteId ?? ''}
+      entreprise=""
+      ficheSeule
+      onImprimerContrat={() => {}}
+      onClose={onClose}
+    />
+  )
+}
+
 function EmployeeFormModal({
   companyId,
   employee,
   entreprise,
   ficheSeule,
+  siteParDefaut,
   onImprimerContrat,
   onClose,
 }: {
@@ -967,6 +994,8 @@ function EmployeeFormModal({
   entreprise: string
   /** Rôle « personnel » : la fiche seule, sans dossier ni suppression. */
   ficheSeule?: boolean
+  /** L'annexe d'où l'on vient, pour une fiche neuve. */
+  siteParDefaut?: string
   onImprimerContrat: (contrat: Contrat, employee: Employee) => void
   onClose: () => void
 }) {
@@ -985,7 +1014,7 @@ function EmployeeFormModal({
   // On s'en souvient ici pour que les deux listes se suivent.
   const [principalChoisi, setPrincipalChoisi] = useState<string>('')
   const [form, setForm] = useState({
-    site_id: employee?.site_id ?? '',
+    site_id: employee?.site_id ?? siteParDefaut ?? '',
     matricule: employee?.matricule?.toString() ?? '',
     nom_prenom: employee?.nom_prenom ?? '',
     cin: employee?.cin ?? '',

@@ -111,12 +111,14 @@ export default function ContratDocument({
         )}
       </div>
 
-      {/* À l'impression, une seule marge : celle de la page. Le contrat
-          gardait la sienne (20 mm / 18 mm) PAR-DESSUS celle du navigateur,
-          soit près de 3 cm de chaque côté — et trois pages au lieu de deux. */}
+      {/* À l'impression, une seule marge : celle du contrat. @page n'en a
+          plus — c'est ainsi que le navigateur perd la place où il imprimait
+          la date et le titre de la page. Le contrat porte donc la sienne,
+          plus serrée qu'à l'écran : 20 mm par-dessus les 12 mm du navigateur
+          faisaient près de 3 cm de chaque côté, et trois pages au lieu de deux. */}
       <style>{`@media print {
-        @page { size: A4 portrait; margin: 12mm 14mm; }
-        .contrat-imprimable { padding: 0 !important; }
+        @page { size: A4 portrait; margin: 0; }
+        .contrat-imprimable { padding: 14mm 16mm !important; }
       }`}</style>
     </article>
   )
