@@ -270,7 +270,10 @@ with attendu (numero, bloc, objet, present) as (
   (67, 'Coopératives', 'les deux coopératives portent leur nom entier',
        not exists (select 1 from public.companies
                     where upper(name) in ('EDEN VERT SERVICE', 'AL SAFAE EL MAGHREB',
-                                          'AL SAFAE EL MAGHRIB')))
+                                          'AL SAFAE EL MAGHRIB'))),
+  (68, 'Titulariser un remplaçant', 'le joker peut prendre un poste fixe',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'titulariser_remplacant'))
 )
 select numero,
        bloc,

@@ -11,7 +11,7 @@
  */
 
 import { societeDe } from './societes'
-import type { LignePaie } from './types'
+
 
 const P = { l: 210, h: 297 }
 /** Quatre talons par page. */
@@ -36,7 +36,7 @@ export function numeroRecu(annee: number, mois: number, rang: number): string {
 }
 
 export async function dessinerRecusEspece(opts: {
-  lignes: LignePaie[]
+  lignes: LigneRecu[]
   entreprise: string
   modeleDocument?: string | null
   annee: number
@@ -123,7 +123,7 @@ export async function dessinerRecusEspece(opts: {
 }
 
 export async function enregistrerRecusEspecePdf(opts: {
-  lignes: LignePaie[]
+  lignes: LigneRecu[]
   entreprise: string
   modeleDocument?: string | null
   annee: number
@@ -135,6 +135,22 @@ export async function enregistrerRecusEspecePdf(opts: {
 }
 
 /**
+ * CE QU'IL FAUT POUR UN REÇU : un nom, un lieu, un montant.
+ *
+ * Et non une ligne de paie entière. Le remplaçant n'en a pas — il
+ * n'est pas sur les livres — mais il touche ses journées en espèces et
+ * signe le même talon que les autres.
+ */
+export interface LigneRecu {
+  id: string
+  nom_prenom: string
+  matricule: number | null
+  site_nom: string | null
+  site_principal_nom?: string | null
+  net_a_payer: number
+}
+
+/**
  * LE LIEU, SUR DEUX LIGNES : le site, puis l'annexe en dessous.
  *
  * Le reçu se classe par site et se retrouve par annexe. Les deux ne
@@ -142,7 +158,7 @@ export async function enregistrerRecusEspecePdf(opts: {
  * Une annexe sans site principal occupe la ligne « Site » à elle seule :
  * elle est son propre lieu, inutile de la répéter.
  */
-export function lieuDuRecu(l: { site_nom: string | null; site_principal_nom?: string | null }) {
+export function lieuDuRecu(l: Pick<LigneRecu, 'site_nom' | 'site_principal_nom'>) {
   const annexe = (l.site_nom ?? '').trim()
   const principal = (l.site_principal_nom ?? '').trim()
   if (!principal) return { site: (annexe || '—').toUpperCase(), annexe: null as string | null }

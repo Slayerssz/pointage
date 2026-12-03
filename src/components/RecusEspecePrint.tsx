@@ -1,10 +1,11 @@
 import { MOIS_FR } from '../lib/paie'
 import { societeDe } from '../lib/societes'
 import { useFermerSurEchap, useImpression, useModeImpression } from '../lib/impression'
-import { enregistrerRecusEspecePdf, lieuDuRecu, numeroRecu } from '../lib/recuEspecePdf'
+import {
+  enregistrerRecusEspecePdf, lieuDuRecu, numeroRecu, type LigneRecu,
+} from '../lib/recuEspecePdf'
 import BarreImpression from './BarreImpression'
 import PortailImpression from './PortailImpression'
-import type { LignePaie } from '../lib/types'
 
 /**
  * LES REÇUS D'ESPÈCES — le talon que l'employé signe en prenant son argent.
@@ -23,7 +24,7 @@ const n2 = (v: number | null | undefined) =>
   })
 
 /** Les renseignements du talon, dans l'ordre du papier. */
-function champsDuRecu(l: LignePaie): [string, string][] {
+function champsDuRecu(l: LigneRecu): [string, string][] {
   const lieu = lieuDuRecu(l)
   return [
     ['Nom Prenom :', l.nom_prenom.toUpperCase()],
@@ -42,7 +43,7 @@ export default function RecusEspecePrint({
   mois,
   onClose,
 }: {
-  lignes: LignePaie[]
+  lignes: LigneRecu[]
   entreprise: string
   modeleDocument?: string | null
   annee: number

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { MOIS_FR, formatDateFr } from '../../lib/dates'
@@ -8,6 +9,9 @@ import { ChampDecimal, EmptyState, ErrorNote, Spinner } from '../../components/u
 import { champsManquants } from '../../lib/ficheIncomplete'
 import { useAuth } from '../../contexts/AuthContext'
 import { estAdministrateur } from '../../lib/roles'
+import { useSites, useSitesPrincipaux, useSociete } from '../../lib/queries'
+import RecusEspecePrint from '../../components/RecusEspecePrint'
+import EtatRemplacantsPrint from '../../components/EtatRemplacantsPrint'
 
 /**
  * LES REMPLAÇANTS.
@@ -62,6 +66,10 @@ export default function RemplacantsPage() {
   const [depuisEmploye, setDepuisEmploye] = useState(false)
   const [fiche, setFiche] = useState<Remplacant | null | 'nouveau'>(null)
   const [deplie, setDeplie] = useState<string | null>(null)
+  const [aImprimer, setAImprimer] = useState<'recus' | 'etat' | null>(null)
+  const [aTitulariser, setATitulariser] = useState<Remplacant | null>(null)
+  const { companyId } = useParams()
+  const { data: societe } = useSociete(companyId)
 
   const { data: liste, isLoading } = useQuery({
     queryKey: ['remplacants-fiches'],
@@ -96,11 +104,47 @@ export default function RemplacantsPage() {
     (r) => !q || r.nom_prenom.toLowerCase().includes(q)
       || String(r.matricule ?? '').includes(q),
   )
+  /**
+   * LE TALON D'UN REMPLAÇANT.
+   *
+   * Pas de matricule — il n'en a pas, il n'est pas sur les livres. Le
+   * lieu est celui des sociétés où il a tenu un poste ce mois-ci : une
+   * seule le plus souvent, deux ou trois pour ceux qu'on s'arrache.
+   */
+  const recus = useMemo(() => (paie ?? [])
+    .filter((p) => Number(p.montant) > 0)
+    .map((p) => ({
+      id: p.remplacant_id,
+      nom_prenom: p.nom_prenom,
+      matricule: p.matricule,
+      site_nom: [...new Set(p.par_societe.map((x) => x.societe))].join(' · ') || null,
+      site_principal_nom: null,
+      net_a_payer: Number(p.montant),
+    })), [paie])
+
   const totalMois = (paie ?? []).reduce((s, p) => s + Number(p.montant), 0)
   const joursMois = (paie ?? []).reduce((s, p) => s + Number(p.jours), 0)
 
   return (
     <div className="mx-auto max-w-5xl">
+      {aImprimer === 'etat' && (
+        <EtatRemplacantsPrint
+          lignes={paie ?? []}
+          entreprise={societe?.name ?? ''}
+          annee={annee}
+          mois={mois}
+          onClose={() => setAImprimer(null)}
+        />
+      )}
+      {aImprimer === 'recus' && (
+        <RecusEspecePrint
+          lignes={recus}
+          entreprise={societe?.name ?? ''}
+          annee={annee}
+          mois={mois}
+          onClose={() => setAImprimer(null)}
+        />
+      )}
       <div className="mb-5">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">Remplaçants</h1>
         <p className="text-sm text-slate-500">
@@ -148,6 +192,29 @@ export default function RemplacantsPage() {
         >
           Ajouter un employé existant
         </button>
+        {/* ── LE MOIS DES REMPLAÇANTS, SUR PAPIER
+            Ils sont payés en espèces, tous, sans exception : pas de
+            R.I.B., pas de virement. Il leur faut donc ce que touche
+            n'importe quel agent payé en espèces — un talon signé par
+            journée tenue — et au bureau la liste de ce qui sort de la
+            caisse ce mois-ci. */}
+        <button
+          onClick={() => setAImprimer('etat')}
+          disabled={(paie ?? []).length === 0}
+          title="La feuille de caisse du mois, à garder au bureau"
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+        >
+          État du mois
+        </button>
+        <button
+          onClick={() => setAImprimer('recus')}
+          disabled={(paie ?? []).length === 0}
+          title="Un talon à signer par remplaçant, pour l'argent remis en main propre"
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Reçus d’espèces
+        </button>
+
         <span className="ml-auto text-sm text-slate-500">
           {joursMois} journée{joursMois > 1 ? 's' : ''} · {formatDH(totalMois)}
         </span>
@@ -208,6 +275,19 @@ export default function RemplacantsPage() {
                     </span>
                   </span>
 
+                  {/* Il tient depuis des mois : on lui donne le poste.
+                      La fiche d'employé se crée à partir de la sienne,
+                      et sa fiche de joker se range sans s'effacer. */}
+                  {r.actif && (
+                    <button
+                      onClick={() => setATitulariser(r)}
+                      title="Lui donner un poste fixe, à partir de ce mois-ci"
+                      className="shrink-0 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      Titulariser
+                    </button>
+                  )}
+
                   <button
                     onClick={() => setFiche(r)}
                     className="shrink-0 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
@@ -224,6 +304,20 @@ export default function RemplacantsPage() {
             )
           })}
         </ul>
+      )}
+
+      {aTitulariser && companyId && (
+        <ModaleTitularisation
+          remplacant={aTitulariser}
+          companyId={companyId}
+          onClose={() => setATitulariser(null)}
+          onFait={() => {
+            setATitulariser(null)
+            qc.invalidateQueries({ queryKey: ['remplacants-fiches'] })
+            qc.invalidateQueries({ queryKey: ['employees'] })
+            qc.invalidateQueries({ queryKey: ['employes-des-annexes'] })
+          }}
+        />
       )}
 
       {fiche !== null && (
@@ -502,9 +596,9 @@ function FicheRemplacant({
     adresse: remplacant?.adresse ?? '',
     ville: remplacant?.ville ?? '',
     qualification: remplacant?.qualification ?? '',
-    mode_reglement: remplacant?.mode_reglement ?? '',
-    banque: remplacant?.banque ?? '',
-    rib: remplacant?.rib ?? '',
+    mode_reglement: 'Espece',
+    banque: '',
+    rib: '',
     tarif_journalier: remplacant?.tarif_journalier?.toString() ?? '',
     actif: remplacant?.actif ?? true,
   })
@@ -619,23 +713,15 @@ function FicheRemplacant({
               : 'Le tarif se fixe par l’administrateur. Laissé vide, c’est 100,00 DH '
                 + 'la journée — le tarif commun.')}
           </div>
-          {champ('Mode de règlement', (
-            <select value={f.mode_reglement} onChange={(e) => set('mode_reglement')(e.target.value)}
-                    className={cls}>
-              <option value="">— Choisir —</option>
-              <option value="Espece">Espèce</option>
-              <option value="Virement">Virement</option>
-              <option value="Versement">Versement</option>
-            </select>
-          ))}
-          {champ('Banque', (
-            <input value={f.banque} onChange={(e) => set('banque')(e.target.value)} className={cls} />
-          ))}
-          <div className="sm:col-span-2">
-            {champ('R.I.B.', (
-              <input value={f.rib} onChange={(e) => set('rib')(e.target.value)}
-                     className={cls} placeholder="24 chiffres" />
-            ))}
+          {/* ── LE REMPLAÇANT EST PAYÉ EN ESPÈCES, ET SEULEMENT AINSI
+              Il n'est pas sur les livres : pas de bulletin, pas d'ordre
+              de virement, pas de R.I.B. à la banque. Proposer les trois
+              modes de règlement laissait croire qu'on pouvait le virer —
+              et une ligne « Virement » sans R.I.B. bloquait la liste. */}
+          <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            <span className="font-medium text-slate-800">Règlement : espèces.</span>{' '}
+            Un remplaçant est payé de la main à la main, contre un reçu signé.
+            Ni virement, ni R.I.B.
           </div>
           {remplacant && (
             <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
@@ -684,6 +770,119 @@ function FicheRemplacant({
             className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
           >
             {enregistrer.isPending ? 'Enregistrement…' : 'Enregistrer'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * LUI DONNER LE POSTE.
+ *
+ * Deux questions seulement : sur quelle annexe, et à partir de quand.
+ * Le reste — nom, C.I.N., C.N.S.S., téléphone — est déjà sur sa fiche de
+ * remplaçant, et c'est elle qu'on recopie.
+ *
+ * La date par défaut est le premier du mois en cours. On titularise
+ * pour la suite : le passé reste ce qu'il a été, c'est-à-dire des
+ * journées de joker, payées en espèces et déjà imprimées.
+ */
+function ModaleTitularisation({
+  remplacant, companyId, onClose, onFait,
+}: {
+  remplacant: Remplacant
+  companyId: string
+  onClose: () => void
+  onFait: () => void
+}) {
+  const { data: annexes } = useSites(companyId, { pointageOnly: true })
+  const { data: principaux } = useSitesPrincipaux(companyId)
+  const [site, setSite] = useState('')
+  const premierDuMois = (() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
+  })()
+  const [depuis, setDepuis] = useState(premierDuMois)
+
+  const nomPrincipal = (id: string | null) =>
+    id ? ((principaux ?? []).find((p) => p.id === id)?.name ?? null) : null
+
+  const titulariser = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase.rpc('titulariser_remplacant', {
+        p_remplacant: remplacant.id, p_site: site, p_depuis: depuis,
+      })
+      if (error) throw error
+      // Ses journées du mois se posent comme pour tout arrivant. Si cela
+      // échoue — mois clôturé — la fiche existe quand même.
+      const { error: erreurPointage } = await supabase.rpc('pointer_depuis_embauche', {
+        p_employee: data as string,
+      })
+      if (erreurPointage) console.warn('Journées non posées :', erreurPointage.message)
+    },
+    onSuccess: onFait,
+  })
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4">
+      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+        <h2 className="mb-1 text-lg font-semibold text-slate-900">
+          Titulariser {remplacant.nom_prenom}
+        </h2>
+        <p className="mb-4 text-sm text-slate-500">
+          Sa fiche d’employé est créée à partir de celle-ci. Sa fiche de
+          remplaçant est rangée — ses journées passées restent lisibles.
+        </p>
+
+        <label className="mb-3 block">
+          <span className="mb-1 block text-sm font-medium text-slate-700">Annexe</span>
+          <select
+            value={site}
+            onChange={(e) => setSite(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="">— Choisir l’annexe —</option>
+            {(annexes ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+                {nomPrincipal(a.site_principal_id) ? ` — ${nomPrincipal(a.site_principal_id)}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="mb-4 block">
+          <span className="mb-1 block text-sm font-medium text-slate-700">
+            Embauché à partir du
+          </span>
+          <input
+            type="date"
+            value={depuis}
+            onChange={(e) => setDepuis(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </label>
+
+        {titulariser.isError && (
+          <div className="mb-3">
+            <ErrorNote>{(titulariser.error as Error).message}</ErrorNote>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Annuler
+          </button>
+          <button
+            onClick={() => titulariser.mutate()}
+            disabled={!site || !depuis || titulariser.isPending}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+          >
+            {titulariser.isPending ? 'Création…' : 'Lui donner le poste'}
           </button>
         </div>
       </div>
