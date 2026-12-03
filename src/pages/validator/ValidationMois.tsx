@@ -3,6 +3,8 @@ import { useMutation } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useApercuMois, usePaieInvalidation, moisLabel, MOIS_FR } from '../../lib/paie'
 import { Chip, ErrorNote } from '../../components/ui'
+import { useAuth } from '../../contexts/AuthContext'
+import { estAdministrateur } from '../../lib/roles'
 
 /** Mois précédent : c'est celui qu'on clôture le plus souvent. */
 function moisParDefaut(): { annee: number; mois: number } {
@@ -17,6 +19,8 @@ function moisParDefaut(): { annee: number; mois: number } {
  * « La Paie » et le pointage de ce mois n'est plus modifiable.
  */
 export default function ValidationMois({ companyId }: { companyId: string | undefined }) {
+  const { profile } = useAuth()
+  const estAdmin = estAdministrateur(profile?.role)
   const [ouvert, setOuvert] = useState(false)
   const defaut = moisParDefaut()
   const [annee, setAnnee] = useState(defaut.annee)
@@ -44,6 +48,19 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
   const annees = Array.from({ length: 4 }, (_, i) => new Date().getFullYear() - i)
   const dejaCloture = apercu && apercu.statut !== 'ouvert'
   const bloquant = apercu ? apercu.en_attente > 0 : false
+
+  /**
+   * LA CLÔTURE S'OUVRE LE DERNIER JOUR DU MOIS — pas avant : il reste
+   * des journées à pointer. Un mois déjà révolu reste clôturable, sans
+   * quoi on ne pourrait plus jamais fermer novembre une fois décembre
+   * commencé.
+   */
+  const dernierJour = new Date(annee, mois, 0)
+  const aujourdHui = new Date()
+  aujourdHui.setHours(0, 0, 0, 0)
+  const moisFini = aujourdHui >= new Date(
+    dernierJour.getFullYear(), dernierJour.getMonth(), dernierJour.getDate(),
+  )
 
   if (!ouvert) {
     return (
@@ -133,7 +150,12 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
             </div>
           )}
 
-          {!confirme ? (
+          {!moisFini ? (
+            <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+              {moisLabel(annee, mois)} n’est pas terminé : la clôture s’ouvre le
+              dernier jour du mois.
+            </p>
+          ) : !confirme ? (
             <button
               onClick={() => setConfirme(true)}
               disabled={bloquant}
@@ -144,8 +166,11 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
           ) : (
             <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3">
               <p className="mb-2 text-sm text-emerald-900">
-                Confirmer la clôture de <strong>{moisLabel(annee, mois)}</strong> ? Le pointage de ce
-                mois ne sera plus modifiable sans l’accord de l’administrateur.
+                Confirmer la clôture de <strong>{moisLabel(annee, mois)}</strong> ?{' '}
+                {estAdmin
+                  ? 'Vous validez directement : la paie du mois est close dans la foulée.'
+                  : 'Le pointage de ce mois ne sera plus modifiable sans l’accord de '
+                    + 'l’administrateur.'}
               </p>
               <div className="flex gap-2">
                 <button

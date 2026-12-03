@@ -260,7 +260,13 @@ with attendu (numero, bloc, objet, present) as (
                     where table_schema = 'public' and table_name = 'postes_connexion')
        and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                     where n.nspname = 'public' and p.proname = 'marquer_present'
-                      and pg_get_functiondef(p.oid) like '%exiger_section%'))
+                      and pg_get_functiondef(p.oid) like '%exiger_section%')),
+  (66, 'Dette et validation admin', 'la retenue ne bloque plus, l''admin valide seul',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'valider_paie'
+                  and pg_get_functiondef(p.oid) not like '%alors que sa dette%')
+       and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                    where n.nspname = 'public' and p.proname = 'peut_imprimer_paie'))
 )
 select numero,
        bloc,

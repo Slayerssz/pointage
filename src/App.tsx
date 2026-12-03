@@ -22,6 +22,7 @@ import PaiePage from './pages/paie/PaiePage'
 import BulletinsPage from './pages/paie/BulletinsPage'
 import VerrouMotDePasse from './components/VerrouMotDePasse'
 import { Spinner } from './components/ui'
+import GardeFou from './components/GardeFou'
 import type { UserRole } from './lib/types'
 import { aLeDroit, estAdministrateur } from './lib/roles'
 
@@ -100,7 +101,11 @@ export default function App() {
               path="/c/:companyId"
               element={
                 <RequireAuth>
-                  <Layout />
+                  {/* Une panne de rendu reste dans sa section : plus
+                      d'écran blanc qui oblige à fermer l'application. */}
+                  <GardeFou nom="l’application">
+                    <Layout />
+                  </GardeFou>
                 </RequireAuth>
               }
             >

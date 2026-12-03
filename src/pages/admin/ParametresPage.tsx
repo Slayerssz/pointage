@@ -8,6 +8,7 @@ import { formatDateFr } from '../../lib/dates'
 import { useSites, useSitesPrincipaux } from '../../lib/queries'
 import { lireTout } from '../../lib/pagination'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import GardeFou from '../../components/GardeFou'
 
 /** Ce qu'il faut d'un agent pour le choisir dans une liste. */
 interface AgentDuSite {
@@ -78,11 +79,15 @@ export default function ParametresPage() {
         ))}
       </div>
 
-      {onglet === 'raccourcis' && <Raccourcis />}
-      {onglet === 'programmes' && <AgentsProgrammes />}
-      {onglet === 'permissions' && <Permissions />}
-      {onglet === 'postes' && <Postes />}
-      {onglet === 'paie' && <ParametresPaie />}
+      {/* Chaque onglet dans son garde-fou : une panne de l'un ne vide
+          pas l'écran des autres. */}
+      <GardeFou nom={`l’onglet ${onglet}`} key={onglet}>
+        {onglet === 'raccourcis' && <Raccourcis />}
+        {onglet === 'programmes' && <AgentsProgrammes />}
+        {onglet === 'permissions' && <Permissions />}
+        {onglet === 'postes' && <Postes />}
+        {onglet === 'paie' && <ParametresPaie />}
+      </GardeFou>
     </div>
   )
 }
@@ -105,10 +110,20 @@ const JOURS_SEMAINE = [
   { n: 7, nom: 'Dimanche' },
 ]
 
-const nomDesJours = (jours: number[]) =>
-  jours.length === 0
+/**
+ * Les jours de repos, en toutes lettres.
+ *
+ * La liste peut revenir vide, nulle, ou absente — une programmation
+ * d'avant ce réglage, une colonne non remplie. Lire `.length` dessus
+ * vidait l'écran entier : c'est ce qui blanchissait les agents
+ * programmés. On la ramène d'abord à une liste.
+ */
+const nomDesJours = (jours: number[] | null | undefined) => {
+  const liste = Array.isArray(jours) ? jours : []
+  return liste.length === 0
     ? 'aucun repos'
-    : jours.map((j) => JOURS_SEMAINE.find((x) => x.n === j)?.nom ?? j).join(', ')
+    : liste.map((j) => JOURS_SEMAINE.find((x) => x.n === j)?.nom ?? j).join(', ')
+}
 
 function Raccourcis() {
   const qc = useQueryClient()
@@ -240,7 +255,9 @@ function FicheRaccourci({
   const [nom, setNom] = useState(raccourci?.nom ?? '')
   const [jours, setJours] = useState(String(raccourci?.jours_cible ?? 26))
   const [statut, setStatut] = useState(raccourci?.statut_travail ?? 'X')
-  const [repos, setRepos] = useState<number[]>(raccourci?.jours_repos ?? [7])
+  const [repos, setRepos] = useState<number[]>(
+    Array.isArray(raccourci?.jours_repos) ? raccourci!.jours_repos : [7],
+  )
   const [actif, setActif] = useState(raccourci?.actif ?? true)
 
   const enregistrer = useMutation({
@@ -468,7 +485,9 @@ function AgentsProgrammes() {
                 </span>
               </span>
               <span className="shrink-0 text-right text-xs text-slate-500">
-                <span className="block">{a.raccourci ?? `${a.jours_cible} jours`}</span>
+                <span className="block">
+                  {a.raccourci ?? `${a.jours_cible ?? '—'} jours`}
+                </span>
                 <span className="block">repos : {nomDesJours(a.jours_repos)}</span>
                 <span className="block text-slate-400">
                   depuis le {formatDateFr(a.depuis)}

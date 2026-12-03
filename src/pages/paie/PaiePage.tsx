@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import {
@@ -176,12 +176,26 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
     onSuccess: invalider,
   })
 
+  /**
+   * L'ADMINISTRATEUR N'A PERSONNE À QUI DEMANDER.
+   *
+   * La fonction tranche elle-même : pour un administrateur elle valide
+   * le mois et répond « validee » ; pour les autres elle envoie la
+   * demande et répond « demandee ». L'écran suit ce qu'elle a fait
+   * plutôt que de le supposer.
+   */
   const demanderValidation = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.rpc('demander_validation_paie', { p_periode: periode.id })
+      const { data, error } = await supabase.rpc('demander_validation_paie', {
+        p_periode: periode.id,
+      })
       if (error) throw error
+      return data as string
     },
-    onSuccess: invalider,
+    onSuccess: (resultat) => {
+      invalider()
+      if (resultat === 'validee') setVientDeValider(true)
+    },
   })
 
   const annulerDemande = useMutation({
@@ -378,7 +392,33 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
    * banque pour les virements, une liste par site pour les versements.
    */
   /** Le document du mode affiché, dans son modèle. */
+  /**
+   * IMPRIMER ATTEND LA VALIDATION DU MOIS — à partir de décembre 2026.
+   *
+   * Un état sorti d'un mois non validé circule, et l'on corrige ensuite
+   * le mois : deux papiers différents pour le même mois, et personne ne
+   * sait lequel fait foi. La base tranche (peut_imprimer_paie), l'écran
+   * n'en est que le reflet ; les mois d'avant décembre gardent leur
+   * règle d'avant, on ne va pas rendre novembre inimprimable.
+   */
+  const impression = useQuery({
+    queryKey: ['peut-imprimer', periode.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('peut_imprimer_paie', {
+        p_periode: periode.id,
+      })
+      if (error) throw error
+      const ligne = Array.isArray(data) ? data[0] : data
+      return (ligne ?? { autorise: true, motif: null }) as {
+        autorise: boolean; motif: string | null
+      }
+    },
+  })
+  const impressionBloquee = impression.data?.autorise === false
+  const motifImpression = impression.data?.motif ?? null
+
   const imprimerPour = (mode: string, liste: LignePaie[]) => {
+    if (impressionBloquee) return
     if (mode === 'Virement') {
       const prets = aImprimer(liste, cleDuMode('Virement'), filtrePrincipal, 'TOUS LES VIREMENTS')
       // Deux comptes et aucun choisi : la question passe d'abord.
@@ -437,11 +477,18 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       .map(([mode, liste]) => ({ mode, liste, totaux: totauxDe(liste) }))
   }, [filtrees])
 
+  // L'export est une impression comme une autre : il suit la même règle.
   const exporter = async (
     format: 'excel' | 'pdf',
     sousEnsemble?: { lignes: LignePaie[]; libelle: string },
   ) => {
     if (!lignes) return
+    // Avant tout : un mois non validé ne sort pas, même en tableur.
+    if (impressionBloquee) {
+      setErreurExport(motifImpression
+        ?? 'Ce mois n’est pas encore validé : les états s’impriment après la validation.')
+      return
+    }
     setExportEnCours(format)
     setErreurExport(null)
     try {
@@ -767,7 +814,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 {g.mode === 'Espèces' && (
                   <button
                     onClick={() => imprimerPour('Espèces', g.liste)}
-                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                    disabled={impressionBloquee}
+                    title={impressionBloquee ? (motifImpression ?? '') : undefined}
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                   >
                     Reçus
                   </button>
@@ -775,7 +824,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 {g.mode === 'Versement' && (
                   <button
                     onClick={() => imprimerPour('Versement', g.liste)}
-                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                    disabled={impressionBloquee}
+                    title={impressionBloquee ? (motifImpression ?? '') : undefined}
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                   >
                     Liste des versements
                   </button>
@@ -783,7 +834,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 {g.mode === 'Virement' && (
                   <button
                     onClick={() => imprimerPour('Virement', g.liste)}
-                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                    disabled={impressionBloquee}
+                    title={impressionBloquee ? (motifImpression ?? '') : undefined}
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                   >
                     Ordre de virement
                   </button>
@@ -1033,6 +1086,17 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
             s’ouvrira le {new Intl.DateTimeFormat('fr-FR').format(dernierJour)}.
           </p>
         )
+      )}
+
+      {impressionBloquee && (
+        <div className="mt-4 rounded-2xl border border-slate-300 bg-slate-50 p-4">
+          <p className="text-sm font-semibold text-slate-800">
+            Les états s’impriment après la validation du mois
+          </p>
+          <p className="mt-1 text-sm text-slate-600">
+            {motifImpression}
+          </p>
+        </div>
       )}
 
       {/* Demandé : le bureau attend, l'administrateur tranche. */}

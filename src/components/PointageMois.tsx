@@ -142,6 +142,9 @@ export default function PointageMois({
   // Les raccourcis proposés par le bouton « + », et qui est programmé.
   const raccourcis = useQuery({
     queryKey: ['raccourcis'],
+    // Un raccourci créé à l'instant dans Paramètres doit paraître au
+    // clic suivant sur « + », sans recharger la page.
+    staleTime: 0,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('raccourcis_pointage').select('*').eq('actif', true).order('ordre')
@@ -332,9 +335,13 @@ export default function PointageMois({
                         vert dit que la ligne se remplit toute seule. */}
                     <td className="border-b border-slate-100 px-0.5 py-1 text-center group-hover:bg-slate-50">
                       <button
-                        onClick={(ev) => setMenuPlus({
-                          employe: emp, x: ev.clientX, y: ev.clientY,
-                        })}
+                        onClick={(ev) => {
+                          // On relit la liste à chaque ouverture : elle
+                          // a pu changer depuis le dernier clic.
+                          void raccourcis.refetch()
+                          void programmes.refetch()
+                          setMenuPlus({ employe: emp, x: ev.clientX, y: ev.clientY })
+                        }}
                         title={programmes.data?.get(emp.id)
                           ? `Se remplit tout seul : ${
                               programmes.data.get(emp.id)!.raccourci

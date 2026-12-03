@@ -506,10 +506,18 @@ await db.query(`update public.employees set dette = 1500 where id=$1`, [ePlein])
 await connecte(paie)
 
 const lp = await ligne(ePlein)
-// Retenir 2 000 sur une dette de 1 500 : la validation doit s'y opposer.
+// RETENIR PLUS QUE LA DETTE NE BLOQUE PLUS LA CLÔTURE.
+//
+// La colonne Dette servait deux choses : retenir de l'argent ce
+// mois-ci, et rembourser une dette inscrite sur la fiche. La
+// validation refusait dès que la première dépassait la seconde — et
+// comme personne n'inscrit de dette sur la fiche, toute retenue
+// refusait. On retient ce qu'on a écrit ; le remboursement se fait à
+// concurrence de ce qui est dû.
 await q1(`select public.maj_ligne_paie($1,0,2000,0,null)`, [lp.id])
-await refuse('retenir plus que la dette est refusé à la validation',
-  `select public.valider_paie($1)`, [periode], /dette/i)
+ok('retenir 2 000 sur une dette de 1 500 baisse bien le net',
+   num((await ligne(ePlein)).net_a_payer) === 3200,
+   String((await ligne(ePlein)).net_a_payer))
 
 // Retenue raisonnable : 500 sur 1 500.
 await q1(`select public.maj_ligne_paie($1,0,500,0,null)`, [lp.id])
@@ -3488,6 +3496,143 @@ ok('… et depuis son poste habituel, il écrit de nouveau',
 
 await connecte(admin)
 await q1(`select public.admin_mode_postes('signaler')`)
+await connecte(bureau)
+
+// ═══════ LES COLONNES DE LA PAIE ═══════
+// Transport, panier, prime s'ajoutent ; dette et autres retenues se
+// retirent. Chacune doit se relire telle qu'on l'a tapée, et la
+// clôture ne doit refuser aucune d'elles.
+
+section('Les colonnes qui s’ajoutent et celles qui se retirent')
+await connecte(bureau)
+const eColonnes = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'TOUTES LES COLONNES',2600,'2024-01-01') returning id`, [co, site])).id
+for (let j = 1; j <= 26; j++) {
+  await q1(`select public.marquer_present($1,$2::date,'X')`,
+           [eColonnes, `2025-09-${String(j).padStart(2, '0')}`])
+}
+const perColonnes = (await q1(`select public.periode_du_mois($1,2025,9) as id`, [co])).id
+await connecte(paie)
+await q1(`select public.generer_lignes_paie($1)`, [perColonnes])
+const ligneCol = async () => await q1(
+  `select * from public.lignes_paie where periode_id=$1 and employee_id=$2`,
+  [perColonnes, eColonnes])
+const lc = await ligneCol()
+ok('le mois complet vaut 2 600,00 DH', num(lc.salaire_brut) === 2600, String(lc.salaire_brut))
+
+// prime 300, transport 200, panier 150, dette 500, autres 100
+await q1(`select public.maj_ligne_paie($1,300,500,100,null,200,150)`, [lc.id])
+const lcRempli = await ligneCol()
+ok('la prime est enregistrée', num(lcRempli.prime) === 300, String(lcRempli.prime))
+ok('… le transport aussi', num(lcRempli.frais_transport) === 200)
+ok('… le panier aussi', num(lcRempli.frais_panier) === 150)
+ok('… la dette aussi', num(lcRempli.retenue_dette) === 500)
+ok('… et les autres retenues', num(lcRempli.autres_retenues) === 100)
+// 2 600 + 300 + 200 + 150 − 500 − 100 = 2 650
+ok('le net additionne et retranche juste', num(lcRempli.net_a_payer) === 2650,
+   String(lcRempli.net_a_payer))
+
+// Et la clôture passe, dette comprise, alors que la fiche ne porte
+// aucune dette inscrite — c'était le refus qui bloquait tout.
+ok('la fiche ne porte aucune dette inscrite',
+   num((await q1(`select dette from public.employees where id=$1`, [eColonnes])).dette) === 0)
+await connecte(admin)
+ok('… et pourtant le mois se clôture',
+   await reussit(`select public.demander_validation_paie($1)`, [perColonnes]))
+ok('… l’administrateur valide sans demander la permission à personne',
+   (await q1(`select statut from public.periodes_paie where id=$1`, [perColonnes])).statut
+     === 'paie_validee')
+const lcApres = await ligneCol()
+ok('… et les cinq colonnes sont intactes après la clôture',
+   num(lcApres.prime) === 300 && num(lcApres.frais_transport) === 200
+   && num(lcApres.frais_panier) === 150 && num(lcApres.retenue_dette) === 500
+   && num(lcApres.autres_retenues) === 100 && num(lcApres.net_a_payer) === 2650,
+   `${lcApres.retenue_dette} / ${lcApres.net_a_payer}`)
+
+// La dette inscrite, elle, se rembourse à concurrence de ce qui est dû.
+await connecte(bureau)
+const eDette = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche, dette)
+   values ($1,$2,'DOIT TROIS CENTS',2600,'2024-01-01',300) returning id`, [co, site])).id
+for (let j = 1; j <= 26; j++) {
+  await q1(`select public.marquer_present($1,$2::date,'X')`,
+           [eDette, `2025-07-${String(j).padStart(2, '0')}`])
+}
+const perDette = (await q1(`select public.periode_du_mois($1,2025,7) as id`, [co])).id
+await connecte(paie)
+await q1(`select public.generer_lignes_paie($1)`, [perDette])
+const ligneDette = await q1(
+  `select id from public.lignes_paie where periode_id=$1 and employee_id=$2`,
+  [perDette, eDette])
+await q1(`select public.maj_ligne_paie($1,0,500,0,null)`, [ligneDette.id])
+await connecte(admin)
+await q1(`select public.demander_validation_paie($1)`, [perDette])
+ok('on retient 500 sur une dette de 300 : la dette tombe à zéro',
+   num((await q1(`select dette from public.employees where id=$1`, [eDette])).dette) === 0,
+   String((await q1(`select dette from public.employees where id=$1`, [eDette])).dette))
+ok('… et elle ne devient jamais négative',
+   num((await q1(`select dette from public.employees where id=$1`, [eDette])).dette) >= 0)
+
+// ═══════ IMPRIMER ATTEND LA VALIDATION, À PARTIR DE DÉCEMBRE 2026 ═══════
+section('Imprimer attend la validation du mois')
+const avantDecembre = await q1(`select * from public.peut_imprimer_paie($1)`, [perColonnes])
+ok('un mois d’avant décembre 2026 s’imprime comme avant',
+   avantDecembre.autorise === true, JSON.stringify(avantDecembre))
+
+await connecte(bureau)
+const eDecembre = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'MOIS DE DECEMBRE',2600,'2024-01-01') returning id`, [co, site])).id
+void eDecembre
+const perDecembre = (await q1(`select public.periode_du_mois($1,2026,12) as id`, [co])).id
+const decembreOuvert = await q1(`select * from public.peut_imprimer_paie($1)`, [perDecembre])
+ok('décembre 2026 non validé ne s’imprime pas',
+   decembreOuvert.autorise === false, JSON.stringify(decembreOuvert))
+ok('… et il dit pourquoi', /valid/i.test(String(decembreOuvert.motif)),
+   String(decembreOuvert.motif))
+
+await db.query(`update public.periodes_paie set statut='paie_validee' where id=$1`,
+               [perDecembre])
+const decembreValide = await q1(`select * from public.peut_imprimer_paie($1)`, [perDecembre])
+ok('… une fois validé, il s’imprime', decembreValide.autorise === true)
+await db.query(`update public.periodes_paie set statut='ouvert' where id=$1`, [perDecembre])
+
+// ═══════ UN SITE ET UNE ANNEXE PORTENT CHACUN LEUR NOM ═══════
+section('Créer un site n’exige aucune annexe du même nom')
+await connecte(bureau)
+// Une annexe « GARAGE » existe déjà, rattachée ailleurs.
+const principalOccupe = (await q1(
+  `select public.creer_site_principal($1,'LIEU OCCUPE') as id`, [co])).id
+await q1(`select public.creer_annexe($1,'GARAGE')`, [principalOccupe])
+// On crée malgré tout un site principal « GARAGE ».
+const garage = (await q1(
+  `select public.creer_site_principal_avec_annexe($1,'GARAGE') as id`, [co])).id
+ok('le site principal « GARAGE » se crée', Boolean(garage))
+ok('… et il reçoit une première annexe',
+   num((await q1(`select count(*) n from public.sites where site_principal_id=$1`,
+                 [garage])).n) === 1)
+ok('… sans heurter l’annexe qui portait déjà ce nom',
+   num((await q1(`select count(*) n from public.sites s
+                   join public.sites_principaux sp on sp.id = s.site_principal_id
+                  where sp.id=$1 and upper(s.name) like 'GARAGE%'`,
+                 [principalOccupe])).n) === 1)
+
+// ═══════ L'ADMINISTRATEUR POINTE L'AVENIR ═══════
+section('L’administrateur pointe l’avenir, le bureau non')
+const demain = (await q1(
+  `select ((now() at time zone 'Africa/Casablanca')::date + 1)::text d`)).d
+const eAvenir = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'POINTE DEMAIN',2600,'2024-01-01') returning id`, [co, site])).id
+await refuse('le bureau ne pointe pas demain',
+  `select public.marquer_present($1,$2::date,'X')`, [eAvenir, demain], /futur/i)
+await connecte(admin)
+ok('l’administrateur, lui, le peut',
+   await reussit(`select public.marquer_present($1,$2::date,'X')`, [eAvenir, demain]))
+ok('… et la journée est bien posée',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id=$1 and pointed_on=$2::date`, [eAvenir, demain])).n) === 1)
 await connecte(bureau)
 
 section('Les relevés du tarif des remplaçants se lisent')

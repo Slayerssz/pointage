@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
@@ -128,6 +128,16 @@ export default function Layout() {
   const [menu, setMenu] = useState(false)
 
   const { data: company } = useSociete(companyId)
+
+  // LE TITRE DE LA FENÊTRE EST CELUI DE LA SOCIÉTÉ OÙ L'ON TRAVAILLE.
+  // Il annonçait « Groupe Triple A » partout : avec douze sociétés et
+  // trois onglets ouverts, on ne savait plus laquelle on regardait.
+  useEffect(() => {
+    document.title = company?.name
+      ? `${company.name} — Pointage`
+      : 'Pointage'
+    return () => { document.title = 'Pointage' }
+  }, [company?.name])
   // Les sections confiées à ce compte. Sans réponse — ou sans aucune
   // ligne en base — tout reste ouvert, comme avant ce réglage.
   const { data: sections } = useQuery({
