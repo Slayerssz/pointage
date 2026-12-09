@@ -283,7 +283,12 @@ with attendu (numero, bloc, objet, present) as (
   (70, 'Titularisation du mois', 'le mois du passage se paie des deux côtés',
        exists (select 1 from information_schema.columns
                 where table_schema = 'public' and table_name = 'remplacants'
-                  and column_name = 'titularise_le'))
+                  and column_name = 'titularise_le')),
+  (71, 'Notes typées', 'une note dit son type et qui elle concerne',
+       exists (select 1 from information_schema.columns
+                where table_schema = 'public' and table_name = 'notes'
+                  and column_name = 'type')
+       and exists (select 1 from public.sections_logiciel where code = 'documents_rh'))
 )
 select numero,
        bloc,

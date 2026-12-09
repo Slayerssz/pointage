@@ -62,6 +62,11 @@ const ICONS = {
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 13h8M8 17h5" />
     </svg>
   ),
+  documents: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="M9 12h6M9 16h6M9 8h2M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+    </svg>
+  ),
   remplacants: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
       <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
@@ -176,6 +181,8 @@ export default function Layout() {
           { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
             icon: ICONS.fiches },
           { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+          { to: `/c/${companyId}/documents`, label: 'Documents RH',
+            court: 'Documents', icon: ICONS.documents },
           { to: `/c/${companyId}/feries`, label: 'Jours fériés', icon: ICONS.feries },
           { to: `/c/${companyId}/entreprises`, label: 'Entreprises', icon: ICONS.entreprises },
           { to: `/c/${companyId}/utilisateurs`, label: 'Utilisateurs', icon: ICONS.users },
@@ -201,6 +208,8 @@ export default function Layout() {
             { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
               icon: ICONS.fiches },
             { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+            { to: `/c/${companyId}/documents`, label: 'Documents RH',
+              court: 'Documents', icon: ICONS.documents },
           ]
         : profile?.role === 'rh'
           ? [
@@ -213,6 +222,8 @@ export default function Layout() {
               { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
                 icon: ICONS.fiches },
               { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+              { to: `/c/${companyId}/documents`, label: 'Documents RH',
+                court: 'Documents', icon: ICONS.documents },
             ]
           : profile?.role === 'paie'
             ? [
@@ -220,11 +231,15 @@ export default function Layout() {
                 { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
                 { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+                { to: `/c/${companyId}/documents`, label: 'Documents RH',
+                  court: 'Documents', icon: ICONS.documents },
               ]
             : [
                 { to: `/c/${companyId}/pointage`, label: 'Pointage', icon: ICONS.pointage,
                   principal: true },
                 { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+                { to: `/c/${companyId}/documents`, label: 'Documents RH',
+                  court: 'Documents', icon: ICONS.documents },
               ]
 
   /** La section d'un onglet, d'après son adresse. */
@@ -233,6 +248,7 @@ export default function Layout() {
     employes: 'employes', sorties: 'sorties', remplacants: 'remplacants',
     validation: 'pointage', pointage: 'pointage', paie: 'paie',
     bulletins: 'bulletins', sites: 'sites', fiches: 'fiches', notes: 'notes',
+    documents: 'documents_rh',
   }
   const onglets = tabs.filter((t) => {
     const code = CORRESPONDANCE[sectionDe(t.to)]

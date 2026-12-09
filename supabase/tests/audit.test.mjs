@@ -3413,8 +3413,8 @@ ok('… les journées déjà posées restent',
 // ═══════ LES PERMISSIONS PAR SECTION ═══════
 section('Les sections confiées')
 await connecte(admin)
-ok('les neuf sections sont inscrites',
-   (await rows(`select * from public.sections_logiciel`)).length === 9)
+ok('les dix sections sont inscrites',
+   (await rows(`select * from public.sections_logiciel`)).length === 10)
 await connecte(rh)
 ok('un compte sans liste garde tout ce que son rôle lui donnait',
    (await q1(`select public.peut_voir_section('pointage') v`)).v === true)
@@ -3973,6 +3973,71 @@ await refuse('une journée ne se paie pas en joker ET en salaire',
 ok('… et on le titularise au lendemain de sa dernière journée',
    await reussit(`select public.titulariser_remplacant($1,$2,'2025-06-21'::date)`,
                  [rChev, site]))
+
+// ═══════ UNE NOTE QUI SE LIT SANS QU'ON L'OUVRE ═══════
+section('Les notes typées')
+
+await connecte(bureau)
+const eNoteA = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT QUI DEMISSIONNE',2600,'2024-01-01') returning id`, [co, site])).id
+const eNoteB = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT QUI LE REMPLACE',2600,'2024-01-01') returning id`, [co, site])).id
+
+const nDem = (await q1(
+  `select public.enregistrer_note(
+     null, null, '', $1, 'demission', $2, $3, null, true, false, '2026-11-12'::date) as id`,
+  [co, eNoteA, eNoteB])).id
+ok('une note typée s’enregistre sans une ligne de texte', Boolean(nDem))
+
+const lue = (await rows(`select * from public.lire_notes(null, null, 'demission')`))
+  .find((x) => x.id === nDem)
+ok('… et la ligne porte le nom de l’agent, pris de sa fiche',
+   lue && lue.agent_nom === 'AGENT QUI DEMISSIONNE')
+ok('… son site aussi', lue && lue.agent_site === 'SITE PRINCIPAL')
+ok('… le nom de qui tient le poste', lue && lue.remplacant_nom === 'AGENT QUI LE REMPLACE')
+ok('… l’état des deux légalisations',
+   lue && lue.solde_legalise === true && lue.demission_legalisee === false)
+ok('… et la date d’effet',
+   lue && lue.date_effet.toISOString().slice(0, 10) === '2026-11-12')
+
+// Un remplaçant — et non un employé — peut tenir le poste.
+const rNote = (await q1(
+  `insert into public.remplacants (nom_prenom, tarif_journalier)
+   values ('JOKER QUI COUVRE', 100) returning id`)).id
+const nMal = (await q1(
+  `select public.enregistrer_note(
+     null, null, 'Grippe', $1, 'malade', $2, null, $3, false, false, null) as id`,
+  [co, eNoteA, rNote])).id
+const lueMal = (await rows(`select * from public.lire_notes(null, null, 'malade')`))
+  .find((x) => x.id === nMal)
+ok('un remplaçant peut tenir le poste, et la ligne le nomme',
+   lueMal && lueMal.remplacant_nom === 'JOKER QUI COUVRE')
+
+// Le filtre par type ne rend que ce type.
+ok('le filtre par type ne rend que ce type',
+   (await rows(`select * from public.lire_notes(null, null, 'demission')`))
+     .every((x) => x.type === 'demission'))
+
+// Une note SANS type reste possible, mais pas vide.
+ok('une note libre s’écrit encore',
+   await reussit(`select public.enregistrer_note(null,'Libre','Du texte',$1)`, [co]))
+await refuse('… mais une note sans type ni texte est refusée',
+  `select public.enregistrer_note(null,null,'',$1)`, [co], /choisissez un type|écrivez/i)
+
+// Et l'on ne cite pas l'agent d'une autre société.
+await connecte(admin)
+const coNotes = (await q1(
+  `select public.admin_creer_entreprise('AUTRE POUR NOTES') as id`)).id
+await connecte(bureau)
+await refuse('un agent d’une autre société ne se cite pas',
+  `select public.enregistrer_note(null,null,'x',$1,'sortie',$2,null,null,false,false,null)`,
+  [coNotes, eNoteA], /n'appartient pas|n’appartient pas/i)
+
+// Les notes d'avant les types sont toujours là, sans type.
+ok('les notes d’avant les types se lisent encore',
+   (await rows(`select * from public.lire_notes()`)).some((x) => x.type === null))
 
 section('Le contrôle des blocs dit-il vrai ?')
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { estAdministrateur } from '../lib/roles'
 import { formatDateFr } from '../lib/dates'
 import { EmptyState, ErrorNote, Spinner } from '../components/ui'
+import { TYPES_NOTE, typeNoteDe } from '../lib/typesNote'
 
 /**
  * LES NOTES.
@@ -33,6 +34,17 @@ interface Note {
   cree_le: string
   modifie_le: string | null
   est_la_mienne: boolean
+  /** Le geste noté. Nul pour les notes écrites avant les types. */
+  type: string | null
+  date_effet: string | null
+  solde_legalise: boolean
+  demission_legalisee: boolean
+  employee_id: string | null
+  /** Les noms viennent des fiches, à chaque lecture : ils sont à jour. */
+  agent_nom: string | null
+  agent_site: string | null
+  remplacant_nom: string | null
+  remplacant_site: string | null
 }
 
 export default function NotesPage() {
@@ -44,13 +56,18 @@ export default function NotesPage() {
   const [recherche, setRecherche] = useState('')
   const [auteurFiltre, setAuteurFiltre] = useState('')
   const [enEdition, setEnEdition] = useState<Note | 'nouvelle' | null>(null)
+  const [typeFiltre, setTypeFiltre] = useState('')
+  // Le texte libre se lit en dépliant la ligne : la ligne elle-même dit
+  // déjà l'essentiel.
+  const [deplie, setDeplie] = useState<string | null>(null)
 
   const notes = useQuery({
-    queryKey: ['notes', auteurFiltre, recherche],
+    queryKey: ['notes', auteurFiltre, recherche, typeFiltre],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('lire_notes', {
         p_auteur: auteurFiltre || null,
         p_recherche: recherche.trim() || null,
+        p_type: typeFiltre || null,
       })
       if (error) throw error
       return data as Note[]
@@ -79,7 +96,7 @@ export default function NotesPage() {
   })
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-4xl">
       <div className="mb-5">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">Notes</h1>
         <p className="text-sm text-slate-500">
@@ -111,11 +128,21 @@ export default function NotesPage() {
             ))}
           </select>
         )}
+        <select
+          value={typeFiltre}
+          onChange={(e) => setTypeFiltre(e.target.value)}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+        >
+          <option value="">Tous les types</option>
+          {TYPES_NOTE.map((t) => (
+            <option key={t.cle} value={t.cle}>{t.libelle}</option>
+          ))}
+        </select>
         <button
           onClick={() => setEnEdition('nouvelle')}
           className="ml-auto rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
         >
-          + Note
+          Ajouter une note
         </button>
       </div>
 
@@ -129,24 +156,106 @@ export default function NotesPage() {
         </EmptyState>
       )}
 
-      <ul className="space-y-3">
-        {(notes.data ?? []).map((n) => (
-          <li key={n.id} className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="mb-1 flex flex-wrap items-baseline gap-x-3">
-              <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">
-                {n.titre || 'Sans titre'}
-              </h2>
-              <span className="text-xs text-slate-400">
-                {formatDateFr(n.cree_le.slice(0, 10))}
-                {n.modifie_le && ' · modifiée'}
+      <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        {(notes.data ?? []).map((n) => {
+          const t = typeNoteDe(n.type)
+          const ouvert = deplie === n.id
+          return (
+          <li key={n.id} className="px-4 py-3">
+            {/* ── CE QUE LA LIGNE DIT SANS QU'ON CLIQUE ──
+                Le type, qui est concerné et où, qui tient le poste, et
+                pour une démission l'état des deux légalisations. Il
+                fallait auparavant ouvrir chaque note pour l'apprendre,
+                et sur deux cents notes personne ne les ouvrait. */}
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+              <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${
+                t ? t.couleur : 'bg-slate-100 text-slate-600'
+              }`}>
+                {t?.court ?? 'Note'}
+              </span>
+
+              <span className="min-w-0 flex-1">
+                {n.agent_nom ? (
+                  <span className="block text-sm font-semibold text-slate-900">
+                    {n.agent_nom}
+                    {n.agent_site && (
+                      <span className="ml-1.5 font-normal text-slate-500">
+                        · {n.agent_site}
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="block truncate text-sm font-semibold text-slate-900">
+                    {n.titre || 'Sans titre'}
+                  </span>
+                )}
+
+                {/* Qui tient le poste à sa place. */}
+                {n.remplacant_nom && (
+                  <span className="block text-sm text-slate-700">
+                    remplacé par <strong className="font-semibold">{n.remplacant_nom}</strong>
+                    {n.remplacant_site && (
+                      <span className="text-slate-500"> · {n.remplacant_site}</span>
+                    )}
+                  </span>
+                )}
+
+                {/* Les deux légalisations d'une démission : ce sont
+                    elles qui bloquent un dossier. */}
+                {t?.legalisations && (
+                  <span className="mt-0.5 flex flex-wrap gap-x-3 text-xs">
+                    <Legalisation faite={n.solde_legalise} quoi="solde de compte légalisé" />
+                    <Legalisation faite={n.demission_legalisee} quoi="démission légalisée" />
+                  </span>
+                )}
+
+                {n.agent_nom && n.titre && (
+                  <span className="block truncate text-xs text-slate-500">{n.titre}</span>
+                )}
+              </span>
+
+              <span className="shrink-0 text-right text-xs text-slate-400">
+                {n.date_effet && (
+                  <span className="block font-medium text-slate-600">
+                    {t?.motDate ?? 'le'} {formatDateFr(n.date_effet)}
+                  </span>
+                )}
+                <span className="block">
+                  noté le {formatDateFr(n.cree_le.slice(0, 10))}
+                  {n.modifie_le && ' · modifiée'}
+                </span>
+                {estAdmin && !n.est_la_mienne && (
+                  <span className="block font-medium text-sky-700">
+                    par {n.auteur_nom ?? 'un compte supprimé'}
+                  </span>
+                )}
               </span>
             </div>
-            {estAdmin && !n.est_la_mienne && (
-              <p className="mb-1 text-xs font-medium text-sky-700">
-                par {n.auteur_nom ?? 'un compte supprimé'}
-              </p>
+
+            {/* Le texte libre : au second regard. */}
+            {n.texte.trim() !== '' && (
+              ouvert ? (
+                <p className="mt-2 rounded-lg bg-slate-50 p-2.5 text-sm whitespace-pre-wrap text-slate-700">
+                  {n.texte}
+                </p>
+              ) : (
+                <button
+                  onClick={() => setDeplie(n.id)}
+                  className="mt-1 text-xs font-medium text-slate-500 underline decoration-dotted hover:text-slate-800"
+                >
+                  Voir la note écrite
+                </button>
+              )
             )}
-            <p className="text-sm whitespace-pre-wrap text-slate-700">{n.texte}</p>
+            {ouvert && (
+              <button
+                onClick={() => setDeplie(null)}
+                className="mt-1 text-xs font-medium text-slate-500 hover:text-slate-800"
+              >
+                Replier
+              </button>
+            )}
+
             <div className="mt-2 flex gap-2">
               {n.est_la_mienne && (
                 <button
@@ -167,7 +276,8 @@ export default function NotesPage() {
               )}
             </div>
           </li>
-        ))}
+          )
+        })}
       </ul>
 
       {enEdition && (
@@ -186,6 +296,24 @@ export default function NotesPage() {
   )
 }
 
+/**
+ * UNE LÉGALISATION : faite, ou pas encore.
+ *
+ * Les deux cases d'une démission. Tant qu'elles manquent, le dossier
+ * n'est pas clos, et c'est exactement ce que l'administrateur cherche à
+ * voir en parcourant la liste.
+ */
+function Legalisation({ faite, quoi }: { faite: boolean; quoi: string }) {
+  return (
+    <span className={`inline-flex items-center gap-1 font-medium ${
+      faite ? 'text-emerald-700' : 'text-amber-700'
+    }`}>
+      <span aria-hidden>{faite ? '☑' : '☐'}</span>
+      {quoi}
+    </span>
+  )
+}
+
 function FormulaireNote({
   note, companyId, onClose, onEnregistre,
 }: {
@@ -196,15 +324,83 @@ function FormulaireNote({
 }) {
   const [titre, setTitre] = useState(note?.titre ?? '')
   const [texte, setTexte] = useState(note?.texte ?? '')
+  const [type, setType] = useState(note?.type ?? '')
+  const [agent, setAgent] = useState(note?.employee_id ?? '')
+  // Qui tient le poste : un employé de la société, ou un remplaçant.
+  // Les deux listes sont distinctes en base ; ici c'est une seule
+  // question, et la réponse dit d'elle-même d'où elle vient.
+  const [tenuPar, setTenuPar] = useState('')
+  // À la modification, la liste des noms arrive après coup : on y
+  // retrouve celui que la note nomme déjà. La lecture ne rend que le
+  // nom du remplaçant (c'est ce qui s'affiche), pas son identifiant.
+  const [retrouve, setRetrouve] = useState(false)
+  const [solde, setSolde] = useState(note?.solde_legalise ?? false)
+  const [demissionLeg, setDemissionLeg] = useState(note?.demission_legalisee ?? false)
+  const [dateEffet, setDateEffet] = useState(note?.date_effet ?? '')
+
+  const t = typeNoteDe(type)
+
+  // Le personnel de la société, et les remplaçants : de quoi nommer
+  // l'agent concerné et celui qui le remplace.
+  const employes = useQuery({
+    queryKey: ['employes-note', companyId],
+    enabled: Boolean(companyId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('employees')
+        .select('id, nom_prenom, date_sortie')
+        .eq('company_id', companyId!)
+        .is('archive_le', null)
+        .order('nom_prenom')
+        .limit(1000)
+      if (error) throw error
+      return data as { id: string; nom_prenom: string; date_sortie: string | null }[]
+    },
+  })
+  const remplacants = useQuery({
+    queryKey: ['remplacants-note'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('remplacants')
+        .select('id, nom_prenom')
+        .is('archive_le', null)
+        .order('nom_prenom')
+        .limit(1000)
+      if (error) throw error
+      return data as { id: string; nom_prenom: string }[]
+    },
+  })
+
+  useEffect(() => {
+    if (retrouve || !note?.remplacant_nom) return
+    const e = (employes.data ?? []).find((x) => x.nom_prenom === note.remplacant_nom)
+    if (e) { setTenuPar(`emp:${e.id}`); setRetrouve(true); return }
+    const r = (remplacants.data ?? []).find((x) => x.nom_prenom === note.remplacant_nom)
+    if (r) { setTenuPar(`rem:${r.id}`); setRetrouve(true) }
+  }, [retrouve, note?.remplacant_nom, employes.data, remplacants.data])
 
   const enregistrer = useMutation({
     mutationFn: async () => {
-      if (!texte.trim()) throw new Error('Une note vide ne s’enregistre pas.')
+      if (!texte.trim() && !type) {
+        throw new Error('Choisissez un type, ou écrivez quelque chose.')
+      }
+      if (t?.agent && !agent) {
+        throw new Error('Dites de qui il s’agit : c’est tout l’intérêt de la ligne.')
+      }
+      // « emp:<id> » ou « rem:<id> » : la réponse porte sa provenance.
+      const [quoi, id] = tenuPar ? tenuPar.split(':') : ['', '']
       const { error } = await supabase.rpc('enregistrer_note', {
         p_id: note?.id ?? null,
         p_titre: titre,
         p_texte: texte,
         p_company: note?.company_id ?? companyId ?? null,
+        p_type: type || null,
+        p_employee: t?.agent ? (agent || null) : null,
+        p_remplacant_employee: quoi === 'emp' ? id : null,
+        p_remplacant: quoi === 'rem' ? id : null,
+        p_solde_legalise: t?.legalisations ? solde : false,
+        p_demission_legalisee: t?.legalisations ? demissionLeg : false,
+        p_date_effet: t?.date ? (dateEffet || null) : null,
       })
       if (error) throw error
     },
@@ -222,20 +418,121 @@ function FormulaireNote({
           {note ? 'Modifier la note' : 'Nouvelle note'}
         </h2>
 
-        <label className="mb-1 block text-sm font-medium text-slate-700">Titre</label>
-        <input
+        {/* ── LE TYPE D'ABORD : il décide du reste du formulaire ── */}
+        <label className="mb-1 block text-sm font-medium text-slate-700">
+          Type de note
+        </label>
+        <select
           autoFocus
+          value={type}
+          onChange={(e) => setType(e.target.value)}
+          className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+        >
+          <option value="">Note libre (sans type)</option>
+          {TYPES_NOTE.map((x) => (
+            <option key={x.cle} value={x.cle}>{x.libelle}</option>
+          ))}
+        </select>
+
+        {t?.agent && (
+          <>
+            <label className="mb-1 block text-sm font-medium text-slate-700">
+              Agent concerné
+            </label>
+            <select
+              value={agent}
+              onChange={(e) => setAgent(e.target.value)}
+              className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="">— Choisir —</option>
+              {(employes.data ?? []).map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.nom_prenom}{e.date_sortie ? ' (sorti)' : ''}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+
+        {t?.remplacant && (
+          <>
+            <label className="mb-1 block text-sm font-medium text-slate-700">
+              Qui tient le poste à sa place
+            </label>
+            <select
+              value={tenuPar}
+              onChange={(e) => setTenuPar(e.target.value)}
+              className="mb-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="">— Personne pour l’instant —</option>
+              <optgroup label="Personnel">
+                {(employes.data ?? []).filter((e) => !e.date_sortie).map((e) => (
+                  <option key={e.id} value={`emp:${e.id}`}>{e.nom_prenom}</option>
+                ))}
+              </optgroup>
+              <optgroup label="Remplaçants">
+                {(remplacants.data ?? []).map((r) => (
+                  <option key={r.id} value={`rem:${r.id}`}>{r.nom_prenom}</option>
+                ))}
+              </optgroup>
+            </select>
+            <p className="mb-3 text-xs text-slate-400">
+              Un poste vide est un poste perdu : c’est la question qui suit
+              tout départ.
+            </p>
+          </>
+        )}
+
+        {t?.legalisations && (
+          <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <p className="mb-2 text-xs font-medium text-slate-600">
+              Ce que l’agent a fait légaliser
+            </p>
+            <label className="mb-1.5 flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={solde}
+                     onChange={(e) => setSolde(e.target.checked)} className="size-4" />
+              Solde de compte légalisé
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={demissionLeg}
+                     onChange={(e) => setDemissionLeg(e.target.checked)} className="size-4" />
+              Démission légalisée
+            </label>
+          </div>
+        )}
+
+        {t?.date && (
+          <>
+            <label className="mb-1 block text-sm font-medium text-slate-700">
+              Date d’effet
+            </label>
+            <input
+              type="date"
+              value={dateEffet}
+              onChange={(e) => setDateEffet(e.target.value)}
+              className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </>
+        )}
+
+        <label className="mb-1 block text-sm font-medium text-slate-700">
+          Titre {t ? <span className="text-slate-400">(facultatif)</span> : null}
+        </label>
+        <input
           value={titre}
           onChange={(e) => setTitre(e.target.value)}
           placeholder="facultatif"
           className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
 
-        <label className="mb-1 block text-sm font-medium text-slate-700">Note</label>
+        <label className="mb-1 block text-sm font-medium text-slate-700">
+          Note écrite {t ? <span className="text-slate-400">(facultatif)</span> : null}
+        </label>
         <textarea
           value={texte}
           onChange={(e) => setTexte(e.target.value)}
-          rows={7}
+          rows={t ? 4 : 7}
+          placeholder={t ? 'Ce que la ligne ne dit pas déjà…' : ''}
           className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
 
@@ -254,7 +551,7 @@ function FormulaireNote({
           </button>
           <button
             onClick={() => enregistrer.mutate()}
-            disabled={!texte.trim() || enregistrer.isPending}
+            disabled={(!texte.trim() && !type) || enregistrer.isPending}
             className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
           >
             {enregistrer.isPending ? '…' : 'Enregistrer'}

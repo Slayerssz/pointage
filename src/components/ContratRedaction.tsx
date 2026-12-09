@@ -51,6 +51,7 @@ export function RedactionDocument({
   intitule,
   prefixeFichier,
   valeursInitiales,
+  preremplirEnArabe = false,
   onClose,
 }: {
   modele: ModeleContrat | null
@@ -60,6 +61,16 @@ export function RedactionDocument({
   prefixeFichier: string
   /** Ce que l'appelant sait déjà — les dates d'un congé, par exemple. */
   valeursInitiales?: Record<string, string>
+  /**
+   * PRÉREMPLIR MÊME EN ARABE.
+   *
+   * Les contrats arabes ne le font pas : le registre écrit les noms en
+   * caractères latins, et le contrat se remplit en arabe — préremplir
+   * obligerait à effacer avant d'écrire. Les documents RH, eux, sont
+   * demandés nommément préremplis : le nom, le C.I.N. et l'adresse
+   * viennent du dossier, quitte à être réécrits en arabe par-dessus.
+   */
+  preremplirEnArabe?: boolean
   onClose: () => void
 }) {
   useFermerSurEchap(onClose)
@@ -76,7 +87,7 @@ export function RedactionDocument({
   // montants.
   useEffect(() => {
     if (!modele) return
-    const enArabe = modele.langue === 'ar'
+    const enArabe = modele.langue === 'ar' && !preremplirEnArabe
     const LATIN_SEULEMENT: ChampContrat['depuis'][] = ['nom_prenom', 'adresse', 'ville']
     const depuis: Record<NonNullable<ChampContrat['depuis']>, string> = {
       nom_prenom: employee.nom_prenom ?? '',
@@ -94,7 +105,7 @@ export function RedactionDocument({
       initial[c.id] = depuis[c.depuis]
     }
     setValeurs({ ...initial, ...(valeursInitiales ?? {}) })
-  }, [modele, employee, valeursInitiales])
+  }, [modele, employee, valeursInitiales, preremplirEnArabe])
 
   if (!modele) {
     return (
