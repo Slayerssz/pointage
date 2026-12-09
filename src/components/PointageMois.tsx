@@ -101,11 +101,19 @@ export default function PointageMois({
   const [nouvelAgent, setNouvelAgent] = useState(false)
   // ── LA POIGNÉE DE RECOPIE
   //
-  // Celle d'Excel : la dernière case saisie porte un petit carré en bas
-  // à droite ; on le tire, et la lettre se recopie sur tout ce qu'on
-  // survole — à droite, à gauche, en haut, en bas, et en rectangle si
-  // l'on descend en biais. C'est le geste du mois : vingt-six « X » à
-  // la file, posés en une fois au lieu de vingt-six menus.
+  // Celle d'Excel, et au même geste : il suffit de POSER LE CURSEUR sur
+  // une case déjà remplie — sans cliquer — pour que le petit carré
+  // paraisse en bas à droite. On le tire, et la lettre de cette case se
+  // recopie sur tout ce qu'on survole : à droite, à gauche, en haut, en
+  // bas, et en rectangle si l'on descend en biais. C'est le geste du
+  // mois : vingt-six « X » à la file, posés en une fois.
+  //
+  // Elle naît donc du survol, et non de la dernière saisie : on recopie
+  // bien plus souvent une journée déjà posée hier que celle qu'on vient
+  // d'écrire.
+  const [survol, setSurvol] = useState<Source | null>(null)
+  // Pendant le tirage, la source est figée : le curseur s'en va sur les
+  // cases d'à côté, et la poignée ne doit pas sauter avec lui.
   const [source, setSource] = useState<Source | null>(null)
   const [etendue, setEtendue] = useState<Etendue | null>(null)
   const [recopie, setRecopie] = useState<{ faits: number; total: number } | null>(null)
@@ -293,8 +301,10 @@ export default function PointageMois({
       if (!tirage.current) return
       tirage.current = false
       const zone = etendue
+      const depart = source
       setEtendue(null)
-      if (zone) void appliquerRecopie(source, zone)
+      setSource(null)
+      if (zone && depart) void appliquerRecopie(depart, zone)
     }
     window.addEventListener('mouseup', relache)
     return () => window.removeEventListener('mouseup', relache)
@@ -372,7 +382,10 @@ export default function PointageMois({
       </header>
 
       {/* ── La grille ──────────────────────────────────────────────── */}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div
+        className="min-h-0 flex-1 overflow-auto"
+        onMouseLeave={() => { if (!tirage.current) setSurvol(null) }}
+      >
         {enChargement && <Spinner label="Chargement du mois…" />}
         {erreur && (
           <div className="p-4">
@@ -470,8 +483,20 @@ export default function PointageMois({
                       <td
                         key={d}
                         onMouseEnter={() => {
-                          if (!tirage.current) return
-                          setEtendue((e) => (e ? { ...e, l1: iLigne, c1: iJour } : e))
+                          if (tirage.current) {
+                            setEtendue((e) => (e ? { ...e, l1: iLigne, c1: iJour } : e))
+                            return
+                          }
+                          // Une case vide, à venir, ou d'après la sortie
+                          // n'a rien à recopier : pas de poignée.
+                          const pt = empDays?.get(d)
+                          const recopiable = pt?.status === 'validated'
+                            && Boolean(pt.type_garde)
+                            && d <= today
+                            && !(emp.date_sortie && d > emp.date_sortie)
+                          setSurvol(recopiable
+                            ? { empId: emp.id, date: d, type: String(pt!.type_garde) }
+                            : null)
                         }}
                         className={`relative border-b border-slate-100 px-0.5 py-1 text-center group-hover:bg-slate-50 ${
                           dansEtendue(iLigne, iJour) ? 'bg-emerald-100' : ''
@@ -503,13 +528,18 @@ export default function PointageMois({
                         {/* La poignée : le petit carré d'Excel. Il ne
                             paraît que sur la dernière case saisie, et
                             seulement si l'on peut encore écrire. */}
-                        {source?.empId === emp.id && source.date === d && (
+                        {((survol?.empId === emp.id && survol.date === d)
+                          || (source?.empId === emp.id && source.date === d)) && (
                           <span
                             role="presentation"
-                            title={`Tirer pour recopier « ${source.type} »`}
+                            title={`Tirer pour recopier « ${
+                              (survol ?? source)!.type} » sur les cases voisines`}
                             onMouseDown={(ev) => {
                               ev.preventDefault()
                               ev.stopPropagation()
+                              const depart = survol ?? source
+                              if (!depart) return
+                              setSource(depart)
                               tirage.current = true
                               setEtendue({ l0: iLigne, c0: iJour, l1: iLigne, c1: iJour })
                             }}
@@ -580,9 +610,6 @@ export default function PointageMois({
           remplacant={
             remplacements.data?.get(selection.employee.id)?.get(selection.date) ?? null
           }
-          onPose={(type) => setSource({
-            empId: selection.employee.id, date: selection.date, type,
-          })}
           onFerme={() => setSelection(null)}
         />
       )}

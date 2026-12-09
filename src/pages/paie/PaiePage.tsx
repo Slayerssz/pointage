@@ -20,8 +20,10 @@ import {
 } from '../../lib/paie'
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
+import { useDrapeauUrl, useParamUrl, useRetourAuMemeEndroit } from '../../lib/urlEtat'
 import OrdreVirementPrint, { type OrdreDeSite } from '../../components/OrdreVirementPrint'
 import ChoixDansLaPaie from '../../components/ChoixDansLaPaie'
+import ChoixAvantImpression from '../../components/ChoixAvantImpression'
 import ChoixCompte from '../../components/ChoixCompte'
 import { comptesDe, type CompteBancaire } from '../../lib/comptesSociete'
 import { exporterOrdreVirementExcel } from '../../lib/ordreVirementExcel'
@@ -42,15 +44,28 @@ export default function PaiePage() {
   // Le mois en cours par défaut : sa paie existe toujours et se met à jour
   // avec le pointage. On circule d'un mois à l'autre, jamais vers l'avenir.
   const maintenant = new Date()
-  const [annee, setAnnee] = useState(maintenant.getFullYear())
-  const [mois, setMois] = useState(maintenant.getMonth() + 1)
+  // Le mois affiché vit dans l'adresse (« ?m=2026-11 »). On s'en va voir
+  // le pointage de quelqu'un, on revient : le navigateur rend l'adresse,
+  // donc le mois. Avant, on retombait toujours sur le mois en cours.
+  const [moisUrl, setMoisUrl] = useParamUrl(
+    'm',
+    `${maintenant.getFullYear()}-${String(maintenant.getMonth() + 1).padStart(2, '0')}`,
+  )
+  const [annee, mois] = (() => {
+    const [a, m] = moisUrl.split('-').map(Number)
+    return Number.isFinite(a) && m >= 1 && m <= 12
+      ? [a, m]
+      : [maintenant.getFullYear(), maintenant.getMonth() + 1]
+  })()
+  const allerAu = (a: number, m: number) =>
+    setMoisUrl(`${a}-${String(m).padStart(2, '0')}`)
+  useRetourAuMemeEndroit(`paie:${companyId}:${moisUrl}`)
   const { data: periode, isLoading, error, isFetching } = usePeriodeDuMois(companyId, annee, mois)
   const { data: periodes } = usePeriodes(companyId)
 
   const decaler = (pas: number) => {
     const d = new Date(annee, mois - 1 + pas, 1)
-    setAnnee(d.getFullYear())
-    setMois(d.getMonth() + 1)
+    allerAu(d.getFullYear(), d.getMonth() + 1)
   }
   const estMoisCourant =
     annee === maintenant.getFullYear() && mois === maintenant.getMonth() + 1
@@ -96,7 +111,7 @@ export default function PaiePage() {
         </button>
         {!estMoisCourant && (
           <button
-            onClick={() => { setAnnee(maintenant.getFullYear()); setMois(maintenant.getMonth() + 1) }}
+            onClick={() => allerAu(maintenant.getFullYear(), maintenant.getMonth() + 1)}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
             Mois en cours
@@ -134,6 +149,15 @@ function couleurStatut(p: PeriodePaie): string {
   }
 }
 
+/** Le titre de la fenêtre de choix, selon ce qu'on s'apprête à sortir. */
+function titreDuChoix(mode: string, ou: string): string {
+  const quoi = mode === 'Virement' ? 'Liste des virements'
+    : mode === 'Versement' ? 'Liste des versements'
+    : mode === 'Espèces' ? 'Reçus d’espèces'
+    : 'État de paie'
+  return ou ? `${quoi} — ${ou}` : quoi
+}
+
 function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId: string | undefined }) {
   const { profile } = useAuth()
   const { data: lignes, isLoading } = useLignesPaie(periode.id)
@@ -142,19 +166,19 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // Les départs du mois : la ligne de paie ne les porte pas, la fiche si.
   const { data: sorties } = useSortiesDuMois(companyId, periode.annee, periode.mois)
   const invalider = usePaieInvalidation(companyId, periode.id)
-  const [recherche, setRecherche] = useState('')
+  const [recherche, setRecherche] = useParamUrl('q')
   // Le parcours : un mode de règlement, puis un site (virement, espèces)
   // ou une banque (versement). Chaque étape réduit le tableau.
-  const [filtreReglement, setFiltreReglement] = useState('')
-  const [filtreSite, setFiltreSite] = useState('')
-  const [filtreBanque, setFiltreBanque] = useState('')
-  const [filtrePrincipal, setFiltrePrincipal] = useState('')
+  const [filtreReglement, setFiltreReglement] = useParamUrl('reg')
+  const [filtreSite, setFiltreSite] = useParamUrl('annexe')
+  const [filtreBanque, setFiltreBanque] = useParamUrl('banque')
+  const [filtrePrincipal, setFiltrePrincipal] = useParamUrl('site')
   // Le virement sans R.I.B. ne part pas. On veut pouvoir sortir la
   // liste de ceux qu'il bloque, le mois où la banque les renvoie.
-  const [sansRib, setSansRib] = useState(false)
+  const [sansRib, setSansRib] = useDrapeauUrl('srib')
   // Les sortants du mois : mois incomplet, solde de tout compte, payés
   // en espèces le plus souvent. On les sort à part.
-  const [filtreSortie, setFiltreSortie] = useState(false)
+  const [filtreSortie, setFiltreSortie] = useDrapeauUrl('sortis')
   const [motifReouverture, setMotifReouverture] = useState('')
   const [exportEnCours, setExportEnCours] = useState<string | null>(null)
   const [erreurExport, setErreurExport] = useState<string | null>(null)
@@ -319,7 +343,11 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
 
   const choisirMode = (m: string) => {
     setFiltreReglement(m === filtreReglement ? '' : m)
-    setFiltreSite(''); setFiltreBanque(''); setFiltrePrincipal('')
+    // Le lieu SURVIT au changement de mode : on regarde « l'ANP », puis
+    // les espèces de l'ANP, puis ses virements, sans rechoisir le site
+    // trois fois. Seule la banque s'efface — elle n'a de sens que pour
+    // un versement.
+    setFiltreBanque('')
   }
   const choisirSeconde = (v: string) => {
     if (filtreReglement === 'Versement') setFiltreBanque(v)
@@ -404,6 +432,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // Ce qui part à l'impression : les lignes affichées, et le site choisi.
   const [versements, setVersements] = useState<{ lignes: LignePaie[]; precision: string | null } | null>(null)
   const [recus, setRecus] = useState<LignePaie[] | null>(null)
+  // Le choix des lignes, posé avant toute impression de liste.
+  const [aChoisir, setAChoisir] = useState<{ mode: string; liste: LignePaie[] } | null>(null)
 
   /**
    * Ce qu'on imprime est ce qu'on a sous les yeux : la sélection courante.
@@ -436,7 +466,21 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   const impressionBloquee = impression.data?.autorise === false
   const motifImpression = impression.data?.motif ?? null
 
+  /**
+   * ON DEMANDE D'ABORD QUI PART SUR LA FEUILLE.
+   *
+   * La liste proposée est celle qu'on a sous les yeux — mode de
+   * règlement, site, annexe — tout coché. On décoche les deux qui ne
+   * doivent pas y figurer, et c'est seulement après que le document
+   * sort, avec son papier à en-tête et sa mise en page habituelle.
+   */
   const imprimerPour = (mode: string, liste: LignePaie[]) => {
+    if (impressionBloquee) return
+    if (liste.length === 0) return
+    setAChoisir({ mode, liste })
+  }
+
+  const lancerImpression = (mode: string, liste: LignePaie[]) => {
     if (impressionBloquee) return
     if (mode === 'Virement') {
       const prets = aImprimer(liste, cleDuMode('Virement'), filtrePrincipal, 'TOUS LES VIREMENTS')
@@ -750,7 +794,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       </div>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {filtreReglement && filtreReglement !== 'Espèces' && (
+        {filtreReglement === 'Versement' && (
           <button
             onClick={() => setChoixOuvert(filtreReglement)}
             className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 hover:border-slate-400"
@@ -763,7 +807,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
           </button>
         )}
 
-        {!filtreReglement && valeurs.principaux.length > 0 && (
+        {valeurs.principaux.length > 0 && (
           <select
             value={filtrePrincipal}
             onChange={(e) => {
@@ -781,7 +825,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
           </select>
         )}
 
-        {!filtreReglement && valeurs.annexes.length > 0 && (
+        {valeurs.annexes.length > 0 && (
           <select
             value={filtreSite}
             onChange={(e) => setFiltreSite(e.target.value)}
@@ -805,7 +849,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         />
 
         <button
-          onClick={() => setFiltreSortie((v) => !v)}
+          onClick={() => setFiltreSortie(!filtreSortie)}
           title="Ceux qui ont quitté la société dans le mois : mois incomplet, solde de tout compte"
           className={`rounded-lg border px-3 py-2 text-sm font-medium ${
             filtreSortie
@@ -820,7 +864,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         </button>
 
         <button
-          onClick={() => setSansRib((v) => !v)}
+          onClick={() => setSansRib(!sansRib)}
           title="Ceux dont le R.I.B. manque : leur virement ne partira pas"
           className={`rounded-lg border px-3 py-2 text-sm font-medium ${
             sansRib
@@ -1029,6 +1073,20 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         </table>
       </div>
 
+      {aChoisir && (
+        <ChoixAvantImpression
+          titre={titreDuChoix(aChoisir.mode,
+                              filtreSite || filtrePrincipal || filtreBanque || '')}
+          lignes={aChoisir.liste}
+          onClose={() => setAChoisir(null)}
+          onValider={(choisies) => {
+            const { mode } = aChoisir
+            setAChoisir(null)
+            lancerImpression(mode, choisies)
+          }}
+        />
+      )}
+
       {versements && (
         <ListeVersementsPrint
           lignes={versements.lignes}
@@ -1121,17 +1179,27 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
             <p className="text-sm font-semibold text-emerald-900">
               Clôturer {moisLabel(periode.annee, periode.mois)}
             </p>
+            {/* L'administrateur valide seul : lui dire « demandez la
+                validation » revenait à lui dire de se la demander à
+                lui-même. Le geste n'est pas le même, le mot ne l'est
+                pas non plus. */}
             <p className="mt-1 text-sm text-emerald-800">
-              Le mois est terminé. En demandant la validation, vous figez la paie : plus de
-              pointage ni de saisie dessus, le temps que l’administrateur l’examine. C’est lui
-              qui la valide pour de bon.
+              {estAdmin
+                ? 'Le mois est terminé. En le validant, vous figez la paie pour de bon : '
+                  + 'plus de pointage ni de saisie dessus, et les bulletins deviennent '
+                  + 'imprimables.'
+                : 'Le mois est terminé. En demandant la validation, vous figez la paie : '
+                  + 'plus de pointage ni de saisie dessus, le temps que l’administrateur '
+                  + 'l’examine. C’est lui qui la valide pour de bon.'}
             </p>
             <button
               onClick={() => demanderValidation.mutate()}
               disabled={demanderValidation.isPending}
               className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              {demanderValidation.isPending ? 'Envoi…' : 'Demander la validation'}
+              {demanderValidation.isPending
+                ? (estAdmin ? 'Validation…' : 'Envoi…')
+                : (estAdmin ? 'Valider le mois' : 'Demander la validation')}
             </button>
           </div>
         ) : (

@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer, useSociete } from '../lib/queries'
 import { estAdministrateur, estAuDessus } from '../lib/roles'
+import GardeFou from './GardeFou'
 
 /**
  * La barre du bas d'un téléphone tient quatre entrées, pas dix. Les
@@ -377,7 +378,15 @@ export default function Layout() {
       <main className="min-w-0 flex-1 px-4 pb-24 pt-18 md:ml-60 md:px-8 md:pb-10 md:pt-8">
         {sessionPerdue && <BandeauSession onReprendre={reprendreSession} />}
         {poste && !poste.autorise && <BandeauPoste mode={poste.mode} />}
-        <Outlet />
+        {/* CHAQUE ÉCRAN DANS SON FILET.
+            Une panne de rendu ne doit jamais blanchir l'application : le
+            menu, le bandeau de session et la navigation restent là, et
+            l'on repart ailleurs d'un clic. La clé sur le chemin remet le
+            filet à zéro en changeant d'écran — sans elle, une page
+            tombée garderait son message sur la suivante. */}
+        <GardeFou nom="cet écran" key={pathname}>
+          <Outlet />
+        </GardeFou>
       </main>
     </div>
   )

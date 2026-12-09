@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePeutPointer } from '../../lib/queries'
 import { useParams, useSearchParams } from 'react-router-dom'
@@ -32,7 +32,7 @@ export default function ValidationPage() {
   >(null)
   const [fiche, setFiche] = useState<Employee | null>(null)
   const [recherche, setRecherche] = useState('')
-  const [parametres] = useSearchParams()
+  const [parametres, setParametres] = useSearchParams()
 
   const maintenant = new Date()
   const moisCourant = { annee: maintenant.getFullYear(), mois: maintenant.getMonth() + 1 }
@@ -59,16 +59,32 @@ export default function ValidationPage() {
   // ── On arrive de La Paie, par un clic sur un nom
   //
   // L'adresse porte alors le site de l'agent et son nom. Le site s'ouvre
-  // tout seul ; la grille, elle, se chargera de ne montrer que lui.
-  // Faute de cela le clic retomberait sur l'arbre des sites, et il
-  // faudrait retrouver à la main le lieu d'où l'on vient.
+  // tout seul ; la grille, elle, ne montrera que lui. Faute de cela le
+  // clic retomberait sur l'arbre des sites, et il faudrait retrouver à
+  // la main le lieu d'où l'on vient.
+  //
+  // UNE SEULE FOIS, ET L'ADRESSE SE NETTOIE DERRIÈRE.
+  //
+  // Sans cela, fermer la grille la rouvrait aussitôt : « site » était
+  // toujours dans l'adresse, « ouvert » repassait à nul, et l'effet
+  // rouvrait. L'écran paraissait figé — on ne pouvait plus en sortir.
+  // Le paramètre est donc consommé : lu, honoré, retiré. Le « replace »
+  // évite en outre qu'un Retour ne ramène dans la grille.
   const siteDemande = parametres.get('site')
+  const dejaOuvert = useRef(false)
   useEffect(() => {
-    if (!siteDemande || ouvert || ouvrables.length === 0) return
+    if (!siteDemande || dejaOuvert.current || ouvrables.length === 0) return
     const cible = ouvrables.find((o) =>
       o.principalId === siteDemande || o.annexes.some((a) => a.id === siteDemande))
-    if (cible) setOuvert(cible)
-  }, [siteDemande, ouvert, ouvrables])
+    if (!cible) return
+    dejaOuvert.current = true
+    setOuvert(cible)
+    setParametres((p) => {
+      const suivant = new URLSearchParams(p)
+      suivant.delete('site')
+      return suivant
+    }, { replace: true })
+  }, [siteDemande, ouvrables, setParametres])
 
   if (droitEnCours) return <Spinner label="Ouverture du pointage…" />
   if (peutPointer === false) {
