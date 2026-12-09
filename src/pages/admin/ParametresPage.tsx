@@ -372,6 +372,8 @@ interface AgentProgramme {
   jours_repos: number[]
   depuis: string
   dernier_jour: string | null
+  /** Combien de journées le logiciel a posées de lui-même. */
+  journees_auto: number
 }
 
 function AgentsProgrammes() {
@@ -390,17 +392,40 @@ function AgentsProgrammes() {
     },
   })
 
+  /**
+   * ARRÊTER — EN DÉFAISANT, OU EN LAISSANT.
+   *
+   * Deux gestes, et pas le même : « arrêter » cesse d'écrire la suite,
+   * « annuler » retire en plus les journées que le logiciel avait
+   * posées — et seulement celles-là. Ce qu'une main a écrit reste, y
+   * compris une case automatique repointée depuis : elle est devenue
+   * manuelle au moment où on l'a touchée.
+   *
+   * Un mois déjà validé n'est pas défait : il se rouvre, il ne
+   * s'efface pas par la bande.
+   */
+  const [retire, setRetire] = useState<number | null>(null)
   const arreter = useMutation({
-    mutationFn: async (ids: string[]) => {
+    mutationFn: async (
+      { ids, defaire }: { ids: string[]; defaire: boolean },
+    ) => {
+      let total = 0
       for (const employeeId of ids) {
-        const { error } = await supabase.rpc('arreter_programmation', {
-          p_employee: employeeId,
+        const { data, error } = await supabase.rpc('arreter_programmation', {
+          p_employee: employeeId, p_retirer_auto: defaire,
         })
         if (error) throw error
+        const r = Array.isArray(data) ? data[0] : data
+        total += Number(r?.journees_retirees ?? 0)
       }
+      return total
     },
-    onSuccess: () => {
+    onSuccess: (n) => {
+      setRetire(n)
+      window.setTimeout(() => setRetire(null), 8000)
       qc.invalidateQueries({ queryKey: ['agents-programmes'] })
+      qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
+      qc.invalidateQueries({ queryKey: ['periode-du-mois'] })
       setChoisis(new Set())
     },
   })
@@ -416,9 +441,12 @@ function AgentsProgrammes() {
   return (
     <div>
       <p className="mb-4 text-sm text-slate-600">
-        Les agents dont le mois se remplit tout seul, toutes sociétés confondues.
-        Arrêter une programmation stoppe les saisies à venir — ce qui est déjà pointé
-        reste tel quel.
+        Les agents dont le mois se remplit tout seul, jour après jour, toutes sociétés
+        confondues. Rien n’est posé d’avance : chaque journée s’écrit le jour venu.
+        <br />
+        <strong>Arrêter</strong> cesse d’écrire la suite et laisse tout en place.{' '}
+        <strong>Annuler</strong> retire en plus les journées posées par le logiciel —
+        jamais celles qu’une main a écrites, jamais celles d’un mois déjà validé.
       </p>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -444,7 +472,7 @@ function AgentsProgrammes() {
         </button>
         {choisis.size > 0 && (
           <button
-            onClick={() => arreter.mutate([...choisis])}
+            onClick={() => arreter.mutate({ ids: [...choisis], defaire: false })}
             disabled={arreter.isPending}
             className="ml-auto rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 disabled:opacity-40"
           >
@@ -454,7 +482,26 @@ function AgentsProgrammes() {
       </div>
 
       {liste.isLoading && <Spinner label="Chargement…" />}
+      {/* L'erreur de lecture se voyait nulle part : l'écran paraissait
+          simplement vide, et l'on ne savait pas que la base avait
+          refusé. */}
+      {liste.error && (
+        <div className="mb-4">
+          <ErrorNote>
+            Liste illisible : {(liste.error as Error).message}
+          </ErrorNote>
+        </div>
+      )}
       {arreter.error && <ErrorNote>{(arreter.error as Error).message}</ErrorNote>}
+      {retire !== null && (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
+          {retire === 0
+            ? 'Programmation arrêtée. Aucune journée automatique à retirer.'
+            : `${retire} journée${retire > 1 ? 's' : ''} posée${retire > 1 ? 's' : ''} `
+              + `par le logiciel retirée${retire > 1 ? 's' : ''}. Les saisies manuelles `
+              + 'sont intactes.'}
+        </div>
+      )}
       {!liste.isLoading && lignes.length === 0 && (
         <EmptyState>Aucun agent programmé pour le moment.</EmptyState>
       )}
@@ -494,10 +541,29 @@ function AgentsProgrammes() {
                 </span>
               </span>
               <button
-                onClick={() => arreter.mutate([a.employee_id])}
+                onClick={() => arreter.mutate({ ids: [a.employee_id], defaire: false })}
+                title="Cesse d’écrire la suite. Ce qui est posé reste."
                 className="shrink-0 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-50"
               >
                 Arrêter
+              </button>
+              <button
+                onClick={() => {
+                  const n = a.journees_auto
+                  const quoi = n > 0
+                    ? `Retirer les ${n} journée(s) que le logiciel a posées pour `
+                      + `${a.nom_prenom} ?`
+                    : `Aucune journée automatique pour ${a.nom_prenom}. Arrêter la `
+                      + 'programmation ?'
+                  if (window.confirm(
+                    `${quoi}\n\nLes journées saisies à la main ne seront pas touchées, `
+                    + 'ni celles d’un mois déjà validé.',
+                  )) arreter.mutate({ ids: [a.employee_id], defaire: true })
+                }}
+                title="Retire les journées posées par le logiciel, et laisse les manuelles"
+                className="shrink-0 rounded-lg border border-red-300 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+              >
+                Annuler ({a.journees_auto ?? 0})
               </button>
             </li>
           ))}

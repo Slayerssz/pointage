@@ -202,12 +202,33 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
     dernierJour.getFullYear(), dernierJour.getMonth(), dernierJour.getDate(), 0, 0, 0,
   )
 
+  /**
+   * RECALCULER — ET DIRE QUEL MOIS ON VIENT DE RECALCULER.
+   *
+   * « Je rouvre novembre, je corrige le pointage, je clique Recalculer,
+   * et la paie de novembre ne change pas. » La fonction de base, elle,
+   * est juste : un test la met à l'épreuve sur trois mois d'affilée.
+   * Ce qui manquait était à l'écran — La Paie repartait toujours sur le
+   * MOIS EN COURS, si bien qu'on recalculait décembre en croyant
+   * recalculer novembre, et novembre ne bougeait pas.
+   *
+   * Le mois vit désormais dans l'adresse (il ne se perd plus), et le
+   * bouton le nomme : on ne peut plus se tromper de mois sans le voir.
+   */
+  const [recalcule, setRecalcule] = useState<number | null>(null)
   const recalculer = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.rpc('generer_lignes_paie', { p_periode: periode.id })
+      const { data, error } = await supabase.rpc('generer_lignes_paie', {
+        p_periode: periode.id,
+      })
       if (error) throw error
+      return Number(data ?? 0)
     },
-    onSuccess: invalider,
+    onSuccess: (n) => {
+      setRecalcule(n)
+      window.setTimeout(() => setRecalcule(null), 6000)
+      invalider()
+    },
   })
 
   /**
@@ -646,15 +667,29 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
               <button
                 onClick={() => recalculer.mutate()}
                 disabled={recalculer.isPending}
+                title={`Refait la paie de ${moisLabel(periode.annee, periode.mois)} `
+                  + 'à partir du pointage de ce mois-là, et de lui seul'}
                 className="rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
               >
-                {recalculer.isPending ? 'Recalcul…' : 'Recalculer'}
+                {recalculer.isPending
+                  ? 'Recalcul…'
+                  : `Recalculer ${moisLabel(periode.annee, periode.mois)}`}
               </button>
             )}
           </div>
         </div>
 
       </div>
+
+      {/* Ce que le recalcul a refait, et pour quel mois : sans cela on
+          ne sait pas s'il s'est passé quelque chose. */}
+      {recalcule !== null && (
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
+          {moisLabel(periode.annee, periode.mois)} recalculé d’après son pointage :{' '}
+          <strong className="tabular-nums">{recalcule}</strong> ligne{recalcule > 1 ? 's' : ''}
+          {' '}refaite{recalcule > 1 ? 's' : ''}. Les autres mois n’ont pas été touchés.
+        </div>
+      )}
 
       {erreurExport && (
         <div className="mb-4">

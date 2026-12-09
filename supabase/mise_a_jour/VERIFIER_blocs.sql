@@ -273,7 +273,13 @@ with attendu (numero, bloc, objet, present) as (
                                           'AL SAFAE EL MAGHRIB'))),
   (68, 'Titulariser un remplaçant', 'le joker peut prendre un poste fixe',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'titulariser_remplacant'))
+                where n.nspname = 'public' and p.proname = 'titulariser_remplacant')),
+  (69, 'Programmations à zéro', 'chaque case dit si une main l''a écrite',
+       exists (select 1 from information_schema.columns
+                where table_schema = 'public' and table_name = 'pointages'
+                  and column_name = 'origine')
+       and exists (select 1 from pg_trigger
+                    where tgname = 'pointages_origine_insert'))
 )
 select numero,
        bloc,

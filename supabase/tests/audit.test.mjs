@@ -3371,11 +3371,12 @@ ok('relancer la pose ne double aucune journée',
    num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
                  [eProg])).n) === avantRelance, String(avantRelance))
 
-// Arrêter : ce qui est posé reste, rien de neuf ne s'écrit.
+// Arrêter en GARDANT ce qui est posé : c'est le second argument.
 const arretees = num((await q1(
-  `select public.arreter_programmation($1) as n`, [eProg])).n)
+  `select programmations as n from public.arreter_programmation($1, false)`,
+  [eProg])).n)
 ok('on arrête la programmation d’un clic', arretees === 1)
-ok('… et ce qui était posé reste',
+ok('… et ce qui était posé reste, puisqu’on ne demande pas de défaire',
    num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
                  [eProg])).n) === avantRelance)
 ok('… elle ne figure plus parmi les agents programmés',
@@ -3751,6 +3752,167 @@ ok('le relevé de comparaison porte ses trois requêtes',
 for (const [i, r] of requetesComparaison.entries()) {
   ok(`requête ${i + 1} du relevé de comparaison`, await reussit(r))
 }
+
+// ═══════ L'ORIGINE DES CASES, ET CE QUE L'ANNULATION DÉFAIT ═══════
+section('Manuel ou automatique : qui a écrit la case ?')
+
+await connecte(bureau)
+const eOrig = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'ORIGINE DES CASES',2600,'2024-01-01') returning id`, [co, site])).id
+
+// Le mois en cours : c'est lui que la programmation remplit.
+const moisCourant = (await q1(
+  `select to_char((now() at time zone 'Africa/Casablanca')::date, 'YYYY-MM') as m`)).m
+const jourCourant = (await q1(
+  `select (now() at time zone 'Africa/Casablanca')::date as d`)).d
+const leDeux = `${moisCourant}-02`
+const leTrois = `${moisCourant}-03`
+
+// Une saisie à la main est MANUELLE, sans qu'on ait rien à dire.
+await q1(`select public.marquer_present($1,$2::date,'C')`, [eOrig, leDeux])
+ok('une case écrite à la main est « manuel »',
+   (await q1(`select origine from public.pointages
+               where employee_id=$1 and pointed_on=$2::date`, [eOrig, leDeux])).origine
+   === 'manuel')
+
+// La programmation, elle, marque « auto ».
+const progOrig = (await q1(
+  `select public.programmer_agent($1, null, 26, '{7}'::smallint[], 'X') as id`, [eOrig])).id
+ok('la programmation pose des cases « auto »',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id=$1 and origine='auto'`, [eOrig])).n) > 0)
+
+// ELLE NE TOUCHE PAS À CE QUI EXISTE : le congé du 2 est intact.
+ok('… et elle n’a pas écrasé le congé posé à la main',
+   (await q1(`select type_garde from public.pointages
+               where employee_id=$1 and pointed_on=$2::date`, [eOrig, leDeux])).type_garde
+   === 'C')
+
+// ON NE POSE PAS L'AVENIR : rien après aujourd'hui.
+ok('rien n’est posé au-delà d’aujourd’hui',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id=$1 and pointed_on > $2::date`,
+                 [eOrig, jourCourant])).n) === 0)
+
+// … et elle rattrape bien le DÉBUT du mois, pas seulement le jour de
+// l'activation : son exemple — « j'active le 8, il remplit du 1er au 8 ».
+ok('… mais le début du mois est rattrapé',
+   (await q1(`select depuis from public.programmations_pointage where id=$1`,
+             [progOrig])).depuis.toISOString().slice(0, 10) === `${moisCourant}-01`)
+
+// LA MAIN GARDE LE CONTRÔLE : on repointe une case automatique, elle
+// devient manuelle — et le repassage de la programmation la respecte.
+await q1(`select public.marquer_present($1,$2::date,'M')`, [eOrig, leTrois])
+ok('repointer une case automatique la rend manuelle',
+   (await q1(`select origine, type_garde from public.pointages
+               where employee_id=$1 and pointed_on=$2::date`, [eOrig, leTrois])).origine
+   === 'manuel')
+await q1(`select public.appliquer_programmation($1)`, [progOrig])
+ok('… et la programmation repassée ne la reprend pas',
+   (await q1(`select type_garde from public.pointages
+               where employee_id=$1 and pointed_on=$2::date`, [eOrig, leTrois])).type_garde
+   === 'M')
+
+// ANNULER : les cases automatiques partent, les manuelles restent.
+const autoAvant = num((await q1(
+  `select count(*) n from public.pointages where employee_id=$1 and origine='auto'`,
+  [eOrig])).n)
+const retrait = await q1(
+  `select journees_retirees as n from public.arreter_programmation($1, true)`, [eOrig])
+ok('annuler retire les journées automatiques', num(retrait.n) === autoAvant,
+   `${retrait.n} retirées / ${autoAvant} posées`)
+ok('… et ne touche pas aux deux journées écrites à la main',
+   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                 [eOrig])).n) === 2)
+ok('… toutes deux manuelles, et telles qu’on les a écrites',
+   (await rows(`select type_garde from public.pointages
+                 where employee_id=$1 order by pointed_on`, [eOrig]))
+     .map((r) => r.type_garde).join(',') === 'C,M')
+ok('… et la programmation a disparu de la liste',
+   (await rows(`select * from public.agents_programmes()`))
+     .every((a) => a.employee_id !== eOrig))
+
+// Et l'on peut toujours pointer à la main après l'annulation.
+ok('on pointe encore à la main après avoir annulé',
+   await reussit(`select public.marquer_present($1,$2::date,'X')`,
+                 [eOrig, `${moisCourant}-04`]))
+
+// ═══════ CHAQUE MOIS EST UN MONDE À PART ═══════
+section('Un mois rouvert ne touche pas à ses voisins')
+
+await connecte(paie)
+const mIndep = [
+  { a: 2025, m: 2 }, { a: 2025, m: 3 }, { a: 2025, m: 4 },
+]
+const eIndep = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche,
+                                 mode_reglement)
+   values ($1,$2,'TROIS MOIS DE SUITE',3000,'2024-01-01','Espèces') returning id`,
+  [co, site])).id
+
+// Dix journées dans chacun des trois mois, et la paie de chacun.
+const perIndep = {}
+for (const { a, m } of mIndep) {
+  const mm = String(m).padStart(2, '0')
+  await connecte(bureau)
+  for (let j = 1; j <= 10; j++) {
+    await q1(`select public.marquer_present($1,$2::date,'X')`,
+             [eIndep, `${a}-${mm}-${String(j).padStart(2, '0')}`])
+  }
+  await connecte(paie)
+  perIndep[`${a}-${mm}`] = (await q1(
+    `select public.periode_du_mois($1,$2,$3) as id`, [co, a, m])).id
+  await q1(`select public.generer_lignes_paie($1)`, [perIndep[`${a}-${mm}`]])
+}
+
+const joursDe = async (cle) => num((await q1(
+  `select gardes_travaillees g from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [perIndep[cle], eIndep])).g)
+
+ok('les trois mois comptent dix journées chacun',
+   await joursDe('2025-02') === 10 && await joursDe('2025-03') === 10
+   && await joursDe('2025-04') === 10)
+
+// On clôt mars, puis on le rouvre : c'est son scénario.
+// Le pointage se valide d'abord — c'est l'ordre du logiciel.
+await connecte(admin)
+await q1(`select public.demander_validation_paie($1)`, [perIndep['2025-03']])
+ok('mars est clôturé, pointage et paie',
+   (await q1(`select statut from public.periodes_paie where id=$1`,
+             [perIndep['2025-03']])).statut === 'paie_validee')
+await connecte(paie)
+await q1(`select public.demander_reouverture($1,'Correction de pointage')`,
+         [perIndep['2025-03']])
+await connecte(admin)
+await q1(`select public.repondre_reouverture($1,true)`, [perIndep['2025-03']])
+ok('mars rouvert repasse à « ouvert »',
+   (await q1(`select statut from public.periodes_paie where id=$1`,
+             [perIndep['2025-03']])).statut === 'ouvert')
+
+// Cinq journées de plus dans le mois rouvert, et on recalcule.
+await connecte(bureau)
+for (let j = 11; j <= 15; j++) {
+  await q1(`select public.marquer_present($1,$2::date,'X')`,
+           [eIndep, `2025-03-${j}`])
+}
+await connecte(paie)
+await q1(`select public.generer_lignes_paie($1)`, [perIndep['2025-03']])
+
+ok('le mois rouvert passe à quinze journées après recalcul',
+   await joursDe('2025-03') === 15, String(await joursDe('2025-03')))
+ok('… février n’a pas bougé', await joursDe('2025-02') === 10,
+   String(await joursDe('2025-02')))
+ok('… avril non plus', await joursDe('2025-04') === 10,
+   String(await joursDe('2025-04')))
+
+// Et le brut suit, dans le mois rouvert seulement.
+const brutDe = async (cle) => num((await q1(
+  `select salaire_brut b from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [perIndep[cle], eIndep])).b)
+const brutMars = await brutDe('2025-03')
+ok('le brut du mois rouvert a suivi ses quinze journées',
+   brutMars > await brutDe('2025-02'), `mars ${brutMars} / février ${await brutDe('2025-02')}`)
 
 section('Le contrôle des blocs dit-il vrai ?')
 
