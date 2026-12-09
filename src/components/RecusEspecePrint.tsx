@@ -64,6 +64,14 @@ export default function RecusEspecePrint({
               a.nom_prenom.localeCompare(b.nom_prenom, 'fr'),
   )
   const nomFichier = `Recus_especes_${entreprise.replace(/\s+/g, '_')}_${MOIS_FR[mois - 1]}_${annee}`
+  const total = ordonnees.reduce((s, l) => s + Number(l.net_a_payer), 0)
+  const caisse: React.CSSProperties = {
+    border: '1px solid #000', padding: '1.4mm 1.8mm', fontSize: '9pt',
+    fontWeight: 700, background: '#eef0f3',
+  }
+  const cellCaisse: React.CSSProperties = {
+    border: '1px solid #000', padding: '1.4mm 1.8mm', fontSize: '9.5pt',
+  }
 
   return (
     <PortailImpression>
@@ -82,6 +90,74 @@ export default function RecusEspecePrint({
         />
 
         <div className="document-imprimable">
+          {/* ── LA FEUILLE DE CAISSE, EN TÊTE DES TALONS ──
+              Les talons partent avec l'argent, un par agent : rien ne
+              dit combien de talons ont été sortis ni pour quelle somme.
+              Le caissier compte donc à la main, et un talon tombé
+              derrière le comptoir ne manque à personne.
+              Cette première feuille le dit : combien d'agents, quelle
+              somme, et la liste des noms pour pointer au fur et à
+              mesure. Elle reste à la caisse. */}
+          <article
+            className="mx-auto bg-white shadow-xl print:shadow-none"
+            style={{
+              width: '210mm', padding: '12mm 14mm', marginTop: '1.5rem',
+              color: '#000', fontFamily: 'Arial, Helvetica, sans-serif',
+              breakAfter: 'page',
+            }}
+          >
+            <p style={{ fontSize: '13pt', fontWeight: 700, textAlign: 'center' }}>
+              {nomSociete}
+            </p>
+            <p style={{ fontSize: '12pt', fontWeight: 700, textAlign: 'center',
+                        marginTop: '2mm' }}>
+              REÇUS D’ESPÈCES — {MOIS_FR[mois - 1].toUpperCase()} {annee}
+            </p>
+            <p style={{ fontSize: '10pt', textAlign: 'center', marginTop: '1mm' }}>
+              {ordonnees.length} agent(s) · {n2(total)} DH
+            </p>
+
+            <table style={{ width: '100%', borderCollapse: 'collapse',
+                            marginTop: '6mm', fontSize: '9.5pt' }}>
+              <thead>
+                <tr>
+                  <th style={{ ...caisse, width: '12mm' }}>N°</th>
+                  <th style={{ ...caisse, textAlign: 'left' }}>NOM &amp; PRÉNOM</th>
+                  <th style={{ ...caisse, textAlign: 'left' }}>SITE</th>
+                  <th style={{ ...caisse, width: '28mm' }}>MONTANT</th>
+                  <th style={{ ...caisse, width: '30mm' }}>REMIS LE</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ordonnees.map((l, i) => (
+                  <tr key={`recap-${l.id}`}>
+                    <td style={{ ...cellCaisse, textAlign: 'center' }}>{i + 1}</td>
+                    <td style={cellCaisse}>{l.nom_prenom.toUpperCase()}</td>
+                    <td style={{ ...cellCaisse, fontSize: '8.5pt' }}>
+                      {lieuDuRecu(l).site}
+                      {lieuDuRecu(l).annexe ? ` — ${lieuDuRecu(l).annexe}` : ''}
+                    </td>
+                    <td style={{ ...cellCaisse, textAlign: 'right' }}>
+                      {n2(l.net_a_payer)}
+                    </td>
+                    {/* Le caissier pointe à mesure qu'il remet l'argent. */}
+                    <td style={{ ...cellCaisse, height: '7mm' }} />
+                  </tr>
+                ))}
+                <tr>
+                  <td style={{ ...caisse, textAlign: 'right' }} colSpan={3}>TOTAL</td>
+                  <td style={{ ...caisse, textAlign: 'right' }}>{n2(total)}</td>
+                  <td style={caisse} />
+                </tr>
+              </tbody>
+            </table>
+
+            <p style={{ fontSize: '8.5pt', marginTop: '6mm' }}>
+              Cette feuille reste à la caisse. Les {ordonnees.length} talon(s) qui
+              suivent partent avec l’argent, signés par leur bénéficiaire.
+            </p>
+          </article>
+
           {ordonnees.map((l, i) => (
             <article
               key={l.id}

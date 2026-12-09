@@ -28,6 +28,7 @@ import ChoixCompte from '../../components/ChoixCompte'
 import { comptesDe, type CompteBancaire } from '../../lib/comptesSociete'
 import { exporterOrdreVirementExcel } from '../../lib/ordreVirementExcel'
 import { banqueDe, cleDuMode, libelleDuMode, rattachementDe } from '../../lib/regroupementPaie'
+import { controlePaie, repartir } from '../../lib/repartitionPaie'
 import ListeVersementsPrint from '../../components/ListeVersementsPrint'
 import RecusEspecePrint from '../../components/RecusEspecePrint'
 import EtatSalairesPrint from '../../components/EtatSalairesPrint'
@@ -539,27 +540,44 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // La clé de modèle prime sur le nom : une société renommée garde son siège.
   const { data: cleModele } = useModeleSociete(companyId)
 
-  const groupes = useMemo(() => {
-    const cle = (m: string | null) => {
-      const v = (m ?? '').toLowerCase()
-      if (v.startsWith('vir')) return 'Virement'
-      if (v.startsWith('vers')) return 'Versement'
-      if (v.startsWith('esp')) return 'Espèces'
-      return m?.trim() || 'Sans mode de règlement'
-    }
-    const ORDRE = ['Virement', 'Versement', 'Espèces']
-    const par = new Map<string, LignePaie[]>()
-    for (const l of filtrees) {
-      const k = cle(l.mode_reglement)
-      par.set(k, [...(par.get(k) ?? []), l])
-    }
-    return [...par.entries()]
-      .sort(([a], [b]) => {
-        const ia = ORDRE.indexOf(a), ib = ORDRE.indexOf(b)
-        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b, 'fr')
-      })
-      .map(([mode, liste]) => ({ mode, liste, totaux: totauxDe(liste) }))
-  }, [filtrees])
+  /**
+   * LES GROUPES, D'APRÈS LA PARTITION — ET NON D'APRÈS TROIS MODES.
+   *
+   * C'est ici qu'était le bug qui a coûté de l'argent. Les groupes se
+   * faisaient sur le texte de « mode_reglement », et seuls trois
+   * d'entre eux avaient un bouton d'impression. Une fiche au mode vide
+   * formait un quatrième groupe : il s'affichait, il comptait dans les
+   * totaux, et RIEN NE L'IMPRIMAIT. Ce qui ne s'imprime pas ne se paie
+   * pas.
+   *
+   * « repartir » rend une partition : chacun dans une catégorie et une
+   * seule, et les quatre catégories s'impriment. Des tests l'exigent.
+   */
+  const groupes = useMemo(
+    () => repartir(filtrees).map((c) => ({
+      mode: c.mode,
+      cle: c.cle,
+      libelle: c.libelle,
+      liste: c.lignes,
+      totaux: totauxDe(c.lignes),
+    })),
+    [filtrees],
+  )
+
+  /**
+   * LE RAPPROCHEMENT DU MOIS.
+   *
+   * Sur le mois ENTIER, filtres ignorés : on veut savoir si quelqu'un
+   * n'est sur aucune liste, et un filtre actif cacherait justement
+   * celui-là.
+   */
+  const controle = useMemo(
+    () => {
+      const tout = lignes ?? []
+      return controlePaie(tout, repartir(tout))
+    },
+    [lignes],
+  )
 
   // L'export est une impression comme une autre : il suit la même règle.
   const exporter = async (
@@ -680,6 +698,18 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         </div>
 
       </div>
+
+      {/* ── LE RAPPROCHEMENT DU MOIS ──
+          Des agents n'ont pas été payés parce qu'ils ne figuraient sur
+          aucune liste imprimée. Ce pavé ne corrige rien : il NOMME.
+          Un agent nommé finit payé. */}
+      <RapprochementPaie
+        controle={controle}
+        onVoirSansRib={() => {
+          setFiltreReglement(''); setFiltreSite(''); setFiltreBanque('')
+          setFiltrePrincipal(''); setRecherche(''); setSansRib(true)
+        }}
+      />
 
       {/* Ce que le recalcul a refait, et pour quel mois : sans cela on
           ne sait pas s'il s'est passé quelque chose. */}
@@ -970,6 +1000,22 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                     className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                   >
                     Ordre de virement
+                  </button>
+                )}
+                {/* LA CATÉGORIE QUI N'AVAIT PAS DE BOUTON.
+                    Sans coordonnées bancaires, la seule façon de payer
+                    quelqu'un est de la main à la main : on sort donc un
+                    reçu d'espèces. Et l'on dit que la fiche est à
+                    corriger, parce qu'elle l'est. */}
+                {g.cle === 'sans_mode' && (
+                  <button
+                    onClick={() => imprimerPour('Espèces', g.liste)}
+                    disabled={impressionBloquee}
+                    title={'Aucun mode de règlement sur leur fiche : un reçu d’espèces, '
+                      + 'en attendant de corriger les fiches'}
+                    className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    Reçus d’espèces (fiches à corriger)
                   </button>
                 )}
                 {groupes.length > 1 && (
@@ -1591,5 +1637,105 @@ function CartePaie({
         <p className="mt-1 text-xs text-red-600">{(enregistrer.error as Error).message}</p>
       )}
     </li>
+  )
+}
+
+/**
+ * CE QUE LES LISTES PORTENT, FACE À CE QUE LE MOIS DOIT.
+ *
+ * Trois choses, dans cet ordre de gravité :
+ *
+ *   • quelqu'un n'est sur AUCUNE liste — c'est le bug qui a coûté de
+ *     l'argent, et il est maintenant impossible par construction ; le
+ *     pavé reste au cas où une catégorie viendrait à manquer ;
+ *   • une fiche sans mode de règlement : payable, mais à corriger ;
+ *   • un virement ou un versement sans R.I.B. : la banque ne le
+ *     passera pas, et l'agent attendra sans que personne le sache.
+ *
+ * Le pavé se tait quand tout va bien. Un avertissement permanent n'est
+ * plus un avertissement.
+ */
+function RapprochementPaie({
+  controle, onVoirSansRib,
+}: {
+  controle: ReturnType<typeof controlePaie>
+  onVoirSansRib: () => void
+}) {
+  const { manquants, doublons, sansMode, sansRib } = controle
+  if (manquants.length === 0 && doublons.length === 0
+      && sansMode.length === 0 && sansRib.length === 0) {
+    return (
+      <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
+        <strong className="tabular-nums">{controle.agents}</strong> agent(s) ·{' '}
+        <strong className="tabular-nums">{formatDH(controle.total)}</strong> — tout le
+        monde figure sur une liste, une seule fois.
+      </div>
+    )
+  }
+
+  const noms = (xs: LignePaie[]) => xs.slice(0, 8).map((l) => l.nom_prenom).join(', ')
+  const reste = (xs: LignePaie[]) => (xs.length > 8 ? ` … et ${xs.length - 8} autre(s)` : '')
+
+  return (
+    <div className="mb-4 space-y-2">
+      {manquants.length > 0 && (
+        <div className="rounded-2xl border-2 border-red-400 bg-red-50 px-4 py-3">
+          <p className="text-sm font-bold text-red-900">
+            {manquants.length} agent(s) ne figurent sur AUCUNE liste — ils ne seront
+            pas payés
+          </p>
+          <p className="mt-1 text-sm text-red-800">{noms(manquants)}{reste(manquants)}</p>
+          <p className="mt-1 text-xs text-red-700">
+            Manque à payer : {formatDH(controle.total - controle.totalImprime)}
+          </p>
+        </div>
+      )}
+
+      {doublons.length > 0 && (
+        <div className="rounded-2xl border-2 border-red-400 bg-red-50 px-4 py-3">
+          <p className="text-sm font-bold text-red-900">
+            {doublons.length} agent(s) sur deux listes — ils seraient payés deux fois
+          </p>
+          <p className="mt-1 text-sm text-red-800">{noms(doublons)}{reste(doublons)}</p>
+        </div>
+      )}
+
+      {sansMode.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3">
+          <p className="text-sm font-semibold text-amber-900">
+            {sansMode.length} fiche(s) sans mode de règlement
+          </p>
+          <p className="mt-1 text-sm text-amber-800">{noms(sansMode)}{reste(sansMode)}</p>
+          <p className="mt-1 text-xs text-amber-700">
+            Elles sont payables — un reçu d’espèces — mais leur fiche est à corriger
+            dans Employés. C’est ce trou qui faisait disparaître des agents des listes
+            imprimées.
+          </p>
+        </div>
+      )}
+
+      {sansRib.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3">
+          <p className="text-sm font-semibold text-amber-900">
+            {sansRib.length} virement(s) ou versement(s) sans R.I.B. — la banque ne
+            les passera pas
+          </p>
+          <p className="mt-1 text-sm text-amber-800">{noms(sansRib)}{reste(sansRib)}</p>
+          <button
+            onClick={onVoirSansRib}
+            className="mt-1.5 rounded-lg border border-amber-400 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+          >
+            Les voir (filtre « Sans R.I.B. »)
+          </button>
+        </div>
+      )}
+
+      <p className="px-1 text-xs text-slate-500">
+        Le mois : <strong className="tabular-nums">{controle.agents}</strong> agent(s),{' '}
+        <strong className="tabular-nums">{formatDH(controle.total)}</strong>. Les listes :{' '}
+        <strong className="tabular-nums">{controle.agentsImprimes}</strong> agent(s),{' '}
+        <strong className="tabular-nums">{formatDH(controle.totalImprime)}</strong>.
+      </p>
+    </div>
   )
 }
