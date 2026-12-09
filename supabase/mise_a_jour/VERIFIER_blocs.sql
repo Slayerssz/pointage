@@ -279,7 +279,11 @@ with attendu (numero, bloc, objet, present) as (
                 where table_schema = 'public' and table_name = 'pointages'
                   and column_name = 'origine')
        and exists (select 1 from pg_trigger
-                    where tgname = 'pointages_origine_insert'))
+                    where tgname = 'pointages_origine_insert')),
+  (70, 'Titularisation du mois', 'le mois du passage se paie des deux côtés',
+       exists (select 1 from information_schema.columns
+                where table_schema = 'public' and table_name = 'remplacants'
+                  and column_name = 'titularise_le'))
 )
 select numero,
        bloc,

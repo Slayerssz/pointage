@@ -9,6 +9,7 @@ import {
 } from '../../lib/fichePointage'
 import type { FicheDuJour } from '../../lib/fichePointagePdf'
 import FichePointagePrint from '../../components/FichePointagePrint'
+import type { LangueFiche } from '../../lib/fichePointageLangue'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 
 /**
@@ -41,6 +42,18 @@ export default function FichesPointagePage() {
       String(d.getDate()).padStart(2, '0')}`
   })
   const [choisies, setChoisies] = useState<Set<string>>(new Set())
+  // ── AR / FR
+  //
+  // Les intitulés du tableau seulement. Les noms des agents, celui du
+  // site, le logo et la date restent tels quels : ce sont des noms
+  // propres et une date, ils ne se traduisent pas.
+  const [langue, setLangue] = useState<LangueFiche>('fr')
+  // ── LES ANNEXES À PART
+  //
+  // Une société a quatre sites principaux et quarante annexes. Mêlées,
+  // on ne trouve plus rien : « ANP » et « ANP PORT 2 » se suivent dans
+  // la liste sans qu'on voie lequel est lequel.
+  const [vue, setVue] = useState<'tous' | 'principaux' | 'annexes'>('tous')
   const [aImprimer, setAImprimer] = useState<FicheDuJour[] | null>(null)
   const [recherche, setRecherche] = useState('')
 
@@ -57,9 +70,14 @@ export default function FichesPointagePage() {
     id ? ((principaux ?? []).find((p) => p.id === id)?.name ?? null) : null
 
   const q = recherche.trim().toLowerCase()
-  const liste = (annexes ?? []).filter((s) => !q
-    || s.name.toLowerCase().includes(q)
-    || (nomPrincipal(s.site_principal_id) ?? '').toLowerCase().includes(q))
+  const liste = (annexes ?? [])
+    // Une annexe RATTACHÉE à un site principal n'est pas un site : le
+    // distinguo est celui du rattachement, pas celui du nom.
+    .filter((s) => vue === 'tous'
+      || (vue === 'annexes' ? Boolean(s.site_principal_id) : !s.site_principal_id))
+    .filter((s) => !q
+      || s.name.toLowerCase().includes(q)
+      || (nomPrincipal(s.site_principal_id) ?? '').toLowerCase().includes(q))
 
   // ── Ce qui a bougé depuis une semaine, et qui oblige à réimprimer
   const depuis = useMemo(() => {
@@ -213,6 +231,42 @@ export default function FichesPointagePage() {
           placeholder="Chercher un site…"
           className="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
+
+        <div className="flex overflow-hidden rounded-lg border border-slate-300">
+          {([
+            ['tous', 'Tout'],
+            ['principaux', 'Sites principaux'],
+            ['annexes', 'Annexes'],
+          ] as const).map(([v, libelle]) => (
+            <button
+              key={v}
+              onClick={() => { setVue(v); setChoisies(new Set()) }}
+              className={`px-3 py-2 text-sm font-medium ${
+                vue === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {libelle}
+            </button>
+          ))}
+        </div>
+
+        {/* La langue des intitulés du tableau. */}
+        <div className="flex overflow-hidden rounded-lg border border-slate-300">
+          {([['fr', 'FR'], ['ar', 'AR']] as const).map(([v, libelle]) => (
+            <button
+              key={v}
+              onClick={() => setLangue(v)}
+              title={v === 'ar'
+                ? 'Intitulés en arabe. Noms, site, logo et date inchangés.'
+                : 'Intitulés en français'}
+              className={`px-3.5 py-2 text-sm font-semibold ${
+                langue === v ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {libelle}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -283,7 +337,11 @@ export default function FichesPointagePage() {
       )}
 
       {aImprimer && (
-        <FichePointagePrint fiches={aImprimer} onClose={() => setAImprimer(null)} />
+        <FichePointagePrint
+          fiches={aImprimer}
+          langue={langue}
+          onClose={() => setAImprimer(null)}
+        />
       )}
     </div>
   )

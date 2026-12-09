@@ -16,6 +16,12 @@ const {
   lignesDuJour, joursDuMoisIso, jourEnToutesLettres,
 } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
 
+// Les intitulés, dans les deux langues.
+const srcLangue = fs.readFileSync('src/lib/fichePointageLangue.ts', 'utf8')
+const { code: codeLangue } = await transformWithOxc(srcLangue, 'l.ts', { lang: 'ts' })
+const { intitules } = await import(
+  'data:text/javascript;base64,' + Buffer.from(codeLangue).toString('base64'))
+
 let P = 0, F = 0
 const ok = (nom, condition, detail = '') => {
   if (condition) { P++; console.log('    ✓ ' + nom) }
@@ -127,6 +133,40 @@ ok('la date s’écrit en toutes lettres',
 ok('… et le dimanche se dit dimanche',
    jourEnToutesLettres('2026-12-06') === 'Dimanche 06/12/2026',
    jourEnToutesLettres('2026-12-06'))
+
+console.log('\n  ── Les intitulés, en français et en arabe ────────────────────')
+
+const fr = intitules('fr')
+const ar = intitules('ar')
+
+ok('« Signature / État » remplace « Signature »',
+   fr.colonnes.signature === 'SIGNATURE / ÉTAT')
+ok('« Remplacé par » est bien là', fr.colonnes.remplace === 'REMPLACÉ PAR')
+ok('… et « Période » a disparu',
+   !Object.keys(fr.colonnes).includes('periode'))
+ok('les six colonnes sont nommées', Object.keys(fr.colonnes).length === 6)
+
+ok('l’arabe a exactement les mêmes colonnes',
+   Object.keys(ar.colonnes).join(',') === Object.keys(fr.colonnes).join(','))
+ok('… et chacune est traduite, aucune laissée en français',
+   Object.keys(fr.colonnes).every((c) => ar.colonnes[c] !== fr.colonnes[c]
+     && /[\u0600-\u06FF]/.test(ar.colonnes[c])))
+ok('le titre aussi', /[\u0600-\u06FF]/.test(ar.titre))
+ok('… et le pied de feuille',
+   /[\u0600-\u06FF]/.test(ar.remarqueGenerale) && /[\u0600-\u06FF]/.test(ar.controlePar))
+ok('une langue inconnue retombe sur le français',
+   intitules('xx').titre === fr.titre)
+
+// La largeur du papier : les colonnes doivent faire 190 mm, pas 191.
+const srcPdf = fs.readFileSync('src/lib/fichePointagePdf.ts', 'utf8')
+const largeurs = [...srcPdf.matchAll(/largeur: (\d+)/g)].map((m) => Number(m[1]))
+ok('les colonnes font exactement 190 mm',
+   largeurs.reduce((a, b) => a + b, 0) === 190,
+   String(largeurs.reduce((a, b) => a + b, 0)))
+ok('« Signature / État » fait la largeur de « Heure »',
+   largeurs[3] === largeurs[4], `${largeurs[3]} / ${largeurs[4]}`)
+ok('la feuille ne garde que trois lignes vierges',
+   /export const VIERGES = 3/.test(srcPdf))
 
 console.log('\n' + '═'.repeat(68))
 console.log(F === 0

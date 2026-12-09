@@ -2,8 +2,10 @@ import { jourEnToutesLettres, lignesDuJour } from '../lib/fichePointage'
 import { enteteDe } from '../lib/entetes'
 import { useFermerSurEchap, useImpression, useModeImpression } from '../lib/impression'
 import {
-  enregistrerFichesDuJourPdf, LIGNE_H, lignesParPage, type FicheDuJour,
+  enregistrerFichesDuJourPdf, LIGNE_H, lignesParPage, VIERGES,
+  type FicheDuJour,
 } from '../lib/fichePointagePdf'
+import { intitules, type LangueFiche } from '../lib/fichePointageLangue'
 import BarreImpression from './BarreImpression'
 import PortailImpression from './PortailImpression'
 
@@ -11,18 +13,21 @@ import PortailImpression from './PortailImpression'
  * LA FICHE DE CONTRÔLE DU JOUR, À L'ÉCRAN ET SUR LE PAPIER.
  *
  * Une feuille par jour et par site. On l'affiche au poste, le
- * superviseur passe, note l'heure, fait signer, écrit sa remarque. En
- * fin de mois il rapporte ses trente feuilles.
+ * superviseur passe, note l'heure, fait signer, écrit qui tient le poste
+ * à la place de l'absent. En fin de mois il rapporte ses trente
+ * feuilles.
  *
  * Tout ce qui se remplit à la main reste blanc : l'heure, la signature,
- * les remarques, et le nom du contrôleur. Ce que la feuille porte —
- * qui travaille ce jour-là — est calculé à l'instant où on l'imprime.
+ * le remplaçant, et le nom du contrôleur. Ce que la feuille porte — qui
+ * travaille ce jour-là — est calculé à l'instant où on l'imprime.
  */
 export default function FichePointagePrint({
   fiches,
+  langue = 'fr',
   onClose,
 }: {
   fiches: FicheDuJour[]
+  langue?: LangueFiche
   onClose: () => void
 }) {
   useFermerSurEchap(onClose)
@@ -46,7 +51,15 @@ export default function FichePointagePrint({
           pret={pret}
           imprimer={imprimer}
           nomFichier={nomFichier}
-          genererPdf={() => enregistrerFichesDuJourPdf(fiches, nomFichier)}
+          /* EN ARABE, PAS DE PDF TRACÉ.
+             Le PDF est dessiné lettre par lettre (jsPDF) : il ne sait ni
+             lier les lettres arabes ni écrire de droite à gauche, et
+             sortirait « ةقرو » au lieu de « ورقة ». Le navigateur, lui,
+             sait le faire — « Imprimer » puis « Enregistrer au format
+             PDF » donne un document juste. */
+          genererPdf={langue === 'ar'
+            ? undefined
+            : () => enregistrerFichesDuJourPdf(fiches, nomFichier)}
           onClose={onClose}
         />
 
@@ -58,6 +71,7 @@ export default function FichePointagePrint({
             <UneFeuille
               key={`${fiche.annexe}-${fiche.jour}-${i}`}
               fiche={fiche}
+              langue={langue}
               derniere={i === fiches.length - 1}
             />
           ))}
@@ -67,67 +81,101 @@ export default function FichePointagePrint({
   )
 }
 
-/** Les colonnes du papier, dans l'ordre, et ce qui s'y écrit. */
-const COLONNES: { titre: string; largeur: string }[] = [
-  { titre: 'N°', largeur: '10mm' },
-  { titre: 'NOM & PRÉNOM', largeur: '46mm' },
-  { titre: 'SITE / ANNEXE', largeur: '34mm' },
-  { titre: 'PÉRIODE', largeur: '16mm' },
-  { titre: 'HEURE', largeur: '16mm' },
-  { titre: 'SIGNATURE', largeur: '30mm' },
-  { titre: 'REMPLACÉ PAR', largeur: '38mm' },
-]
+/**
+ * Les colonnes du papier, dans l'ordre, et leur largeur. Total : 190 mm.
+ *
+ * « Période » a disparu : elle était vide neuf fois sur dix et prenait
+ * la place qui manquait à « Remplacé par », où l'on écrit un NOM — et un
+ * nom demande de la place. « Signature / État » fait la largeur de
+ * « Heure », comme demandé : on y met un paraphe ou une lettre, pas une
+ * signature légalisée.
+ */
+const LARGEURS = {
+  num: 12, nom: 54, site: 40, heure: 16, signature: 16, remplace: 52,
+} as const
 
-function UneFeuille({ fiche, derniere }: { fiche: FicheDuJour; derniere: boolean }) {
+function UneFeuille({
+  fiche, langue, derniere,
+}: { fiche: FicheDuJour; langue: LangueFiche; derniere: boolean }) {
   const duJour = lignesDuJour(fiche.lignes, fiche.jour)
   const entete = enteteDe(fiche.societe)
+  const mots = intitules(langue)
+  const arabe = langue === 'ar'
   const lieu = [fiche.sitePrincipal, fiche.annexe].filter(Boolean).join(' — ')
-  // La page se remplit de lignes vierges : il en arrive toujours un
-  // qu'on n'attendait pas, et un formulaire à moitié vide invite à
-  // écrire dans la marge.
-  const vierges = Math.max(2, lignesParPage() - duJour.length)
+
+  // DEUX OU TROIS LIGNES VIERGES, PAS TRENTE.
+  //
+  // La feuille se remplissait jusqu'au pied de page de lignes vides :
+  // une feuille de huit agents en portait vingt-deux inutiles, et les
+  // lignes devaient rester basses pour qu'elles tiennent. On n'en garde
+  // que ce qu'il faut pour l'agent qu'on n'attendait pas — et les
+  // lignes, elles, respirent.
+  const vierges = duJour.length === 0 ? VIERGES
+    : Math.min(VIERGES, Math.max(2, lignesParPage() - duJour.length))
+
+  const colonnes: { cle: keyof typeof LARGEURS; titre: string }[] = [
+    { cle: 'num', titre: mots.colonnes.num },
+    { cle: 'nom', titre: mots.colonnes.nom },
+    { cle: 'site', titre: mots.colonnes.site },
+    { cle: 'heure', titre: mots.colonnes.heure },
+    { cle: 'signature', titre: mots.colonnes.signature },
+    { cle: 'remplace', titre: mots.colonnes.remplace },
+  ]
 
   return (
     // La page entière, avec sa marge : le tableau fait 190 mm et la
     // feuille 210. Les mesurer au même endroit évite que les lignes
     // débordent du cadre d'un millimètre ou deux.
     <article
+      dir={arabe ? 'rtl' : 'ltr'}
+      lang={arabe ? 'ar' : 'fr'}
       className={`marge-impression mb-4 bg-white shadow-xl print:mb-0 print:shadow-none ${
         derniere ? '' : 'print:break-after-page'
       }`}
-      style={{ width: '210mm', padding: '10mm' }}
+      style={{
+        width: '210mm', padding: '10mm',
+        fontFamily: arabe
+          ? '"Noto Naskh Arabic", "Geeza Pro", "Times New Roman", serif'
+          : undefined,
+      }}
     >
-      <header className="mb-3 flex items-start gap-3">
-        <div className="w-24 shrink-0">
+      <header className="mb-4 flex items-start gap-3">
+        <div className="w-28 shrink-0">
           {entete.logo && (
-            <img src={entete.logo} alt="" className="max-h-11 object-contain" />
+            <img src={entete.logo} alt="" className="max-h-14 object-contain" />
           )}
         </div>
         <div className="min-w-0 flex-1 text-center">
-          <h1 className="text-[13px] font-bold tracking-wide text-slate-900">
-            FICHE DE CONTRÔLE QUOTIDIEN DES AGENTS
+          <h1 className="text-[16px] font-bold tracking-wide text-slate-900">
+            {mots.titre}
           </h1>
-          <p className="text-[10px] font-medium tracking-wide text-slate-700 uppercase">
+          {/* Le lieu et la date ne se traduisent pas : ce sont un nom
+              propre et une date. */}
+          <p className="text-[12px] font-medium tracking-wide text-slate-700 uppercase"
+             dir="ltr">
             {lieu}
           </p>
-          <p className="mt-0.5 text-[11px] font-bold text-slate-900">
+          <p className="mt-1 text-[13px] font-bold text-slate-900" dir="ltr">
             {jourEnToutesLettres(fiche.jour)}
           </p>
         </div>
-        <div className="w-24 shrink-0 text-right text-[8px] text-slate-500 uppercase">
+        <div className="w-28 shrink-0 text-right text-[9px] text-slate-500 uppercase"
+             dir="ltr">
           {fiche.societe}
         </div>
       </header>
 
       <table className="w-full border-collapse" style={{ tableLayout: 'fixed' }}>
         <colgroup>
-          {COLONNES.map((c) => <col key={c.titre} style={{ width: c.largeur }} />)}
+          {colonnes.map((c) => (
+            <col key={c.cle} style={{ width: `${LARGEURS[c.cle]}mm` }} />
+          ))}
         </colgroup>
         <thead>
           <tr className="bg-slate-100">
-            {COLONNES.map((c) => (
-              <th key={c.titre}
-                  className="border border-slate-700 p-1 text-[7.5px] font-bold">
+            {colonnes.map((c) => (
+              <th key={c.cle}
+                  className="border border-slate-700 p-1.5 text-[10px] font-bold">
                 {c.titre}
               </th>
             ))}
@@ -136,25 +184,26 @@ function UneFeuille({ fiche, derniere }: { fiche: FicheDuJour; derniere: boolean
         <tbody>
           {duJour.map((ligne, i) => (
             <tr key={`${ligne.personne_id}-${i}`}>
-              <td className="border border-slate-700 text-center text-[9px]"
+              <td className="border border-slate-700 text-center text-[12px]"
                   style={{ height: `${LIGNE_H}mm` }}>
                 {i + 1}
               </td>
-              <td className="border border-slate-700 px-1.5 leading-tight">
-                <span className="block truncate text-[9px] text-slate-900">
+              <td className="border border-slate-700 px-2 leading-tight" dir="ltr">
+                <span className="block truncate text-[12px] text-slate-900">
                   {ligne.nom_prenom}
                 </span>
                 {ligne.ligne_type !== 'agent' && (
-                  <span className="block truncate text-[6px] text-slate-500">
-                    remplaçant{ligne.remplace ? ` de ${ligne.remplace}` : ''}
+                  <span className="block truncate text-[8px] text-slate-500"
+                        dir={arabe ? 'rtl' : 'ltr'}>
+                    {mots.remplacantDe(ligne.remplace)}
                   </span>
                 )}
               </td>
-              <td className="border border-slate-700 px-1.5 text-[8px] text-slate-600">
+              <td className="border border-slate-700 px-2 text-[10px] text-slate-600"
+                  dir="ltr">
                 <span className="block truncate">{ligne.annexe ?? ''}</span>
               </td>
-              {/* Période, heure, signature, remarque : au stylo. */}
-              <td className="border border-slate-700" />
+              {/* Heure, signature/état et remplaçant : au stylo. */}
               <td className="border border-slate-700" />
               <td className="border border-slate-700" />
               <td className="border border-slate-700" />
@@ -162,40 +211,42 @@ function UneFeuille({ fiche, derniere }: { fiche: FicheDuJour; derniere: boolean
           ))}
           {Array.from({ length: vierges }, (_, i) => (
             <tr key={`vide-${i}`}>
-              {COLONNES.map((c) => (
-                <td key={c.titre} className="border border-slate-400"
+              {colonnes.map((c) => (
+                <td key={c.cle} className="border border-slate-400"
                     style={{ height: `${LIGNE_H}mm` }} />
               ))}
             </tr>
           ))}
           {duJour.length === 0 && (
             <tr>
-              <td colSpan={COLONNES.length}
-                  className="border border-slate-700 p-3 text-center text-[9px] text-slate-500">
-                Aucun agent sur ce site ce jour-là.
+              <td colSpan={colonnes.length}
+                  className="border border-slate-700 p-3 text-center text-[11px] text-slate-500">
+                {mots.personne}
               </td>
             </tr>
           )}
         </tbody>
       </table>
 
-      <footer className="mt-4 flex items-stretch gap-4">
-        <div className="flex-1 border border-slate-700 p-2">
-          <p className="mb-2 text-[8px] font-bold text-slate-900">REMARQUE GÉNÉRALE</p>
-          <div className="space-y-4">
+      <footer className="mt-5 flex items-stretch gap-4">
+        <div className="flex-1 border border-slate-700 p-2.5">
+          <p className="mb-2.5 text-[10px] font-bold text-slate-900">
+            {mots.remarqueGenerale}
+          </p>
+          <div className="space-y-5">
             <div className="border-b border-slate-300" />
             <div className="border-b border-slate-300" />
             <div className="border-b border-slate-300" />
           </div>
         </div>
-        <div className="w-56 shrink-0 border border-slate-700 p-2">
-          <p className="mb-3 text-center text-[8px] font-bold text-slate-900">
-            CONTRÔLÉ PAR
+        <div className="w-60 shrink-0 border border-slate-700 p-2.5">
+          <p className="mb-4 text-center text-[10px] font-bold text-slate-900">
+            {mots.controlePar}
           </p>
-          <p className="mb-5 flex items-end gap-2 text-[7.5px] text-slate-600">
-            Nom : <span className="flex-1 border-b border-slate-300" />
+          <p className="mb-6 flex items-end gap-2 text-[9.5px] text-slate-600">
+            {mots.nom} <span className="flex-1 border-b border-slate-300" />
           </p>
-          <p className="text-[7.5px] text-slate-600">Signature :</p>
+          <p className="text-[9.5px] text-slate-600">{mots.signature}</p>
         </div>
       </footer>
     </article>

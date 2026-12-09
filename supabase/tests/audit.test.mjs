@@ -3914,6 +3914,66 @@ const brutMars = await brutDe('2025-03')
 ok('le brut du mois rouvert a suivi ses quinze journées',
    brutMars > await brutDe('2025-02'), `mars ${brutMars} / février ${await brutDe('2025-02')}`)
 
+// ═══════ LE MOIS OÙ LE JOKER PREND LE POSTE ═══════
+section('Titularisation : deux faces pour un seul mois')
+
+await connecte(bureau)
+const rTit = (await q1(
+  `insert into public.remplacants (nom_prenom, cin, qualification, tarif_journalier)
+   values ('JOKER TITULARISE','TT99001','AGENT DE SECURITE',120) returning id`)).id
+
+// Il remplace du 1er au 3 d'un mois passé, puis prend le poste le 10.
+for (const j of ['01', '02', '03']) {
+  await q1(
+    `insert into public.remplacant_journees (remplacant_id, company_id, site_id, date_jour,
+                                             montant)
+     values ($1,$2,$3,$4::date,120)`, [rTit, co, site, `2025-06-${j}`])
+}
+
+const eTit = (await q1(
+  `select public.titulariser_remplacant($1,$2,'2025-06-10'::date) as id`, [rTit, site])).id
+ok('la fiche d’employé naît de celle du joker',
+   (await q1(`select nom_prenom from public.employees where id=$1`, [eTit])).nom_prenom
+   === 'JOKER TITULARISE')
+ok('… embauché le jour dit, pas avant',
+   (await q1(`select date_embauche from public.employees where id=$1`, [eTit]))
+     .date_embauche.toISOString().slice(0, 10) === '2025-06-10')
+
+const fTit = await q1(
+  `select actif, titularise_le, titularise_employee_id from public.remplacants where id=$1`,
+  [rTit])
+ok('… sa fiche de joker se range sans s’effacer', fTit.actif === false)
+ok('… et garde la date et la fiche qui en est née',
+   fTit.titularise_le.toISOString().slice(0, 10) === '2025-06-10'
+   && fTit.titularise_employee_id === eTit)
+
+// LE MOIS DU PASSAGE LE PAIE ENCORE COMME JOKER.
+const paieJuin = (await rows(`select * from public.paie_remplacants(2025, 6)`))
+  .find((l) => l.remplacant_id === rTit)
+ok('le mois du passage lui paie ses trois journées de joker',
+   paieJuin && num(paieJuin.jours) === 3 && num(paieJuin.montant) === 360,
+   paieJuin ? `${paieJuin.jours} j · ${paieJuin.montant} DH` : 'absent de la paie')
+
+// ON NE TITULARISE PAS DEUX FOIS.
+await refuse('on ne lui donne pas le poste une seconde fois',
+  `select public.titulariser_remplacant($1,$2,'2025-07-01'::date)`, [rTit, site],
+  /a déjà pris un poste/i)
+
+// ET ON REFUSE LA DOUBLE PAIE D'UNE MÊME JOURNÉE.
+const rChev = (await q1(
+  `insert into public.remplacants (nom_prenom, cin, tarif_journalier)
+   values ('JOKER CHEVAUCHANT','TT99002',120) returning id`)).id
+await q1(
+  `insert into public.remplacant_journees (remplacant_id, company_id, site_id, date_jour,
+                                           montant)
+   values ($1,$2,$3,'2025-06-20'::date,120)`, [rChev, co, site])
+await refuse('une journée ne se paie pas en joker ET en salaire',
+  `select public.titulariser_remplacant($1,$2,'2025-06-15'::date)`, [rChev, site],
+  /remplace encore le/i)
+ok('… et on le titularise au lendemain de sa dernière journée',
+   await reussit(`select public.titulariser_remplacant($1,$2,'2025-06-21'::date)`,
+                 [rChev, site]))
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle

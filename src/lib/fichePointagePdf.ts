@@ -27,24 +27,35 @@ const HAUTEUR_PAGE = 297
 
 /** Les colonnes, dans l'ordre du papier du groupe. Total : 190 mm. */
 const COLONNES = [
-  { cle: 'num', titre: 'N°', largeur: 10 },
-  { cle: 'nom', titre: 'NOM & PRÉNOM', largeur: 46 },
-  { cle: 'site', titre: 'SITE / ANNEXE', largeur: 34 },
-  { cle: 'periode', titre: 'PÉRIODE', largeur: 16 },
+  { cle: 'num', titre: 'N°', largeur: 12 },
+  { cle: 'nom', titre: 'NOM & PRÉNOM', largeur: 54 },
+  { cle: 'site', titre: 'SITE / ANNEXE', largeur: 40 },
   { cle: 'heure', titre: 'HEURE', largeur: 16 },
-  { cle: 'signature', titre: 'SIGNATURE', largeur: 30 },
-  // Pas « remarque » : un nom. Celui de qui a tenu le poste à la place
+  // « Signature / État » à la largeur de « Heure » : on y met un paraphe
+  // ou une lettre, pas une signature légalisée.
+  { cle: 'signature', titre: 'SIGNATURE / ÉTAT', largeur: 16 },
+  // Pas « remarque » : un NOM. Celui de qui a tenu le poste à la place
   // de l'agent attendu. C'est ce que le superviseur écrit en pratique,
-  // et c'est ce qu'on relit en fin de mois.
-  { cle: 'remplace', titre: 'REMPLACÉ PAR', largeur: 38 },
+  // et c'est ce qu'on relit en fin de mois. « Période » lui a cédé sa
+  // place : elle restait vide neuf fois sur dix.
+  { cle: 'remplace', titre: 'REMPLACÉ PAR', largeur: 52 },
 ] as const
 
 /** Haut pour la main : on écrit mal dans six millimètres. */
-export const LIGNE_H = 10
+export const LIGNE_H = 13
+
+/**
+ * COMBIEN DE LIGNES VIERGES EN FIN DE FEUILLE.
+ *
+ * Trois, et non « jusqu'au pied de page ». Une feuille de huit agents
+ * en portait vingt-deux inutiles, et il fallait des lignes basses pour
+ * qu'elles tiennent. Trois suffisent à l'agent qu'on n'attendait pas.
+ */
+export const VIERGES = 3
 /** Ce qu'on garde en bas pour le cadre du superviseur. */
 const PIED = 42
 /** Ce que prend l'en-tête de page. */
-const ENTETE_H = 32
+const ENTETE_H = 36
 
 export interface FicheDuJour {
   societe: string
@@ -99,21 +110,21 @@ function enTete(
   pagination: string | null,
 ): number {
   if (logo) {
-    try { doc.addImage(logo, 'PNG', MARGE, MARGE - 2, 28, 12) } catch { /* sans logo */ }
+    try { doc.addImage(logo, 'PNG', MARGE, MARGE - 2, 34, 15) } catch { /* sans logo */ }
   }
 
-  doc.setFont('helvetica', 'bold').setFontSize(13)
+  doc.setFont('helvetica', 'bold').setFontSize(16)
   doc.text('FICHE DE CONTRÔLE QUOTIDIEN DES AGENTS',
-           LARGEUR_PAGE / 2, MARGE + 4, { align: 'center' })
+           LARGEUR_PAGE / 2, MARGE + 5, { align: 'center' })
 
-  doc.setFont('helvetica', 'normal').setFontSize(10)
+  doc.setFont('helvetica', 'normal').setFontSize(12)
   const lieu = [fiche.sitePrincipal, fiche.annexe].filter((x) => x && x.trim()).join(' — ')
-  doc.text(lieu.toUpperCase(), LARGEUR_PAGE / 2, MARGE + 10, { align: 'center' })
+  doc.text(lieu.toUpperCase(), LARGEUR_PAGE / 2, MARGE + 12, { align: 'center' })
 
   // La date en toutes lettres : c'est elle qu'on cherche dans une pile
   // de trente feuilles.
-  doc.setFont('helvetica', 'bold').setFontSize(11)
-  doc.text(jourEnToutesLettres(fiche.jour), LARGEUR_PAGE / 2, MARGE + 17,
+  doc.setFont('helvetica', 'bold').setFontSize(13)
+  doc.text(jourEnToutesLettres(fiche.jour), LARGEUR_PAGE / 2, MARGE + 20,
            { align: 'center' })
 
   doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(90)
@@ -136,16 +147,16 @@ function tableau(
   let y = yDepart
 
   // ── L'en-tête du tableau
-  const hEntete = 8
+  const hEntete = 10
   doc.setFillColor(238, 240, 243)
   doc.rect(x0, y, 190, hEntete, 'F')
   doc.setDrawColor(40).setLineWidth(0.4)
   doc.rect(x0, y, 190, hEntete)
 
-  doc.setFont('helvetica', 'bold').setFontSize(7.5)
+  doc.setFont('helvetica', 'bold').setFontSize(9)
   let x = x0
   for (const c of COLONNES) {
-    doc.text(c.titre, x + c.largeur / 2, y + 5.3, { align: 'center' })
+    doc.text(c.titre, x + c.largeur / 2, y + 6.4, { align: 'center' })
     if (x > x0) doc.line(x, y, x, y + hEntete)
     x += c.largeur
   }
@@ -166,29 +177,29 @@ function tableau(
       xc += c.largeur
     }
 
-    doc.setFont('helvetica', 'normal').setTextColor(0).setFontSize(9)
-    doc.text(String(decalage + i + 1), x0 + COLONNES[0].largeur / 2, y + 7,
+    doc.setFont('helvetica', 'normal').setTextColor(0).setFontSize(12)
+    doc.text(String(decalage + i + 1), x0 + COLONNES[0].largeur / 2, y + 8.5,
              { align: 'center' })
 
     // Le nom, et sous lui ce qui le précise.
     const xNom = x0 + COLONNES[0].largeur + 2
-    const nom = ligne.nom_prenom.length > 32
-      ? ligne.nom_prenom.slice(0, 31) + '…' : ligne.nom_prenom
+    const nom = ligne.nom_prenom.length > 34
+      ? ligne.nom_prenom.slice(0, 33) + '…' : ligne.nom_prenom
     if (joker) {
-      doc.setFontSize(8.5)
-      doc.text(nom, xNom, y + 5)
-      doc.setFontSize(6).setTextColor(110)
-      doc.text(`remplaçant${ligne.remplace ? ` de ${ligne.remplace}` : ''}`.slice(0, 40),
-               xNom, y + 8.6)
+      doc.setFontSize(11)
+      doc.text(nom, xNom, y + 6)
+      doc.setFontSize(7).setTextColor(110)
+      doc.text(`remplaçant${ligne.remplace ? ` de ${ligne.remplace}` : ''}`.slice(0, 44),
+               xNom, y + 10.4)
       doc.setTextColor(0)
     } else {
-      doc.setFontSize(9)
-      doc.text(nom, xNom, y + 7)
+      doc.setFontSize(11)
+      doc.text(nom, xNom, y + 8.5)
     }
 
-    doc.setFontSize(8).setTextColor(60)
+    doc.setFontSize(10).setTextColor(60)
     const xSite = x0 + COLONNES[0].largeur + COLONNES[1].largeur + 2
-    doc.text((ligne.annexe ?? '').slice(0, 22), xSite, y + 7)
+    doc.text((ligne.annexe ?? '').slice(0, 26), xSite, y + 8.5)
     doc.setTextColor(0)
 
     // PÉRIODE, HEURE, SIGNATURE, REMARQUE restent vides : c'est la
@@ -196,10 +207,12 @@ function tableau(
     y += LIGNE_H
   })
 
-  // On remplit la page de lignes vierges : il en arrive toujours un
-  // qu'on n'attendait pas, et un formulaire à moitié vide invite à
-  // écrire dans la marge.
-  while (y + LIGNE_H <= HAUTEUR_PAGE - PIED - 4) {
+  // Trois lignes vierges, pour l'agent qu'on n'attendait pas — et non
+  // jusqu'au pied de page : une feuille de huit agents n'a pas besoin
+  // de vingt-deux lignes vides.
+  let vides = 0
+  while (vides < VIERGES && y + LIGNE_H <= HAUTEUR_PAGE - PIED - 4) {
+    vides += 1
     doc.setDrawColor(150).setLineWidth(0.2)
     doc.rect(x0, y, 190, LIGNE_H)
     let xc = x0

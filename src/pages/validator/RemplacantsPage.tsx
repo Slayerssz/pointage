@@ -43,6 +43,8 @@ interface Remplacant {
   rib: string | null
   tarif_journalier: number | null
   actif: boolean
+  /** Le jour où il a pris un poste fixe, s'il l'a pris. */
+  titularise_le: string | null
 }
 
 interface LignePaie {
@@ -100,10 +102,27 @@ export default function RemplacantsPage() {
 
   const q = recherche.trim().toLowerCase()
   const paieParId = new Map((paie ?? []).map((p) => [p.remplacant_id, p]))
-  const lignes = (liste ?? []).filter(
-    (r) => !q || r.nom_prenom.toLowerCase().includes(q)
-      || String(r.matricule ?? '').includes(q),
-  )
+
+  /**
+   * LE MOIS DE LA TITULARISATION LE GARDE ; LE SUIVANT NE LE MONTRE PLUS.
+   *
+   * Quelqu'un remplace du 1er au 14 et prend le poste le 15 : ce mois-là
+   * il touche ses quatorze journées de joker — en espèces, contre reçu —
+   * et son salaire d'employé pour la fin du mois. Il doit donc rester
+   * dans cette liste jusqu'à la fin du mois.
+   *
+   * Dès le mois suivant il est du personnel : il n'a plus rien à faire
+   * ici. Les mois passés, eux, le montrent toujours : c'est ce qu'ils
+   * ont été.
+   */
+  const premierDuMoisAffiche =
+    `${annee}-${String(mois).padStart(2, '0')}-01`
+  const lignes = (liste ?? []).filter((r) => {
+    if (r.titularise_le && r.titularise_le < premierDuMoisAffiche
+        && !paieParId.has(r.id)) return false
+    return !q || r.nom_prenom.toLowerCase().includes(q)
+      || String(r.matricule ?? '').includes(q)
+  })
   /**
    * LE TALON D'UN REMPLAÇANT.
    *
@@ -247,7 +266,13 @@ export default function RemplacantsPage() {
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-900">
                         {r.nom_prenom}
-                        {!r.actif && <span className="ml-2 text-xs text-slate-400">inactif</span>}
+                        {r.titularise_le ? (
+                          <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-medium text-emerald-800">
+                            titularisé le {formatDateFr(r.titularise_le)}
+                          </span>
+                        ) : !r.actif ? (
+                          <span className="ml-2 text-xs text-slate-400">inactif</span>
+                        ) : null}
                       </span>
                       <span className="block truncate text-xs text-slate-500">
                         {r.qualification ?? '—'}
@@ -278,7 +303,7 @@ export default function RemplacantsPage() {
                   {/* Il tient depuis des mois : on lui donne le poste.
                       La fiche d'employé se crée à partir de la sienne,
                       et sa fiche de joker se range sans s'effacer. */}
-                  {r.actif && (
+                  {r.actif && !r.titularise_le && (
                     <button
                       onClick={() => setATitulariser(r)}
                       title="Lui donner un poste fixe, à partir de ce mois-ci"
