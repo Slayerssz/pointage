@@ -51,12 +51,14 @@ export default function FichePointagePrint({
           pret={pret}
           imprimer={imprimer}
           nomFichier={nomFichier}
-          /* EN ARABE, PAS DE PDF TRACÉ.
-             Le PDF est dessiné lettre par lettre (jsPDF) : il ne sait ni
-             lier les lettres arabes ni écrire de droite à gauche, et
-             sortirait « ةقرو » au lieu de « ورقة ». Le navigateur, lui,
-             sait le faire — « Imprimer » puis « Enregistrer au format
-             PDF » donne un document juste. */
+          /* EN ARABE, LE PDF N'EST PLUS TRACÉ MAIS PHOTOGRAPHIÉ.
+             Le PDF français est dessiné lettre par lettre (jsPDF) : net,
+             léger, et le texte s'y copie. Mais jsPDF ne sait ni lier les
+             lettres arabes ni écrire de droite à gauche — il sortirait
+             « ةقرو » au lieu de « ورقة ». Sans fonction de tracé, la
+             barre retombe sur la capture de la page telle que le
+             navigateur l'a composée, et c'est LUI qui sait lier l'arabe.
+             Le bouton PDF reste donc là, et il sort un document juste. */
           genererPdf={langue === 'ar'
             ? undefined
             : () => enregistrerFichesDuJourPdf(fiches, nomFichier)}
