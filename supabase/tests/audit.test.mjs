@@ -3355,8 +3355,13 @@ ok('… les dimanches sont en repos',
 ok('… les autres jours en présent',
    posees.filter((p) => p.d !== laVeille && new Date(p.d + 'T12:00').getDay() !== 0)
      .every((p) => p.type_garde === 'X'))
-ok('… rien n’est posé dans l’avenir',
-   posees.every((p) => p.d <= (new Date().toISOString().slice(0, 10))))
+// Le jour de référence est celui de Casablanca, comme dans la fonction.
+// Comparer à la date UTC faisait échouer la vérification après 23 h :
+// à minuit et demie à Tanger, l'UTC est encore la veille.
+const jourCasa = (await q1(
+  `select (now() at time zone 'Africa/Casablanca')::date::text as d`)).d
+ok('… rien n’est posé dans l’avenir', posees.every((p) => p.d <= jourCasa),
+   `dernier ${posees.at(-1)?.d} / aujourd’hui ${jourCasa}`)
 ok('le voisin n’a rien reçu',
    num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
                  [eVoisin])).n) === 0)
@@ -3413,8 +3418,8 @@ ok('… les journées déjà posées restent',
 // ═══════ LES PERMISSIONS PAR SECTION ═══════
 section('Les sections confiées')
 await connecte(admin)
-ok('les dix sections sont inscrites',
-   (await rows(`select * from public.sections_logiciel`)).length === 10)
+ok('les douze sections sont inscrites',
+   (await rows(`select * from public.sections_logiciel`)).length === 12)
 await connecte(rh)
 ok('un compte sans liste garde tout ce que son rôle lui donnait',
    (await q1(`select public.peut_voir_section('pointage') v`)).v === true)
@@ -4038,6 +4043,187 @@ await refuse('un agent d’une autre société ne se cite pas',
 // Les notes d'avant les types sont toujours là, sans type.
 ok('les notes d’avant les types se lisent encore',
    (await rows(`select * from public.lire_notes()`)).some((x) => x.type === null))
+
+// ═══════ QUI A VRAIMENT ÉTÉ PAYÉ ═══════
+section('La validation de paiement des agents')
+
+// Deux mois d'affilée, pour éprouver l'indépendance : les coches de
+// l'un ne doivent rien dire de l'autre.
+await connecte(bureau)
+const ePay1 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche,
+                                 mode_reglement)
+   values ($1,$2,'PAYE PREMIER',3000,'2024-01-01','Virement') returning id`, [co, site])).id
+const ePay2 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche,
+                                 mode_reglement)
+   values ($1,$2,'PAYE SECOND',3000,'2024-01-01','Espèces') returning id`, [co, site])).id
+
+const perPay = {}
+for (const [a, m] of [[2024, 5], [2024, 6]]) {
+  const mm = String(m).padStart(2, '0')
+  await connecte(bureau)
+  for (const e of [ePay1, ePay2]) {
+    for (let j = 1; j <= 8; j++) {
+      await q1(`select public.marquer_present($1,$2::date,'X')`,
+               [e, `${a}-${mm}-${String(j).padStart(2, '0')}`])
+    }
+  }
+  await connecte(paie)
+  perPay[m] = (await q1(`select public.periode_du_mois($1,$2,$3) as id`, [co, a, m])).id
+  await q1(`select public.generer_lignes_paie($1)`, [perPay[m]])
+}
+
+// La liste se LIT de la paie : elle n'a rien à régénérer.
+const listeMai = await rows(`select * from public.checklist_paiement($1)`, [perPay[5]])
+ok('la liste porte tous les agents du mois', listeMai.length >= 2, String(listeMai.length))
+ok('… avec le nom, le net à payer et les jours travaillés',
+   listeMai.every((l) => l.nom_prenom && l.net_a_payer != null && l.jours_travailles != null))
+ok('… et personne n’est coché au départ', listeMai.every((l) => l.paye === false))
+
+// On coche, on décoche : librement.
+await q1(`select public.cocher_paiement($1,$2,true)`, [perPay[5], ePay1])
+const apresCoche = await rows(`select * from public.checklist_paiement($1)`, [perPay[5]])
+ok('cocher marque l’agent comme payé',
+   apresCoche.find((l) => l.employee_id === ePay1)?.paye === true)
+ok('… et retient qui l’a coché',
+   apresCoche.find((l) => l.employee_id === ePay1)?.coche_par_nom === 'paie',
+   String(apresCoche.find((l) => l.employee_id === ePay1)?.coche_par_nom))
+await q1(`select public.cocher_paiement($1,$2,false)`, [perPay[5], ePay1])
+ok('décocher est tout aussi libre',
+   (await rows(`select * from public.checklist_paiement($1)`, [perPay[5]]))
+     .find((l) => l.employee_id === ePay1)?.paye === false)
+await q1(`select public.cocher_paiement($1,$2,true)`, [perPay[5], ePay1])
+
+// Cocher deux fois ne crée pas deux lignes.
+await q1(`select public.cocher_paiement($1,$2,true)`, [perPay[5], ePay1])
+ok('cocher deux fois ne fait qu’une ligne',
+   num((await q1(`select count(*) n from public.paiements_agents
+                   where periode_id=$1 and employee_id=$2`, [perPay[5], ePay1])).n) === 1)
+
+// CHAQUE MOIS A SES COCHES.
+ok('le mois suivant n’a hérité d’aucune coche',
+   (await rows(`select * from public.checklist_paiement($1)`, [perPay[6]]))
+     .every((l) => l.paye === false))
+
+const etatMai = await q1(`select * from public.etat_validation_paiement($1)`, [perPay[5]])
+ok('les comptes sont justes : un payé, le reste non',
+   num(etatMai.payes) === 1 && num(etatMai.non_payes) === num(etatMai.agents) - 1,
+   `${etatMai.payes} payés / ${etatMai.non_payes} non payés / ${etatMai.agents} agents`)
+ok('… et les montants se séparent de même',
+   num(etatMai.total_paye) > 0 && num(etatMai.total_non_paye) > 0)
+
+// ON NE VÉRIFIE PAS AVANT QUE LA PAIE SOIT ARRÊTÉE.
+await refuse('la vérification attend la validation de la paie',
+  `select public.valider_paiements($1)`, [perPay[5]], /pas encore validée/i)
+
+await connecte(admin)
+await q1(`select public.demander_validation_paie($1)`, [perPay[5]])
+await connecte(paie)
+
+// … ET ELLE SE VALIDE MÊME SI TOUT N'EST PAS COCHÉ.
+ok('on valide avec des agents non cochés',
+   (await q1(`select public.valider_paiements($1) as r`, [perPay[5]])).r === 'validee')
+ok('… et les non cochés restent visibles comme non payés',
+   (await rows(`select * from public.checklist_paiement($1)`, [perPay[5]]))
+     .some((l) => l.paye === false))
+await refuse('une vérification validée se verrouille',
+  `select public.cocher_paiement($1,$2,true)`, [perPay[5], ePay2], /validée|réouverture/i)
+await refuse('… et ne se valide pas deux fois',
+  `select public.valider_paiements($1)`, [perPay[5]], /déjà validée/i)
+
+// Rouvrir : un motif, puis l'accord de l'administrateur.
+ok('le bureau demande la réouverture',
+   (await q1(`select public.demander_reouverture_paiements($1,'Un virement rejeté') as r`,
+             [perPay[5]])).r === 'demandee')
+await refuse('… sans motif, non',
+  `select public.demander_reouverture_paiements($1,'')`, [perPay[6]], /pourquoi|validée/i)
+await refuse('la paie ne s’accorde pas sa propre réouverture',
+  `select public.repondre_reouverture_paiements($1,true)`, [perPay[5]],
+  /réservé|autoris|administrateur/i)
+await connecte(admin)
+await q1(`select public.repondre_reouverture_paiements($1,true)`, [perPay[5]])
+ok('l’administrateur rouvre, et l’on recoche',
+   await reussit(`select public.cocher_paiement($1,$2,true)`, [perPay[5], ePay2]))
+
+// L'administrateur rouvre d'un trait, sans demander.
+await q1(`select public.valider_paiements($1)`, [perPay[5]])
+ok('l’administrateur rouvre d’un trait',
+   (await q1(`select public.demander_reouverture_paiements($1,'Correction') as r`,
+             [perPay[5]])).r === 'rouverte')
+
+// UN AGENT SANS UNE SEULE JOURNÉE EST QUAND MÊME DANS LA LISTE.
+// C'est l'un des cas qui faisaient disparaître des gens : sans
+// pointage, on croit volontiers qu'il n'y a rien à payer — mais sa
+// ligne de paie existe, et elle doit se cocher comme les autres.
+ok('un agent sans aucune journée figure tout de même dans la liste',
+   (await rows(`select * from public.checklist_paiement($1)`, [perPay[5]]))
+     .some((l) => l.employee_id === eVoisin))
+
+// En revanche, un agent d'une autre société n'y est pas.
+await connecte(admin)
+const coPourPaiements = (await q1(
+  `select public.admin_creer_entreprise('AILLEURS POUR PAIEMENTS') as id`)).id
+const sitePourPaiements = (await q1(`select public.creer_site($1,'SITE AILLEURS') as id`,
+                               [coPourPaiements])).id
+const ePourPaiements = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire)
+   values ($1,$2,'AGENT AILLEURS',2600) returning id`, [coPourPaiements, sitePourPaiements])).id
+await connecte(paie)
+await refuse('un agent d’une autre société ne se coche pas',
+  `select public.cocher_paiement($1,$2,true)`, [perPay[5], ePourPaiements], /ne figure pas/i)
+
+// ═══════ LES AGENTS SORTIS ═══════
+section('Les agents sortis et leurs trois cases')
+
+await connecte(bureau)
+const eSorti = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche,
+                                 date_sortie)
+   values ($1,$2,'AGENT PARTI',2600,'2024-01-01','2024-06-15') returning id`,
+  [co, site])).id
+
+const sortis = await rows(`select * from public.agents_sortis($1)`, [co])
+const leSorti = sortis.find((x) => x.employee_id === eSorti)
+ok('la section liste les agents sortis', Boolean(leSorti))
+ok('… avec son site et sa date de sortie',
+   leSorti && leSorti.site_nom === 'SITE PRINCIPAL'
+   && leSorti.date_sortie.toISOString().slice(0, 10) === '2024-06-15')
+ok('… et ses trois cases à faux au départ',
+   leSorti && leSorti.habits_rendus === false && leSorti.solde_legalise === false
+   && leSorti.demission_legalisee === false)
+
+await q1(`select public.cocher_sortie($1, true, null, null)`, [eSorti])
+const apresHabits = (await rows(`select * from public.agents_sortis($1)`, [co]))
+  .find((x) => x.employee_id === eSorti)
+ok('cocher les habits ne touche pas aux deux autres',
+   apresHabits.habits_rendus === true && apresHabits.solde_legalise === false
+   && apresHabits.demission_legalisee === false)
+
+// UNE SEULE VÉRITÉ : la note écrit ici, et relit d'ici.
+await q1(
+  `select public.enregistrer_note(
+     null, null, '', $1, 'demission', $2, null, null, true, true, '2024-06-15'::date)`,
+  [co, eSorti])
+const parLaNote = (await rows(`select * from public.agents_sortis($1)`, [co]))
+  .find((x) => x.employee_id === eSorti)
+ok('une note de démission coche les deux légalisations de la section',
+   parLaNote.solde_legalise === true && parLaNote.demission_legalisee === true)
+ok('… et n’a pas décoché les habits', parLaNote.habits_rendus === true)
+
+// Et inversement : la section décoche, la note le relit.
+await q1(`select public.cocher_sortie($1, null, false, null)`, [eSorti])
+ok('la section est la vérité : la note relit ce qu’elle a décoché',
+   (await rows(`select * from public.lire_notes(null, null, 'demission')`))
+     .filter((n) => n.employee_id === eSorti)
+     .every((n) => n.solde_legalise === false))
+
+// RIEN DE TOUT CELA NE BLOQUE LA VALIDATION DE PAIEMENT.
+await connecte(admin)
+await q1(`select public.demander_validation_paie($1)`, [perPay[6]])
+await connecte(paie)
+ok('trois cases vides ne bloquent pas la validation de paiement',
+   (await q1(`select public.valider_paiements($1) as r`, [perPay[6]])).r === 'validee')
 
 section('Le contrôle des blocs dit-il vrai ?')
 

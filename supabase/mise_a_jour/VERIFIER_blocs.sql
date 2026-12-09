@@ -288,7 +288,12 @@ with attendu (numero, bloc, objet, present) as (
        exists (select 1 from information_schema.columns
                 where table_schema = 'public' and table_name = 'notes'
                   and column_name = 'type')
-       and exists (select 1 from public.sections_logiciel where code = 'documents_rh'))
+       and exists (select 1 from public.sections_logiciel where code = 'documents_rh')),
+  (72, 'Validation de paiement', 'qui a été payé, et les agents sortis',
+       exists (select 1 from information_schema.tables
+                where table_schema = 'public' and table_name = 'paiements_agents')
+       and exists (select 1 from information_schema.tables
+                    where table_schema = 'public' and table_name = 'sorties_controles'))
 )
 select numero,
        bloc,

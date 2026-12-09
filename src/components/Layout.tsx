@@ -62,6 +62,16 @@ const ICONS = {
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 13h8M8 17h5" />
     </svg>
   ),
+  paiements: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="m9 11 3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+    </svg>
+  ),
+  sortis: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+    </svg>
+  ),
   documents: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
       <path d="M9 12h6M9 16h6M9 8h2M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
@@ -170,11 +180,15 @@ export default function Layout() {
       ? [
           { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes, principal: true },
           { to: `/c/${companyId}/sorties`, label: 'Sorties', icon: ICONS.sorties },
+          { to: `/c/${companyId}/sortis`, label: 'Agents sortis',
+            court: 'Sortis', icon: ICONS.sortis },
           // Les remplaçants sont partagés par toutes les sociétés : la
           // liste est la même d'où qu'on vienne.
           { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
           { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
           { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
+          { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
+            court: 'Paiements', icon: ICONS.paiements },
           { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
           { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
@@ -198,10 +212,14 @@ export default function Layout() {
         ? [
             { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes, principal: true },
             { to: `/c/${companyId}/sorties`, label: 'Sorties', icon: ICONS.sorties },
+            { to: `/c/${companyId}/sortis`, label: 'Agents sortis',
+              court: 'Sortis', icon: ICONS.sortis },
             { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
             { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
             // Le bureau couvre la paie ; l'inverse n'est pas vrai.
             { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
+            { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
+              court: 'Paiements', icon: ICONS.paiements },
             { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
             { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
@@ -228,6 +246,8 @@ export default function Layout() {
           : profile?.role === 'paie'
             ? [
                 { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
+                { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
+                  court: 'Paiements', icon: ICONS.paiements },
                 { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
                 { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
@@ -248,7 +268,7 @@ export default function Layout() {
     employes: 'employes', sorties: 'sorties', remplacants: 'remplacants',
     validation: 'pointage', pointage: 'pointage', paie: 'paie',
     bulletins: 'bulletins', sites: 'sites', fiches: 'fiches', notes: 'notes',
-    documents: 'documents_rh',
+    documents: 'documents_rh', paiements: 'paiements', sortis: 'sortis',
   }
   const onglets = tabs.filter((t) => {
     const code = CORRESPONDANCE[sectionDe(t.to)]

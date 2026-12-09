@@ -12,6 +12,8 @@ import RemplacantsPage from './pages/validator/RemplacantsPage'
 import FichesPointagePage from './pages/validator/FichesPointagePage'
 import NotesPage from './pages/NotesPage'
 import DocumentsRhPage from './pages/rh/DocumentsRhPage'
+import PaiementsPage from './pages/paie/PaiementsPage'
+import AgentsSortisPage from './pages/validator/AgentsSortisPage'
 import ParametresPage from './pages/admin/ParametresPage'
 import AnalyticsPage from './pages/admin/AnalyticsPage'
 import UsersPage from './pages/admin/UsersPage'
@@ -174,6 +176,25 @@ export default function App() {
                 element={
                   <RequireRole roles={['validator', 'admin', 'rh']}>
                     <FichesPointagePage />
+                  </RequireRole>
+                }
+              />
+              {/* La dernière étape du mois : qui a vraiment été payé.
+                  Le bureau coche, l'administrateur arrête. */}
+              <Route
+                path="paiements"
+                element={
+                  <RequireRole roles={['validator', 'paie', 'rh', 'admin']}>
+                    <PaiementsPage />
+                  </RequireRole>
+                }
+              />
+              {/* Ce qu'il reste à récupérer de ceux qui sont partis. */}
+              <Route
+                path="sortis"
+                element={
+                  <RequireRole roles={['validator', 'paie', 'rh', 'admin']}>
+                    <AgentsSortisPage />
                   </RequireRole>
                 }
               />
