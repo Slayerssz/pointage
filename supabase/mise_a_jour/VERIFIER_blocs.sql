@@ -299,7 +299,11 @@ with attendu (numero, bloc, objet, present) as (
                 where table_schema = 'public' and table_name = 'automatisations')
        and exists (select 1 from information_schema.columns
                     where table_schema = 'public' and table_name = 'sites'
-                      and column_name = 'saisie_avant_jour'))
+                      and column_name = 'saisie_avant_jour')),
+  (74, 'Héritage du site', 'l''arrivant reçoit l''automatisation de son site',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public'
+                  and p.proname = 'enroler_sous_automatisation_du_site'))
 )
 select numero,
        bloc,

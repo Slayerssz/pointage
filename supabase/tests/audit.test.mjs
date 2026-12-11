@@ -3460,6 +3460,29 @@ ok('ouverte, l’automatisation pose le mois entier',
                  [eSite1, jourCasa])).n) > 0)
 await q1(`select public.site_saisie_avant_jour($1, false)`, [siteAuto])
 
+// L'ARRIVANT HÉRITE (BLOC 74). Celui qu'on embauche après coup sur un
+// site automatisé doit suivre, sans qu'on y revienne : sinon le site
+// est automatisé et lui ne l'est pas, et personne ne s'en aperçoit
+// avant la paie.
+const eTardif = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'ARRIVE APRES COUP',2600,'2024-01-01') returning id`,
+  [co, siteAuto])).id
+ok('un arrivant n’est pas encore automatisé',
+   (await rows(`select * from public.agents_automatises()`))
+     .every((a) => a.employee_id !== eTardif))
+await q1(`select public.appliquer_automatisations($1)`, [co])
+const tardif = (await rows(`select * from public.agents_automatises()`))
+  .find((a) => a.employee_id === eTardif)
+ok('… la pose suivante l’enrôle sous l’automatisation du site',
+   Boolean(tardif) && tardif.automatisation_id === auto26)
+ok('… marqué comme hérité', tardif?.herite === true)
+ok('… et celui qui avait la sienne ne l’a pas perdue',
+   (await rows(`select * from public.agents_automatises()`))
+     .find((a) => a.employee_id === eSite2)?.automatisation_id === autoSamedi)
+ok('… ses journées du mois sont posées', num(tardif?.journees_auto ?? 0) > 0,
+   String(tardif?.journees_auto))
+
 // Retirer l'automatisation du site : les héritiers la perdent, les
 // autres la gardent.
 await q1(`select public.retirer_automatisation_site($1, true)`, [siteAuto])
