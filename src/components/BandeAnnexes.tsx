@@ -63,11 +63,11 @@ export default function BandeAnnexes({
    * rangent en même temps.
    */
   const ranger = useMutation({
-    mutationFn: async ({ pris, avant }: { pris: string; avant: string }) => {
+    mutationFn: async ({ pris, vers }: { pris: string; vers: number }) => {
       const ids = annexes.map((x) => x.id)
       const i = ids.indexOf(pris)
-      const j = ids.indexOf(avant)
-      if (i < 0 || j < 0) return
+      const j = Math.max(0, Math.min(ids.length - 1, vers))
+      if (i < 0 || i === j) return
       ids.splice(j, 0, ...ids.splice(i, 1))
       const { error } = await supabase.rpc('ranger_annexes', { p_ids: ids })
       if (error) throw error
@@ -135,7 +135,7 @@ export default function BandeAnnexes({
           Toutes ({employes.length})
         </button>
 
-        {annexes.map((a) => (
+        {annexes.map((a, i) => (
           /* ── ON RANGE LES ANNEXES À LA MAIN ──
              Quarante annexes par ordre alphabétique ne disent rien de la
              tournée : le bureau pointe l'ANP, puis le port, puis la
@@ -153,7 +153,9 @@ export default function BandeAnnexes({
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault()
-              if (glisse && glisse !== a.id) ranger.mutate({ pris: glisse, avant: a.id })
+              if (glisse && glisse !== a.id) {
+                ranger.mutate({ pris: glisse, vers: annexes.findIndex((x) => x.id === a.id) })
+              }
               setGlisse(null)
             }}
           >
@@ -168,6 +170,34 @@ export default function BandeAnnexes({
             >
               {a.name} ({compte(a.id)})
             </button>
+            {/* ── LES FLÈCHES, PARCE QUE LE DOIGT NE GLISSE PAS ──
+                Le glisser-déposer du navigateur (HTML5) ne répond qu'à
+                la souris : sur la tablette d'un poste de garde, il ne
+                se passe rien. Deux flèches font le même travail, et
+                servent aussi quand la main tremble. */}
+            {annexes.length > 1 && (
+              <span className="flex">
+                <button
+                  onClick={() => ranger.mutate({ pris: a.id, vers: i - 1 })}
+                  disabled={i === 0 || ranger.isPending}
+                  title="Déplacer vers la gauche"
+                  aria-label={`Déplacer ${a.name} vers la gauche`}
+                  className="border border-r-0 border-slate-300 px-1 py-1 text-xs text-slate-400 hover:bg-slate-50 disabled:opacity-30"
+                >
+                  ‹
+                </button>
+                <button
+                  onClick={() => ranger.mutate({ pris: a.id, vers: i + 1 })}
+                  disabled={i === annexes.length - 1 || ranger.isPending}
+                  title="Déplacer vers la droite"
+                  aria-label={`Déplacer ${a.name} vers la droite`}
+                  className="border border-r-0 border-slate-300 px-1 py-1 text-xs text-slate-400 hover:bg-slate-50 disabled:opacity-30"
+                >
+                  ›
+                </button>
+              </span>
+            )}
+
             {estAdmin ? (
               <span className="flex">
                 <button
