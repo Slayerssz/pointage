@@ -4303,6 +4303,53 @@ await connecte(paie)
 ok('trois cases vides ne bloquent pas la validation de paiement',
    (await q1(`select public.valider_paiements($1) as r`, [perPay[6]])).r === 'validee')
 
+// ═══════ TITULARISÉ, PUIS PARTI ═══════
+section('Avoir quitté ensuite ne remet pas dans les jokers')
+
+// Le cas d'Adnane Khalife : titularisé le 1er novembre, sorti le 30.
+// L'employé né de sa fiche porte une date de sortie — et le
+// rapprochement du BLOC 73 le sautait, si bien qu'il restait dans la
+// liste des remplaçants pour toujours.
+await connecte(bureau)
+const rParti = (await q1(
+  `insert into public.remplacants (nom_prenom, tarif_journalier, actif)
+   values ('JOKER TITULARISE PUIS PARTI', 100, false) returning id`)).id
+const eParti = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire,
+                                 date_embauche, date_sortie)
+   values ($1,$2,'JOKER TITULARISE PUIS PARTI',2600,'2026-11-01','2026-11-30')
+   returning id`, [co, site])).id
+void eParti
+
+// Le rapprochement du BLOC 75, rejoué tel quel.
+await db.exec(fs.readFileSync(
+  path.join(BLOCS, 'BLOC_75_titularise_puis_sorti.sql'), 'utf8')
+  .split('-- Vérification')[0])
+
+const apresParti = await q1(
+  `select titularise_le, titularise_employee_id from public.remplacants where id=$1`,
+  [rParti])
+ok('il est rangé comme titularisé, bien qu’il soit parti depuis',
+   apresParti.titularise_le !== null,
+   String(apresParti.titularise_le))
+ok('… à la date où il avait pris le poste',
+   apresParti.titularise_le.toISOString().slice(0, 10) === '2026-11-01',
+   String(apresParti.titularise_le))
+ok('… et la fiche d’employé qui en est née est retenue',
+   apresParti.titularise_employee_id === eParti)
+
+// Un joker inactif SANS employé du même nom n'est pas touché : il a
+// simplement été désactivé, ce n'est pas une titularisation.
+const rSimple = (await q1(
+  `insert into public.remplacants (nom_prenom, tarif_journalier, actif)
+   values ('JOKER SIMPLEMENT DESACTIVE', 100, false) returning id`)).id
+await db.exec(fs.readFileSync(
+  path.join(BLOCS, 'BLOC_75_titularise_puis_sorti.sql'), 'utf8')
+  .split('-- Vérification')[0])
+ok('un joker désactivé sans employé du même nom n’est pas inventé titularisé',
+   (await q1(`select titularise_le from public.remplacants where id=$1`,
+             [rSimple])).titularise_le === null)
+
 // ═══════ L'ORDRE DES ANNEXES, ET QUI PEUT EN CRÉER UNE ═══════
 section('Ranger les annexes, et créer la sienne')
 

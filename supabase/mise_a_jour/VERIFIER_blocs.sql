@@ -303,7 +303,16 @@ with attendu (numero, bloc, objet, present) as (
   (74, 'Héritage du site', 'l''arrivant reçoit l''automatisation de son site',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                 where n.nspname = 'public'
-                  and p.proname = 'enroler_sous_automatisation_du_site'))
+                  and p.proname = 'enroler_sous_automatisation_du_site')),
+  (75, 'Titularisé puis sorti', 'avoir quitté ensuite ne remet pas dans les jokers',
+       not exists (select 1 from public.remplacants r
+                    where r.archive_le is null and not r.actif
+                      and r.titularise_le is null
+                      and exists (select 1 from public.employees e
+                                   where e.archive_le is null
+                                     and e.date_embauche is not null
+                                     and upper(trim(e.nom_prenom))
+                                         = upper(trim(r.nom_prenom)))))
 )
 select numero,
        bloc,

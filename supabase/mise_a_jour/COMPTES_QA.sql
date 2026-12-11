@@ -8,7 +8,7 @@
 -- rencontre — c'est justement là que se cachent les boutons grisés et
 -- les refus mal formulés.
 --
---   • « qa.dev »    — rôle « dev » : tout, Journal compris.
+--   • « qa.dev »    — rôle « dev » : tout,i didn Journal compris.
 --   • « qa.bureau » — rôle « validator » : le bureau ordinaire.
 --
 -- ⚠ LE MOT DE PASSE N'EST PAS ÉCRIT ICI, ET NE DOIT PAS L'ÊTRE.

@@ -28,7 +28,7 @@ import ChoixCompte from '../../components/ChoixCompte'
 import { comptesDe, type CompteBancaire } from '../../lib/comptesSociete'
 import { exporterOrdreVirementExcel } from '../../lib/ordreVirementExcel'
 import { banqueDe, cleDuMode, libelleDuMode, rattachementDe } from '../../lib/regroupementPaie'
-import { controlePaie, repartir } from '../../lib/repartitionPaie'
+import { categorieDe, controlePaie, repartir } from '../../lib/repartitionPaie'
 import ListeVersementsPrint from '../../components/ListeVersementsPrint'
 import RecusEspecePrint from '../../components/RecusEspecePrint'
 import EtatSalairesPrint from '../../components/EtatSalairesPrint'
@@ -177,6 +177,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // Le virement sans R.I.B. ne part pas. On veut pouvoir sortir la
   // liste de ceux qu'il bloque, le mois où la banque les renvoie.
   const [sansRib, setSansRib] = useDrapeauUrl('srib')
+  // Le filtre suit la même règle que le compte : les espèces n'ont pas
+  // de R.I.B. à manquer.
   // Les sortants du mois : mois incomplet, solde de tout compte, payés
   // en espèces le plus souvent. On les sort à part.
   const [filtreSortie, setFiltreSortie] = useDrapeauUrl('sortis')
@@ -309,7 +311,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       // Le rattachement, et non le seul site principal : sinon une annexe
       // isolée, choisie sous son propre nom, ne ramènerait personne.
       if (filtrePrincipal && rattachementDe(l) !== filtrePrincipal) return false
-      if (sansRib && String(l.rib ?? '').trim() !== '') return false
+      if (sansRib && !(String(l.rib ?? '').trim() === ''
+        && categorieDe(l) !== 'especes')) return false
       if (filtreSortie && !sorties?.has(l.employee_id)) return false
       if (!q) return true
       return (
@@ -433,10 +436,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       ).map(([banque, v]) => ({ banque, ...v })).sort((a, b) => b.montant - a.montant),
     }
   }
-  const sansRibCompte = useMemo(
-    () => (lignes ?? []).filter((l) => String(l.rib ?? '').trim() === '').length,
-    [lignes],
-  )
+
 
   const totauxFiltres = useMemo(() => totauxDe(filtrees), [filtrees])
 
@@ -578,6 +578,22 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
     },
     [lignes],
   )
+
+  /**
+   * UN R.I.B. NE MANQUE QUE QUAND IL SERT.
+   *
+   * Le compte additionnait tout le monde sans R.I.B., les agents payés
+   * EN ESPÈCES compris — et ceux-là n'en ont pas besoin : on leur
+   * remet l'argent en main propre. Sur cette société, le bouton
+   * annonçait « 36 » alors que le rapprochement, lui, ne voyait aucun
+   * problème : trente-six agents payés en liquide. Deux comptes pour
+   * la même chose, et celui qui alarmait avait tort.
+   *
+   * C'est donc la même règle des deux côtés, celle du rapprochement :
+   * un virement ou un versement sans R.I.B. ne partira pas de la
+   * banque ; les espèces s'en passent.
+   */
+  const sansRibCompte = controle.sansRib.length
 
   // L'export est une impression comme une autre : il suit la même règle.
   const exporter = async (
@@ -930,7 +946,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
 
         <button
           onClick={() => setSansRib(!sansRib)}
-          title="Ceux dont le R.I.B. manque : leur virement ne partira pas"
+          title={'Un virement ou un versement sans R.I.B. : la banque ne le passera '
+            + 'pas. Les espèces n’en ont pas besoin.'}
           className={`rounded-lg border px-3 py-2 text-sm font-medium ${
             sansRib
               ? 'border-amber-300 bg-amber-100 text-amber-900'
