@@ -23,6 +23,11 @@ export interface Site {
   pointage_actif: boolean
   /** Site principal de rattachement (null = annexe indépendante). */
   site_principal_id: string | null
+  /** Ouvert : l'automatisation peut écrire les jours à venir sur ce
+   *  site. Fermé (le défaut) : jamais. */
+  saisie_avant_jour?: boolean
+  /** L'ordre choisi par le bureau. Zéro : jamais rangé. */
+  ordre?: number
 }
 
 /** Un regroupement d'annexes (ex. « LA COMMUNE »). */

@@ -643,7 +643,11 @@ ok('le bureau lit les montants de la paie',
 await connecte(paie)
 await refuse('la paie ne valide pas le pointage du mois',
   `select public.valider_pointage_mois($1,2026,7)`, [co], /réservé|autoris/i)
-await refuse('la paie ne crée pas de site', `select public.creer_site($1,'X')`, [co], /réservé|autoris/i)
+// N'IMPORTE QUEL COMPTE CRÉE UNE ANNEXE (BLOC 73) : un site nouveau se
+// présente le matin, le bureau est fermé, et sans annexe personne ne
+// peut pointer. Créer une annexe vide n'expose rien.
+ok('la paie peut créer une annexe de sa société',
+   await reussit(`select public.creer_site($1,'ANNEXE CREEE PAR LA PAIE')`, [co]))
 await refuse('la paie ne prépare pas de sortie',
   `select public.enregistrer_sortie($1,current_date,0,null,null,'{}'::jsonb)`, [ePlein], /réservé|autoris/i)
 
@@ -3300,64 +3304,79 @@ ok('la paie ne tient pas encore compte des jours de travail',
 await connecte(bureau)
 await q1(`select public.definir_jours_travail(null,$1,null)`, [site])
 
-// ═══════ LE RACCOURCI DE POINTAGE ═══════
+// ═══════ L'AUTOMATISATION DE POINTAGE ═══════
 // Vingt-six clics pour une information qu'on connaissait le 1er du
-// mois. Le raccourci les écrit — des X et des R ordinaires, jamais un
-// montant — et s'efface devant la moindre saisie à la main.
+// mois. L'automatisation les écrit — des lettres ordinaires, jamais un
+// montant — jour après jour, et s'efface devant la moindre saisie à la
+// main.
 
-section('Les raccourcis de pointage')
+section('L’automatisation de pointage')
 await connecte(admin)
-const raccourci26 = (await q1(
-  `select id from public.raccourcis_pointage order by ordre limit 1`)).id
-ok('« 26 jours (dimanche repos) » existe d’office', Boolean(raccourci26))
-const r26 = await q1(`select * from public.raccourcis_pointage where id=$1`, [raccourci26])
-ok('… vingt-six jours visés', num(r26.jours_cible) === 26)
-ok('… le dimanche en repos', String(r26.jours_repos) === '7', String(r26.jours_repos))
+const auto26 = (await q1(
+  `select id from public.automatisations order by cree_le limit 1`)).id
+ok('« 26 jours — repos le dimanche » existe d’office', Boolean(auto26))
+const a26 = await q1(`select * from public.automatisations where id=$1`, [auto26])
+ok('… le dimanche en repos', String(a26.jours_repos) === '7', String(a26.jours_repos))
+ok('… la lettre des jours travaillés est « X »', a26.lettre_travail === 'X')
+ok('… celle des jours de repos est « R »', a26.lettre_repos === 'R')
 
-const raccourci22 = (await q1(
-  `select public.enregistrer_raccourci(null,'22 jours (ven. + dim.)',22,'X','{5,7}',true,2) as id`)).id
-ok('l’administrateur en crée un second', Boolean(raccourci22))
-await connecte(bureau)
-await refuse('le bureau n’en crée pas',
-  `select public.enregistrer_raccourci(null,'Essai',26,'X','{7}',true,9)`, [],
-  /Action réservée/i)
-await connecte(admin)
-await refuse('un raccourci ne pose pas d’absence',
-  `select public.enregistrer_raccourci(null,'Absent partout',26,'AJ','{}',true,9)`, [],
-  /journées travaillées/i)
+// LE NOM EST LIBRE, LES JOURS DE REPOS MODIFIABLES, LES LETTRES AU CHOIX.
+const autoSamedi = (await q1(
+  `select public.enregistrer_automatisation(
+     null, '26 jours repos samedi', '{6}'::smallint[], 'XX', 'R') as id`)).id
+ok('on crée une automatisation à son nom', Boolean(autoSamedi))
+const aSam = await q1(`select * from public.automatisations where id=$1`, [autoSamedi])
+ok('… avec le samedi en repos', String(aSam.jours_repos) === '6')
+ok('… et la garde de vingt-quatre heures en lettre de travail',
+   aSam.lettre_travail === 'XX')
 
-// ── Poser le raccourci sur UN agent, et sur lui seul
-section('Le mois se remplit tout seul')
+await q1(`select public.enregistrer_automatisation($1, 'Repos vendredi et samedi',
+            '{5,6}'::smallint[], 'X', 'R')`, [autoSamedi])
+const aModif = await q1(`select * from public.automatisations where id=$1`, [autoSamedi])
+ok('on la renomme et on change ses jours de repos à tout moment',
+   aModif.nom === 'Repos vendredi et samedi' && String(aModif.jours_repos) === '5,6',
+   `${aModif.nom} · ${aModif.jours_repos}`)
+
+await refuse('une lettre inconnue est refusée',
+  `select public.enregistrer_automatisation(null,'Lettre folle','{7}'::smallint[],'ZZ','R')`,
+  [], /n'est pas un type de garde|n’est pas un type de garde/i)
+await refuse('… et un nom vide aussi',
+  `select public.enregistrer_automatisation(null,'  ','{7}'::smallint[],'X','R')`,
+  [], /nom/i)
+
+section('Le mois se remplit tout seul, jour après jour')
 await connecte(bureau)
 const eProg = (await q1(
   `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
-   values ($1,$2,'AGENT PROGRAMME',2600,'2024-01-01') returning id`, [co, site])).id
+   values ($1,$2,'AGENT AUTOMATISE',2600,'2024-01-01') returning id`, [co, site])).id
 const eVoisin = (await q1(
   `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
-   values ($1,$2,'VOISIN NON PROGRAMME',2600,'2024-01-01') returning id`, [co, site])).id
+   values ($1,$2,'VOISIN NON AUTOMATISE',2600,'2024-01-01') returning id`, [co, site])).id
 
 // Une journée déjà saisie à la main : elle ne doit jamais être écrasée.
 const laVeille = (await q1(
   `select ((now() at time zone 'Africa/Casablanca')::date - 1)::text d`)).d
 await q1(`select public.marquer_present($1,$2::date,'M')`, [eProg, laVeille])
 
-await q1(`select public.programmer_agent($1,$2)`, [eProg, raccourci26])
+await q1(`select public.automatiser_agent($1,$2)`, [eProg, auto26])
 const posees = await rows(
-  `select pointed_on::text d, type_garde from public.pointages
+  `select pointed_on::text d, type_garde, origine from public.pointages
     where employee_id=$1 order by 1`, [eProg])
 ok('les journées écoulées sont posées', posees.length > 1, String(posees.length))
 ok('… la maladie saisie à la main est intacte',
-   posees.find((p) => p.d === laVeille)?.type_garde === 'M',
-   String(posees.find((p) => p.d === laVeille)?.type_garde))
+   posees.find((p) => p.d === laVeille)?.type_garde === 'M')
+ok('… et elle est restée manuelle',
+   posees.find((p) => p.d === laVeille)?.origine === 'manuel')
 ok('… les dimanches sont en repos',
    posees.filter((p) => new Date(p.d + 'T12:00').getDay() === 0)
      .every((p) => p.type_garde === 'R'))
-ok('… les autres jours en présent',
+ok('… les autres jours portent la lettre de travail',
    posees.filter((p) => p.d !== laVeille && new Date(p.d + 'T12:00').getDay() !== 0)
      .every((p) => p.type_garde === 'X'))
-// Le jour de référence est celui de Casablanca, comme dans la fonction.
-// Comparer à la date UTC faisait échouer la vérification après 23 h :
-// à minuit et demie à Tanger, l'UTC est encore la veille.
+ok('… et tout ce qu’elle a posé est marqué « auto »',
+   posees.filter((p) => p.d !== laVeille).every((p) => p.origine === 'auto'))
+
+// RIEN DANS L'AVENIR tant que le site ne l'ouvre pas.
 const jourCasa = (await q1(
   `select (now() at time zone 'Africa/Casablanca')::date::text as d`)).d
 ok('… rien n’est posé dans l’avenir', posees.every((p) => p.d <= jourCasa),
@@ -3365,55 +3384,91 @@ ok('… rien n’est posé dans l’avenir', posees.every((p) => p.d <= jourCasa
 ok('le voisin n’a rien reçu',
    num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
                  [eVoisin])).n) === 0)
-ok('… et les jours de travail de l’agent suivent le raccourci',
-   num((await q1(`select jours_travail j from public.employees where id=$1`, [eProg])).j) === 26)
 
 // Relancer ne double rien.
 const avantRelance = num((await q1(
   `select count(*) n from public.pointages where employee_id=$1`, [eProg])).n)
-await q1(`select public.appliquer_programmations($1)`, [co])
+await q1(`select public.appliquer_automatisations($1)`, [co])
 ok('relancer la pose ne double aucune journée',
    num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
-                 [eProg])).n) === avantRelance, String(avantRelance))
+                 [eProg])).n) === avantRelance)
 
-// Arrêter en GARDANT ce qui est posé : c'est le second argument.
-const arretees = num((await q1(
-  `select programmations as n from public.arreter_programmation($1, false)`,
-  [eProg])).n)
-ok('on arrête la programmation d’un clic', arretees === 1)
-ok('… et ce qui était posé reste, puisqu’on ne demande pas de défaire',
+// LA MAIN GARDE LE CONTRÔLE, même sous automatisation.
+ok('on pointe encore à la main sous automatisation',
+   await reussit(`select public.marquer_present($1,$2::date,'C')`, [eProg, jourCasa]))
+ok('… et la case devient manuelle',
+   (await q1(`select origine from public.pointages
+               where employee_id=$1 and pointed_on=$2::date`, [eProg, jourCasa])).origine
+   === 'manuel')
+
+// ARRÊTER n'efface rien ; RETIRER défait les journées automatiques.
+await q1(`select public.arreter_automatisation_agent($1)`, [eProg])
+ok('arrêter laisse tout en place',
    num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
                  [eProg])).n) === avantRelance)
-ok('… elle ne figure plus parmi les agents programmés',
-   (await rows(`select * from public.agents_programmes()`))
+await q1(`select public.automatiser_agent($1,$2)`, [eProg, auto26])
+const posesAuto = num((await q1(
+  `select count(*) n from public.pointages where employee_id=$1 and origine='auto'`,
+  [eProg])).n)
+const defaites = num((await q1(
+  `select public.retirer_automatisation_agent($1, true) as n`, [eProg])).n)
+ok('retirer défait les journées automatiques', defaites === posesAuto,
+   `${defaites} / ${posesAuto}`)
+ok('… et laisse les deux journées écrites à la main',
+   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
+                 [eProg])).n) === 2)
+ok('… l’agent a quitté la fenêtre « Agents automatisés »',
+   (await rows(`select * from public.agents_automatises()`))
      .every((a) => a.employee_id !== eProg))
 
-// Un agent sorti arrête d'être pointé tout seul.
-const eSortant = (await q1(
-  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
-   values ($1,$2,'PROGRAMME PUIS SORTI',2600,'2024-01-01') returning id`, [co, site])).id
-await q1(`select public.programmer_agent($1,$2)`, [eSortant, raccourci26])
-// La sortie, par le vrai geste : elle retire les journées d'après.
-await q1(`select public.sortir_employe_depuis($1,$2::date - 2)`, [eSortant, laVeille])
-await q1(`select public.appliquer_programmations($1)`, [co])
-ok('un agent sorti n’est plus pointé au-delà de son départ',
-   num((await q1(`select count(*) n from public.pointages p
-                   join public.employees e on e.id = p.employee_id
-                  where p.employee_id=$1 and p.pointed_on > e.date_sortie`,
-                 [eSortant])).n) === 0)
-
-// L'avertissement avant de toucher à un raccourci.
+section('L’automatisation d’un site entier')
 await connecte(admin)
-await q1(`select public.programmer_agent($1,$2)`, [eVoisin, raccourci22])
-ok('on sait combien d’agents suivent un raccourci',
-   num((await q1(`select public.agents_du_raccourci($1) n`, [raccourci22])).n) === 1)
-const sortRaccourci = (await q1(
-  `select public.supprimer_raccourci($1) as r`, [raccourci22])).r
-ok('… et le supprimer arrête leur programmation sans rien effacer',
-   /programmation\(s\) arrêtée/.test(sortRaccourci), sortRaccourci)
-ok('… les journées déjà posées restent',
-   num((await q1(`select count(*) n from public.pointages where employee_id=$1`,
-                 [eVoisin])).n) > 0)
+const siteAuto = (await q1(`select public.creer_site($1,'SITE AUTOMATISE') as id`, [co])).id
+const eSite1 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT DU SITE 1',2600,'2024-01-01') returning id`, [co, siteAuto])).id
+const eSite2 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT DU SITE 2',2600,'2024-01-01') returning id`, [co, siteAuto])).id
+// Celui-là a DÉJÀ la sienne : le site ne doit pas l'écraser.
+await q1(`select public.automatiser_agent($1,$2)`, [eSite2, autoSamedi])
+
+await q1(`select public.automatiser_site($1,$2)`, [siteAuto, auto26])
+const duSite = await rows(`select * from public.agents_automatises()`)
+ok('tous les agents du site sont automatisés d’un coup',
+   duSite.some((a) => a.employee_id === eSite1 && a.automatisation_id === auto26))
+ok('… celui qui avait la sienne la garde',
+   duSite.find((a) => a.employee_id === eSite2)?.automatisation_id === autoSamedi)
+ok('… et l’héritage se voit',
+   duSite.find((a) => a.employee_id === eSite1)?.herite === true
+   && duSite.find((a) => a.employee_id === eSite2)?.herite === false)
+
+// LA SAISIE AVANT L'ARRIVÉE DU JOUR : fermée par défaut.
+ok('la saisie avant l’arrivée du jour est fermée par défaut',
+   (await q1(`select saisie_avant_jour s from public.sites where id=$1`, [siteAuto])).s
+   === false)
+ok('… donc rien dans l’avenir',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id=$1 and pointed_on > $2::date`,
+                 [eSite1, jourCasa])).n) === 0)
+
+await q1(`select public.site_saisie_avant_jour($1, true)`, [siteAuto])
+await q1(`select public.appliquer_automatisation($1)`, [eSite1])
+ok('ouverte, l’automatisation pose le mois entier',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id=$1 and pointed_on > $2::date`,
+                 [eSite1, jourCasa])).n) > 0)
+await q1(`select public.site_saisie_avant_jour($1, false)`, [siteAuto])
+
+// Retirer l'automatisation du site : les héritiers la perdent, les
+// autres la gardent.
+await q1(`select public.retirer_automatisation_site($1, true)`, [siteAuto])
+const apresRetrait = await rows(`select * from public.agents_automatises()`)
+ok('retirer celle du site défait les héritiers',
+   apresRetrait.every((a) => a.employee_id !== eSite1))
+ok('… et laisse celui qui avait la sienne',
+   apresRetrait.some((a) => a.employee_id === eSite2))
+
 
 // ═══════ LES PERMISSIONS PAR SECTION ═══════
 section('Les sections confiées')

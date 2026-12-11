@@ -293,7 +293,13 @@ with attendu (numero, bloc, objet, present) as (
        exists (select 1 from information_schema.tables
                 where table_schema = 'public' and table_name = 'paiements_agents')
        and exists (select 1 from information_schema.tables
-                    where table_schema = 'public' and table_name = 'sorties_controles'))
+                    where table_schema = 'public' and table_name = 'sorties_controles')),
+  (73, 'Automatisation de pointage', 'un nom, des jours de repos, des lettres au choix',
+       exists (select 1 from information_schema.tables
+                where table_schema = 'public' and table_name = 'automatisations')
+       and exists (select 1 from information_schema.columns
+                    where table_schema = 'public' and table_name = 'sites'
+                      and column_name = 'saisie_avant_jour'))
 )
 select numero,
        bloc,

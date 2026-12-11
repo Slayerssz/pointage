@@ -181,29 +181,30 @@ export default function PointageMois({
   // Qui a été couvert, quel jour, et par qui.
   const remplacements = useRemplacementsDuMois(premier, dernier, true)
 
-  // Les raccourcis proposés par le bouton « + », et qui est programmé.
+  // Les automatisations proposées par le bouton « + », et qui en a une.
   const raccourcis = useQuery({
-    queryKey: ['raccourcis'],
-    // Un raccourci créé à l'instant dans Paramètres doit paraître au
-    // clic suivant sur « + », sans recharger la page.
+    queryKey: ['automatisations'],
+    // Une automatisation créée à l'instant dans Paramètres doit paraître
+    // au clic suivant sur « + », sans recharger la page.
     staleTime: 0,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('raccourcis_pointage').select('*').eq('actif', true).order('ordre')
+        .from('automatisations').select('id, nom, jours_repos, lettre_travail')
+        .eq('actif', true).order('cree_le')
       if (error) throw error
-      return data as { id: string; nom: string; jours_cible: number }[]
+      return data as { id: string; nom: string; jours_repos: number[] }[]
     },
   })
 
   const programmes = useQuery({
-    queryKey: ['agents-programmes'],
+    queryKey: ['agents-automatises'],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc('agents_programmes')
+      const { data, error } = await supabase.rpc('agents_automatises')
       if (error) throw error
-      const m = new Map<string, { raccourci: string | null; jours_cible: number }>()
+      const m = new Map<string, { automatisation: string; actif: boolean }>()
       for (const a of (data ?? []) as {
-        employee_id: string; raccourci: string | null; jours_cible: number
-      }[]) m.set(a.employee_id, { raccourci: a.raccourci, jours_cible: a.jours_cible })
+        employee_id: string; automatisation: string; actif: boolean
+      }[]) m.set(a.employee_id, { automatisation: a.automatisation, actif: a.actif })
       return m
     },
   })
@@ -219,7 +220,7 @@ export default function PointageMois({
     if (rattrape || !annexes[0]?.company_id) return
     setRattrape(true)
     void supabase
-      .rpc('appliquer_programmations', { p_company: annexes[0].company_id })
+      .rpc('appliquer_automatisations', { p_company: annexes[0].company_id })
       .then(({ data }) => {
         if (Number(data ?? 0) > 0) {
           qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
@@ -467,9 +468,8 @@ export default function PointageMois({
                         }}
                         title={programmes.data?.get(emp.id)
                           ? `Se remplit tout seul : ${
-                              programmes.data.get(emp.id)!.raccourci
-                              ?? `${programmes.data.get(emp.id)!.jours_cible} jours`}`
-                          : 'Raccourcis de saisie'}
+                              programmes.data.get(emp.id)!.automatisation}`
+                          : 'Automatisation de pointage'}
                         className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border text-sm font-bold transition hover:bg-slate-100 ${
                           programmes.data?.get(emp.id)
                             ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
@@ -741,8 +741,8 @@ function MenuRaccourcis({
 }: {
   employe: Employee
   ancre: { x: number; y: number }
-  raccourcis: { id: string; nom: string; jours_cible: number }[]
-  programme: { raccourci: string | null; jours_cible: number } | null
+  raccourcis: { id: string; nom: string; jours_repos: number[] }[]
+  programme: { automatisation: string; actif: boolean } | null
   onFerme: () => void
   onFait: () => void
 }) {
@@ -767,9 +767,9 @@ function MenuRaccourcis({
   }, [onFerme])
 
   const programmer = useMutation({
-    mutationFn: async (raccourciId: string) => {
-      const { error } = await supabase.rpc('programmer_agent', {
-        p_employee: employe.id, p_raccourci: raccourciId,
+    mutationFn: async (automatisationId: string) => {
+      const { error } = await supabase.rpc('automatiser_agent', {
+        p_employee: employe.id, p_automatisation: automatisationId, p_herite: false,
       })
       if (error) throw error
     },
@@ -778,7 +778,7 @@ function MenuRaccourcis({
 
   const arreter = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.rpc('arreter_programmation', {
+      const { error } = await supabase.rpc('arreter_automatisation_agent', {
         p_employee: employe.id,
       })
       if (error) throw error
@@ -804,7 +804,7 @@ function MenuRaccourcis({
           </p>
           <p className="text-xs text-slate-500">
             {programme
-              ? `Se remplit tout seul : ${programme.raccourci ?? `${programme.jours_cible} jours`}`
+              ? `Se remplit tout seul : ${programme.automatisation}`
               : 'Remplir son mois d’un geste'}
           </p>
         </div>
@@ -818,7 +818,7 @@ function MenuRaccourcis({
         <ul className="py-1">
           {raccourcis.length === 0 && (
             <li className="px-3 py-2 text-sm text-slate-500">
-              Aucun raccourci. L’administrateur les crée dans Paramètres.
+              Aucune automatisation. On les crée dans Paramètres.
             </li>
           )}
           {raccourcis.map((r) => (
@@ -828,11 +828,13 @@ function MenuRaccourcis({
                 disabled={programmer.isPending}
                 className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-sm hover:bg-emerald-50 disabled:opacity-40"
               >
+                {/* Les jours travaillés du mois, d'après ses repos :
+                    c'est le chiffre qu'on cherche en choisissant. */}
                 <span className="flex h-5 w-7 shrink-0 items-center justify-center rounded bg-emerald-600 text-[10px] font-bold text-white">
-                  {r.jours_cible}
+                  {30 - (Array.isArray(r.jours_repos) ? r.jours_repos.length : 0) * 4}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-slate-700">{r.nom}</span>
-                {programme?.raccourci === r.nom && (
+                {programme?.automatisation === r.nom && (
                   <span className="shrink-0 text-xs text-emerald-600">●</span>
                 )}
               </button>
