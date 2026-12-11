@@ -268,3 +268,77 @@ body {
     break-after: avoid;
   }
 }
+
+/* ------------------------------------------------------------------
+   LE FOND SOMBRE, ET LA DENSITÉ
+
+   L'application est écrite en classes Tailwind claires — « bg-white »,
+   « text-slate-900 », « border-slate-200 ». Les remplacer une à une
+   dans deux cents fichiers aurait été long et fragile. On les REDÉFINIT
+   donc ici, sous « data-theme="sombre" » : la même classe, une autre
+   couleur. Trente règles couvrent la palette du logiciel.
+
+   Ce qui s'imprime n'est jamais touché : le papier est blanc, et un
+   état de paie sorti sur fond noir serait illisible.
+   ------------------------------------------------------------------ */
+@media screen {
+  html[data-theme='sombre'] {
+    color-scheme: dark;
+    background: #0f172a;
+  }
+
+  html[data-theme='sombre'] body {
+    background: #0f172a;
+    color: #e2e8f0;
+  }
+
+  /* Les fonds clairs deviennent des fonds sombres. */
+  html[data-theme='sombre'] .bg-white { background-color: #1e293b !important; }
+  html[data-theme='sombre'] .bg-slate-50 { background-color: #18243a !important; }
+  html[data-theme='sombre'] .bg-slate-100 { background-color: #243049 !important; }
+  html[data-theme='sombre'] .bg-slate-200 { background-color: #2e3b56 !important; }
+  html[data-theme='sombre'] .hover\:bg-slate-50:hover { background-color: #243049 !important; }
+  html[data-theme='sombre'] .hover\:bg-slate-100:hover { background-color: #2e3b56 !important; }
+
+  /* Les textes foncés s'éclaircissent. */
+  html[data-theme='sombre'] .text-slate-900 { color: #f1f5f9 !important; }
+  html[data-theme='sombre'] .text-slate-800 { color: #e2e8f0 !important; }
+  html[data-theme='sombre'] .text-slate-700 { color: #cbd5e1 !important; }
+  html[data-theme='sombre'] .text-slate-600 { color: #aab6c8 !important; }
+  html[data-theme='sombre'] .text-slate-500 { color: #94a3b8 !important; }
+  html[data-theme='sombre'] .text-slate-400 { color: #7c8ba1 !important; }
+
+  /* Les bordures, assez visibles pour que les tableaux tiennent. */
+  html[data-theme='sombre'] .border-slate-100 { border-color: #2a3650 !important; }
+  html[data-theme='sombre'] .border-slate-200 { border-color: #334160 !important; }
+  html[data-theme='sombre'] .border-slate-300 { border-color: #3d4c6e !important; }
+  html[data-theme='sombre'] .divide-slate-100 > * + * { border-color: #2a3650 !important; }
+
+  /* Les pavés de couleur restent lisibles : on garde la teinte et l'on
+     fonce le fond, plutôt que de tout éteindre. */
+  html[data-theme='sombre'] .bg-emerald-50 { background-color: #10291f !important; }
+  html[data-theme='sombre'] .bg-amber-50 { background-color: #2b2110 !important; }
+  html[data-theme='sombre'] .bg-red-50 { background-color: #2b1416 !important; }
+  html[data-theme='sombre'] .bg-sky-50 { background-color: #10212e !important; }
+  html[data-theme='sombre'] .text-emerald-900 { color: #a7f3d0 !important; }
+  html[data-theme='sombre'] .text-amber-900 { color: #fde68a !important; }
+  html[data-theme='sombre'] .text-red-900 { color: #fecaca !important; }
+  html[data-theme='sombre'] .text-sky-900 { color: #bae6fd !important; }
+  html[data-theme='sombre'] .text-emerald-800 { color: #6ee7b7 !important; }
+  html[data-theme='sombre'] .text-amber-800 { color: #fcd34d !important; }
+
+  /* Les champs de saisie : un fond qui se distingue du papier. */
+  html[data-theme='sombre'] input,
+  html[data-theme='sombre'] select,
+  html[data-theme='sombre'] textarea {
+    background-color: #18243a;
+    color: #e2e8f0;
+  }
+
+  /* LA DENSITÉ. Les lignes se resserrent sans que rien ne se chevauche :
+     on ne touche qu'au rembourrage vertical des listes et des tableaux. */
+  html[data-densite='compact'] .py-3 { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+  html[data-densite='compact'] .py-2\.5 { padding-top: 0.35rem; padding-bottom: 0.35rem; }
+  html[data-densite='compact'] td.px-3,
+  html[data-densite='compact'] th.px-3 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+}

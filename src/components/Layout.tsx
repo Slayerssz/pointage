@@ -6,6 +6,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer, useSociete } from '../lib/queries'
 import { estAdministrateur, estAuDessus } from '../lib/roles'
 import GardeFou from './GardeFou'
+import type { UserRole } from '../lib/types'
+import { rangerSelonOrdre, useReglages } from '../lib/reglages'
 
 /**
  * La barre du bas d'un téléphone tient quatre entrées, pas dix. Les
@@ -25,7 +27,7 @@ function roleLisible(role: string | null | undefined) {
     : 'agent'
 }
 
-interface Onglet {
+export interface Onglet {
   to: string
   label: string
   /** Nom court pour la barre du bas, où la place manque. */
@@ -60,6 +62,11 @@ const ICONS = {
   notes: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 13h8M8 17h5" />
+    </svg>
+  ),
+  reglages: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
     </svg>
   ),
   paiements: (
@@ -137,11 +144,124 @@ const ICONS = {
   ),
 }
 
+/**
+ * LES ENTRÉES DU MENU, SELON LE RÔLE.
+ *
+ * Sortie du composant pour que l'écran des Réglages puisse en proposer
+ * l'ordre : on ne range que ce que le compte voit déjà, et la
+ * visibilité par rôle reste décidée ici, à un seul endroit.
+ */
+export function ongletsDuRole(
+  companyId: string | undefined,
+  role: UserRole | null | undefined,
+  peutPointer: boolean,
+): Onglet[] {
+  const auDessus = estAuDessus(role)
+  return (
+    estAdministrateur(role)
+      ? [
+          { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes, principal: true },
+          { to: `/c/${companyId}/sorties`, label: 'Sorties', icon: ICONS.sorties },
+          { to: `/c/${companyId}/sortis`, label: 'Agents sortis',
+            court: 'Sortis', icon: ICONS.sortis },
+          // Les remplaçants sont partagés par toutes les sociétés : la
+          // liste est la même d'où qu'on vienne.
+          { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
+          { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
+          { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
+          { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
+            court: 'Paiements', icon: ICONS.paiements },
+          { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
+            icon: ICONS.bulletins, principal: true },
+          { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
+          { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
+            icon: ICONS.fiches },
+          { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+          { to: `/c/${companyId}/reglages`, label: 'Réglages',
+            icon: ICONS.reglages },
+          { to: `/c/${companyId}/documents`, label: 'Documents RH',
+            court: 'Documents', icon: ICONS.documents },
+          { to: `/c/${companyId}/feries`, label: 'Jours fériés', icon: ICONS.feries },
+          { to: `/c/${companyId}/entreprises`, label: 'Entreprises', icon: ICONS.entreprises },
+          { to: `/c/${companyId}/utilisateurs`, label: 'Utilisateurs', icon: ICONS.users },
+          // Analytics en dernier : c'est l'écran le plus sensible
+          { to: `/c/${companyId}/analytics`, label: 'Analytics', icon: ICONS.analytics },
+          ...(auDessus
+            ? [{ to: `/c/${companyId}/journal`, label: 'Journal', icon: ICONS.journal }]
+            : []),
+          // Tout à droite, après le reste : ce qui règle le logiciel.
+          { to: `/c/${companyId}/parametres`, label: 'Paramètres', icon: ICONS.parametres },
+        ]
+      : role === 'validator'
+        ? [
+            { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes, principal: true },
+            { to: `/c/${companyId}/sorties`, label: 'Sorties', icon: ICONS.sorties },
+            { to: `/c/${companyId}/sortis`, label: 'Agents sortis',
+              court: 'Sortis', icon: ICONS.sortis },
+            { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
+            { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
+            // Le bureau couvre la paie ; l'inverse n'est pas vrai.
+            { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
+            { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
+              court: 'Paiements', icon: ICONS.paiements },
+            { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
+            icon: ICONS.bulletins, principal: true },
+            { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
+            { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
+              icon: ICONS.fiches },
+            { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+            { to: `/c/${companyId}/reglages`, label: 'Réglages',
+              icon: ICONS.reglages },
+            { to: `/c/${companyId}/documents`, label: 'Documents RH',
+              court: 'Documents', icon: ICONS.documents },
+          ]
+        : role === 'rh'
+          ? [
+              { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes,
+                principal: true },
+              ...(peutPointer
+                ? [{ to: `/c/${companyId}/validation`, label: 'Pointage',
+                     icon: ICONS.validation, principal: true }]
+                : []),
+              { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
+                icon: ICONS.fiches },
+              { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+              { to: `/c/${companyId}/reglages`, label: 'Réglages',
+                icon: ICONS.reglages },
+              { to: `/c/${companyId}/documents`, label: 'Documents RH',
+                court: 'Documents', icon: ICONS.documents },
+            ]
+          : role === 'paie'
+            ? [
+                { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
+                { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
+                  court: 'Paiements', icon: ICONS.paiements },
+                { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
+            icon: ICONS.bulletins, principal: true },
+                { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+                { to: `/c/${companyId}/reglages`, label: 'Réglages',
+                  icon: ICONS.reglages },
+                { to: `/c/${companyId}/documents`, label: 'Documents RH',
+                  court: 'Documents', icon: ICONS.documents },
+              ]
+            : [
+                { to: `/c/${companyId}/pointage`, label: 'Pointage', icon: ICONS.pointage,
+                  principal: true },
+                { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
+                { to: `/c/${companyId}/reglages`, label: 'Réglages',
+                  icon: ICONS.reglages },
+                { to: `/c/${companyId}/documents`, label: 'Documents RH',
+                  court: 'Documents', icon: ICONS.documents },
+              ]
+  )
+}
+
 export default function Layout() {
   const { companyId } = useParams()
   const { profile, signOut, sessionPerdue, reprendreSession, poste } = useAuth()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
+  const [reglages] = useReglages()
 
   const { data: company } = useSociete(companyId)
 
@@ -172,95 +292,10 @@ export default function Layout() {
   // ailleurs, l'onglet ne lui est pas montré du tout.
   const { data: peutPointer } = usePeutPointer(companyId)
 
-  // Le propriétaire et le développeur ont tout de l'administrateur, et
-  // le journal en plus.
-  const auDessus = estAuDessus(profile?.role)
-  const tabs: Onglet[] =
-    estAdministrateur(profile?.role)
-      ? [
-          { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes, principal: true },
-          { to: `/c/${companyId}/sorties`, label: 'Sorties', icon: ICONS.sorties },
-          { to: `/c/${companyId}/sortis`, label: 'Agents sortis',
-            court: 'Sortis', icon: ICONS.sortis },
-          // Les remplaçants sont partagés par toutes les sociétés : la
-          // liste est la même d'où qu'on vienne.
-          { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
-          { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
-          { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
-          { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
-            court: 'Paiements', icon: ICONS.paiements },
-          { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
-            icon: ICONS.bulletins, principal: true },
-          { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
-          { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
-            icon: ICONS.fiches },
-          { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-          { to: `/c/${companyId}/documents`, label: 'Documents RH',
-            court: 'Documents', icon: ICONS.documents },
-          { to: `/c/${companyId}/feries`, label: 'Jours fériés', icon: ICONS.feries },
-          { to: `/c/${companyId}/entreprises`, label: 'Entreprises', icon: ICONS.entreprises },
-          { to: `/c/${companyId}/utilisateurs`, label: 'Utilisateurs', icon: ICONS.users },
-          // Analytics en dernier : c'est l'écran le plus sensible
-          { to: `/c/${companyId}/analytics`, label: 'Analytics', icon: ICONS.analytics },
-          ...(auDessus
-            ? [{ to: `/c/${companyId}/journal`, label: 'Journal', icon: ICONS.journal }]
-            : []),
-          // Tout à droite, après le reste : ce qui règle le logiciel.
-          { to: `/c/${companyId}/parametres`, label: 'Paramètres', icon: ICONS.parametres },
-        ]
-      : profile?.role === 'validator'
-        ? [
-            { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes, principal: true },
-            { to: `/c/${companyId}/sorties`, label: 'Sorties', icon: ICONS.sorties },
-            { to: `/c/${companyId}/sortis`, label: 'Agents sortis',
-              court: 'Sortis', icon: ICONS.sortis },
-            { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
-            { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
-            // Le bureau couvre la paie ; l'inverse n'est pas vrai.
-            { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
-            { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
-              court: 'Paiements', icon: ICONS.paiements },
-            { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
-            icon: ICONS.bulletins, principal: true },
-            { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
-            { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
-              icon: ICONS.fiches },
-            { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-            { to: `/c/${companyId}/documents`, label: 'Documents RH',
-              court: 'Documents', icon: ICONS.documents },
-          ]
-        : profile?.role === 'rh'
-          ? [
-              { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes,
-                principal: true },
-              ...(peutPointer
-                ? [{ to: `/c/${companyId}/validation`, label: 'Pointage',
-                     icon: ICONS.validation, principal: true }]
-                : []),
-              { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
-                icon: ICONS.fiches },
-              { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-              { to: `/c/${companyId}/documents`, label: 'Documents RH',
-                court: 'Documents', icon: ICONS.documents },
-            ]
-          : profile?.role === 'paie'
-            ? [
-                { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
-                { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
-                  court: 'Paiements', icon: ICONS.paiements },
-                { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
-            icon: ICONS.bulletins, principal: true },
-                { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-                { to: `/c/${companyId}/documents`, label: 'Documents RH',
-                  court: 'Documents', icon: ICONS.documents },
-              ]
-            : [
-                { to: `/c/${companyId}/pointage`, label: 'Pointage', icon: ICONS.pointage,
-                  principal: true },
-                { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-                { to: `/c/${companyId}/documents`, label: 'Documents RH',
-                  court: 'Documents', icon: ICONS.documents },
-              ]
+  // L'ordre voulu sur ce poste. Ce qui n'y figure pas garde sa place.
+  const tabs: Onglet[] = rangerSelonOrdre(
+    ongletsDuRole(companyId, profile?.role, Boolean(peutPointer)),
+    (t) => t.to.split('/').pop() ?? '', reglages.ordreMenu)
 
   /** La section d'un onglet, d'après son adresse. */
   const sectionDe = (to: string) => to.split('/').pop() ?? ''

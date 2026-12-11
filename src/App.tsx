@@ -14,6 +14,8 @@ import NotesPage from './pages/NotesPage'
 import DocumentsRhPage from './pages/rh/DocumentsRhPage'
 import PaiementsPage from './pages/paie/PaiementsPage'
 import AgentsSortisPage from './pages/validator/AgentsSortisPage'
+import ReglagesPage from './pages/ReglagesPage'
+import { useReglages } from './lib/reglages'
 import ParametresPage from './pages/admin/ParametresPage'
 import AnalyticsPage from './pages/admin/AnalyticsPage'
 import UsersPage from './pages/admin/UsersPage'
@@ -67,12 +69,21 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 function CompanyIndexRedirect() {
   const { profile } = useAuth()
   const { companyId } = useParams()
-  const target =
+  // L'ÉCRAN D'ACCUEIL CHOISI SUR CE POSTE PASSE DEVANT.
+  // Celui qui ne fait que pointer n'a rien à faire sur Employés chaque
+  // matin ; celui qui tient la caisse veut La Paie. Le défaut par rôle
+  // ne sert plus que si personne n'a choisi.
+  const [reglages] = useReglages()
+  const parDefaut =
     estAdministrateur(profile?.role) || profile?.role === 'validator' || profile?.role === 'rh'
       ? 'employes'
       : profile?.role === 'paie'
         ? 'paie'
         : 'pointage'
+  const voulu = (reglages.ecranDepart ?? '').trim()
+  const permis = aLeDroit(profile?.role, ['agent', 'validator', 'paie', 'rh', 'admin',
+                                          'owner', 'dev'])
+  const target = voulu && permis ? voulu : parDefaut
   return <Navigate to={`/c/${companyId}/${target}`} replace />
 }
 
@@ -198,6 +209,9 @@ export default function App() {
                   </RequireRole>
                 }
               />
+              {/* Les réglages du poste : ouverts à tout le monde. Ce
+                  n'est pas de la gestion, c'est du confort. */}
+              <Route path="reglages" element={<ReglagesPage />} />
               {/* Les notes : chacun les siennes, quel que soit son rôle. */}
               <Route path="notes" element={<NotesPage />} />
               {/* Les documents RH : visibles de tous. Une attestation se
