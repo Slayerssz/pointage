@@ -43,6 +43,7 @@ export default function BandeAnnexes({
   const [nomRenomme, setNomRenomme] = useState('')
   const [supprime, setSupprime] = useState<Site | null>(null)
   const [cible, setCible] = useState('')
+  const [glisse, setGlisse] = useState<string | null>(null)
   const [affecte, setAffecte] = useState<string | null>(null)
   const [versAnnexe, setVersAnnexe] = useState('')
 
@@ -53,6 +54,26 @@ export default function BandeAnnexes({
       qc.invalidateQueries({ queryKey: [cle] })
     }
   }
+
+  /**
+   * L'ORDRE ENREGISTRÉ, TEL QU'ON VIENT DE LE POSER.
+   *
+   * On envoie la liste entière plutôt qu'un rang : c'est la seule façon
+   * de ne pas laisser deux annexes au même numéro quand deux personnes
+   * rangent en même temps.
+   */
+  const ranger = useMutation({
+    mutationFn: async ({ pris, avant }: { pris: string; avant: string }) => {
+      const ids = annexes.map((x) => x.id)
+      const i = ids.indexOf(pris)
+      const j = ids.indexOf(avant)
+      if (i < 0 || j < 0) return
+      ids.splice(j, 0, ...ids.splice(i, 1))
+      const { error } = await supabase.rpc('ranger_annexes', { p_ids: ids })
+      if (error) throw error
+    },
+    onSuccess: rafraichir,
+  })
 
   const creer = useMutation({
     mutationFn: async (nom: string) => {
@@ -115,9 +136,30 @@ export default function BandeAnnexes({
         </button>
 
         {annexes.map((a) => (
-          <span key={a.id} className="flex items-center">
+          /* ── ON RANGE LES ANNEXES À LA MAIN ──
+             Quarante annexes par ordre alphabétique ne disent rien de la
+             tournée : le bureau pointe l'ANP, puis le port, puis la
+             commune, dans cet ordre-là. On prend l'étiquette et on la
+             dépose où elle va. L'ordre est celui de la SOCIÉTÉ, pas d'un
+             compte : deux personnes qui regardent le même site doivent
+             voir la même liste, sans quoi le téléphone donne deux
+             vérités. */
+          <span
+            key={a.id}
+            className={`flex items-center ${glisse === a.id ? 'opacity-40' : ''}`}
+            draggable
+            onDragStart={() => setGlisse(a.id)}
+            onDragEnd={() => setGlisse(null)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              if (glisse && glisse !== a.id) ranger.mutate({ pris: glisse, avant: a.id })
+              setGlisse(null)
+            }}
+          >
             <button
               onClick={() => onChoisir(a.id)}
+              title={`${a.name} — glissez l’étiquette pour la ranger ailleurs`}
               className={`rounded-l-lg px-2.5 py-1 text-xs font-medium transition ${
                 choisie === a.id
                   ? 'bg-slate-900 text-white'

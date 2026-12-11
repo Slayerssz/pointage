@@ -32,8 +32,11 @@ export function useSites(companyId: string | undefined, opts?: { pointageOnly?: 
       }
       const { data, error } = await supabase
         .from('sites')
-        .select('id, company_id, name, pointage_actif, site_principal_id')
+        .select('id, company_id, name, pointage_actif, site_principal_id, ordre, saisie_avant_jour')
         .eq('company_id', companyId!)
+        // L'ordre choisi par le bureau d'abord, le nom ensuite : une
+        // annexe jamais rangée vaut zéro et garde sa place alphabétique.
+        .order('ordre')
         .order('name')
       if (error) throw error
       return data

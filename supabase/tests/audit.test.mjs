@@ -4280,6 +4280,71 @@ await connecte(paie)
 ok('trois cases vides ne bloquent pas la validation de paiement',
    (await q1(`select public.valider_paiements($1) as r`, [perPay[6]])).r === 'validee')
 
+// ═══════ L'ORDRE DES ANNEXES, ET QUI PEUT EN CRÉER UNE ═══════
+section('Ranger les annexes, et créer la sienne')
+
+await connecte(admin)
+const spRang = (await q1(
+  `select public.creer_site_principal($1,'SITE A RANGER') as id`, [co])).id
+const annexesRang = []
+for (const n of ['ZEBRE', 'ALPHA', 'MILIEU']) {
+  annexesRang.push((await q1(
+    `select public.creer_annexe($1,$2) as id`, [spRang, n])).id)
+}
+
+// Sans rangement : l'ordre alphabétique.
+const rangAvant = (await rows(`select * from public.sites_du_pointage($1)`, [co]))
+  .filter((s) => annexesRang.includes(s.id)).map((s) => s.name)
+ok('sans rangement, les annexes sortent par ordre alphabétique',
+   rangAvant.join(',') === 'ALPHA,MILIEU,ZEBRE', rangAvant.join(','))
+
+// On range : ZEBRE d'abord, puis MILIEU, puis ALPHA.
+await connecte(bureau)
+const voulu = [annexesRang[0], annexesRang[2], annexesRang[1]]
+ok('ranger trois annexes en range bien trois',
+   num((await q1(`select public.ranger_annexes($1) as n`, [voulu])).n) === 3)
+const rangApres = (await rows(`select * from public.sites_du_pointage($1)`, [co]))
+  .filter((s) => annexesRang.includes(s.id)).map((s) => s.name)
+ok('… et elles sortent dans l’ordre voulu',
+   rangApres.join(',') === 'ZEBRE,MILIEU,ALPHA', rangApres.join(','))
+
+// Les annexes jamais rangées gardent leur place alphabétique.
+ok('une annexe jamais rangée reste à zéro',
+   num((await q1(`select ordre from public.sites where id=$1`, [site])).ordre) === 0)
+
+// On ne mélange pas deux sociétés dans un même rangement.
+await connecte(admin)
+const coRang = (await q1(`select public.admin_creer_entreprise('AUTRE A RANGER') as id`)).id
+const siteRangAilleurs = (await q1(
+  `select public.creer_site($1,'SITE AILLEURS RANG') as id`, [coRang])).id
+await refuse('deux sociétés ne se rangent pas ensemble',
+  `select public.ranger_annexes($1)`, [[annexesRang[0], siteRangAilleurs]],
+  /même société/i)
+
+// N'IMPORTE QUEL COMPTE CRÉE UNE ANNEXE : un site se présente le matin,
+// le bureau est fermé, et sans annexe personne ne peut pointer.
+await connecte(paie)
+ok('la paie crée une annexe sous un site principal',
+   await reussit(`select public.creer_annexe($1,'ANNEXE DE LA PAIE')`, [spRang]))
+await connecte(rh)
+ok('le personnel aussi',
+   await reussit(`select public.creer_annexe($1,'ANNEXE DU PERSONNEL')`, [spRang]))
+// Un compte sans liste de sociétés voit tout — c'est la règle d'avant,
+// et elle ne change pas ici. Ce qui est vérifié, c'est qu'un visiteur
+// NON CONNECTÉ est refusé : le contrôle des quinze fonctions sensibles
+// s'en charge plus haut.
+
+// La saisie avant l'arrivée du jour reste à l'administrateur.
+await connecte(bureau)
+await refuse('la saisie avant l’arrivée du jour reste à l’administrateur',
+  `select public.site_saisie_avant_jour($1, true)`, [site], /réservé|autoris/i)
+
+// Le ménage du bloc : ce qu'il a retiré est consigné, avec de quoi le
+// relire. (Les journées futures posées plus haut par la « saisie avant
+// l'arrivée du jour » sont voulues, elles : c'est l'option du site.)
+ok('ce que le bloc a retiré de l’avenir est consigné',
+   Array.isArray(await rows(`select * from public.pointages_futurs_retires limit 1`)))
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle

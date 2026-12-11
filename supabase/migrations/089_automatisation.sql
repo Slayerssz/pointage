@@ -935,3 +935,112 @@ select 'journées encore dans l''avenir', count(*)::text
 --   select societe, site, count(*) as journees, min(pointed_on), max(pointed_on)
 --     from public.pointages_futurs_retires
 --    group by societe, site order by journees desc;
+
+-- D.3 Les annexes sortent dans l'ordre choisi
+--
+-- « ordre » d'abord, le nom ensuite : une annexe jamais rangée vaut
+-- zéro et garde donc sa place alphabétique, parmi les autres non
+-- rangées. On peut ranger trois annexes sur quarante sans que les
+-- trente-sept autres se mettent en désordre.
+--
+-- Deux colonnes de plus dans la réponse : la fonction se remplace donc
+-- entièrement.
+drop function if exists public.sites_du_pointage(uuid);
+
+create or replace function public.sites_du_pointage(p_company uuid)
+returns table (
+  id uuid,
+  name text,
+  site_principal_id uuid,
+  pointage_actif boolean,
+  agents_actifs integer,
+  ordre integer,
+  saisie_avant_jour boolean
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select s.id, s.name, s.site_principal_id, s.pointage_actif,
+         count(e.id) filter (where e.actif and e.archive_le is null)::integer,
+         s.ordre, s.saisie_avant_jour
+    from public.sites s
+    left join public.employees e on e.site_id = s.id
+   where s.company_id = p_company
+     and public.peut_voir_societe(s.company_id)
+   group by s.id, s.name, s.site_principal_id, s.pointage_actif, s.ordre,
+            s.saisie_avant_jour
+  -- Un site éteint mais qui porte encore quelqu'un en poste reste
+  -- montré : sinon ses agents ne peuvent plus être pointés du tout.
+  having s.pointage_actif
+      or count(e.id) filter (where e.actif and e.archive_le is null) > 0
+   order by s.ordre, s.name;
+$$;
+
+revoke all on function public.sites_du_pointage(uuid) from public;
+grant execute on function public.sites_du_pointage(uuid) to authenticated;
+
+-- D.4 Créer une annexe sous un site principal, sans être administrateur
+--
+-- Le bouton existait déjà pour le bureau ; il exigeait « validator » ou
+-- « admin ». Le même raisonnement qu'au-dessus : une annexe vide
+-- n'expose rien, et sans elle personne ne peut pointer. Seule la
+-- société doit être la sienne.
+create or replace function public.creer_annexe(
+  p_principal uuid,
+  p_nom text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  v_id uuid;
+  v_nom text := trim(p_nom);
+  v_double record;
+begin
+  if auth.uid() is null then
+    raise exception 'Action réservée aux comptes connectés : connectez-vous.';
+  end if;
+
+  select company_id into v_company
+    from public.sites_principaux where id = p_principal;
+  if v_company is null then
+    raise exception 'Site principal introuvable';
+  end if;
+  if not public.peut_voir_societe(v_company) then
+    raise exception 'Cette société ne vous a pas été confiée.';
+  end if;
+  if v_nom = '' then
+    raise exception 'Le nom de l''annexe est obligatoire';
+  end if;
+
+  -- Le refus nomme ce qui bloque, et son état : un site éteint est
+  -- invisible à l'écran, et c'est lui qui retenait le nom.
+  -- Le doublon se cherche SOUS CE SITE PRINCIPAL : deux sites
+  -- principaux peuvent avoir chacun leur annexe « PORTE 1 ».
+  select s.name, s.pointage_actif into v_double
+    from public.sites s
+   where s.company_id = v_company
+     and s.site_principal_id is not distinct from p_principal
+     and lower(s.name) = lower(v_nom)
+   limit 1;
+  if v_double.name is not null then
+    raise exception 'Ce site principal a déjà une annexe « % »%.',
+      v_double.name,
+      case when v_double.pointage_actif then '' else ' (éteinte, donc invisible)' end;
+  end if;
+
+  insert into public.sites (company_id, name, pointage_actif, site_principal_id)
+  values (v_company, v_nom, true, p_principal)
+  returning id into v_id;
+
+  return v_id;
+end;
+$$;
+
+revoke all on function public.creer_annexe(uuid, text) from public;
+grant execute on function public.creer_annexe(uuid, text) to authenticated;
