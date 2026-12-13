@@ -3496,8 +3496,8 @@ ok('… et laisse celui qui avait la sienne',
 // ═══════ LES PERMISSIONS PAR SECTION ═══════
 section('Les sections confiées')
 await connecte(admin)
-ok('les douze sections sont inscrites',
-   (await rows(`select * from public.sections_logiciel`)).length === 12)
+ok('les quatorze sections sont inscrites',
+   (await rows(`select * from public.sections_logiciel`)).length === 14)
 await connecte(rh)
 ok('un compte sans liste garde tout ce que son rôle lui donnait',
    (await q1(`select public.peut_voir_section('pointage') v`)).v === true)
@@ -4414,6 +4414,152 @@ await refuse('la saisie avant l’arrivée du jour reste à l’administrateur',
 // l'arrivée du jour » sont voulues, elles : c'est l'option du site.)
 ok('ce que le bloc a retiré de l’avenir est consigné',
    Array.isArray(await rows(`select * from public.pointages_futurs_retires limit 1`)))
+
+// ═══════ L'ESPACE SUPERVISEUR ═══════
+//
+// La règle qui commande tout : TANT QU'AUCUN SITE N'EST AFFECTÉ, RIEN
+// NE CHANGE. C'est la première chose vérifiée ici, et la plus
+// importante : un logiciel qui marche pour onze sociétés ne doit pas se
+// mettre à refuser des saisies parce qu'une fonctionnalité existe.
+
+section('Superviseur : tant que rien n’est affecté, rien ne change')
+
+await connecte(admin)
+const supId = await compte('superviseur1', 'superviseur')
+const siteSup = (await q1(`select public.creer_site($1,'SITE DU SUPERVISEUR') as id`,
+                          [co])).id
+const eSup = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT DU SUPERVISEUR',2600,'2024-01-01') returning id`,
+  [co, siteSup])).id
+const jourSup = (await q1(
+  `select (now() at time zone 'Africa/Casablanca')::date::text as d`)).d
+
+ok('un site sans affectation est traditionnel',
+   (await q1(`select public.site_autonome($1) as s`, [siteSup])).s === null)
+await connecte(bureau)
+ok('… et le bureau y saisit exactement comme avant',
+   await reussit(`select public.marquer_present($1,$2::date,'X')`, [eSup, jourSup]))
+ok('le superviseur ne voit aucun site tant qu’on ne lui en donne pas',
+   (await (async () => { await connecte(supId)
+     const r = await rows(`select * from public.superviseur_mes_sites()`)
+     await connecte(admin); return r })()).length === 0)
+
+section('Superviseur : une fois le site affecté')
+
+await connecte(admin)
+await q1(`insert into public.superviseur_societes (superviseur, company_id, affecte_par)
+          values ($1,$2,$3)`, [supId, co, admin])
+await q1(`insert into public.superviseur_sites
+            (superviseur, company_id, site_id, depuis, affecte_par)
+          values ($1,$2,$3,($4::date - 2),$5)`, [supId, co, siteSup, jourSup, admin])
+
+ok('le site devient autonome, et nomme son superviseur',
+   (await q1(`select public.site_autonome($1) as s`, [siteSup])).s === supId)
+ok('… mais seulement À PARTIR de la date d’affectation',
+   (await q1(`select public.site_autonome($1, ($2::date - 5)) as s`,
+             [siteSup, jourSup])).s === null)
+ok('… et les autres sites restent traditionnels',
+   (await q1(`select public.site_autonome($1) as s`, [site])).s === null)
+
+await connecte(supId)
+const mesSites = await rows(`select * from public.superviseur_mes_sites()`)
+ok('le superviseur voit son site, et lui seul',
+   mesSites.length === 1 && mesSites[0].site_id === siteSup,
+   String(mesSites.length))
+
+// LE BUREAU NE SAISIT PLUS EN DIRECT SUR CE SITE.
+await connecte(bureau)
+await refuse('le bureau ne saisit plus en direct sur un site autonome',
+  `select public.marquer_present($1,$2::date,'XX')`, [eSup, jourSup],
+  /tenu par un superviseur/i)
+// … mais il saisit toujours partout ailleurs : l'isolement.
+ok('… et il saisit toujours sur un site traditionnel',
+   await reussit(`select public.marquer_present($1,$2::date,'X')`,
+                 [eProg, jourSup]))
+
+section('Superviseur : la fiche, de la saisie à la vérification')
+
+await connecte(supId)
+const ficheSup = (await q1(`select public.ouvrir_fiche($1,$2::date) as id`,
+                        [siteSup, jourSup])).id
+ok('la fiche du jour s’ouvre', Boolean(fiche))
+await refuse('… mais pas celle de demain',
+  `select public.ouvrir_fiche($1, ($2::date + 1))`, [siteSup, jourSup],
+  /pas encore arriv/i)
+
+await q1(`select public.fiche_saisir($1,$2,null,'X','RAS')`, [ficheSup, eSup])
+const ligneSup = await q1(
+  `select * from public.fiches_presence_lignes where fiche_id=$1`, [ficheSup])
+ok('une ligne porte la lettre et la remarque',
+   ligneSup.type_garde === 'X' && ligneSup.remarque === 'RAS')
+
+ok('on soumet la fiche',
+   await reussit(`select public.fiche_soumettre($1)`, [ficheSup]))
+await refuse('… et l’on n’y retouche plus',
+  `select public.fiche_saisir($1,$2,null,'A',null)`, [ficheSup, eSup],
+  /déjà soumise/i)
+
+// LA VÉRIFICATION ÉCRIT DANS « pointages » : c'est la clé.
+await connecte(bureau)
+const ecritesSup = num((await q1(`select public.fiche_verifier($1) as n`, [ficheSup])).n)
+ok('la vérification écrit les cases de pointage', ecritesSup === 1, String(ecritesSup))
+const casePointage = await q1(
+  `select type_garde, origine from public.pointages
+    where employee_id=$1 and pointed_on=$2::date`, [eSup, jourSup])
+ok('… une case ordinaire, avec la bonne lettre', casePointage.type_garde === 'X')
+ok('… marquée MANUELLE, pour qu’aucune automatisation ne la reprenne',
+   casePointage.origine === 'manuel')
+
+// Vérifier deux fois ne crée pas de seconde case.
+await q1(`select public.fiche_verifier($1)`, [ficheSup])
+ok('vérifier deux fois ne double pas la journée',
+   num((await q1(`select count(*) n from public.pointages
+                   where employee_id=$1 and pointed_on=$2::date`,
+                 [eSup, jourSup])).n) === 1)
+
+section('Superviseur : ce qu’il n’a pas le droit de faire')
+
+await connecte(supId)
+await refuse('il ne vérifie pas sa propre fiche',
+  `select public.fiche_verifier($1)`, [ficheSup], /réservé|autoris/i)
+await refuse('il ne retourne pas une fiche',
+  `select public.fiche_retourner($1,'motif')`, [ficheSup], /réservé|autoris/i)
+const autreSiteSup = (await q1(
+  `select id from public.sites where company_id=$1 and id <> $2 limit 1`,
+  [co, siteSup])).id
+await refuse('il n’ouvre pas la fiche d’un site qu’on ne lui a pas confié',
+  `select public.ouvrir_fiche($1,$2::date)`, [autreSiteSup, jourSup], /confié/i)
+
+section('Superviseur : les permissions se règlent, et se refusent')
+
+await connecte(admin)
+ok('« Tout marquer présent » est fermé par défaut',
+   (await q1(`select public.superviseur_peut('tout_present',$1) as p`, [supId])).p === false)
+ok('« Saisir la présence » est ouvert par défaut',
+   (await q1(`select public.superviseur_peut('saisir_presence',$1) as p`, [supId])).p === true)
+
+// Le défaut global, puis l'exception du compte.
+await q1(`insert into public.superviseur_permissions (superviseur, permission, valeur, maj_par)
+          values (null,'soumettre',false,$1)`, [admin])
+ok('le défaut global ferme la soumission pour tous',
+   (await q1(`select public.superviseur_peut('soumettre',$1) as p`, [supId])).p === false)
+await q1(`insert into public.superviseur_permissions (superviseur, permission, valeur, maj_par)
+          values ($1,'soumettre',true,$2)`, [supId, admin])
+ok('… et l’exception du compte l’emporte sur le défaut',
+   (await q1(`select public.superviseur_peut('soumettre',$1) as p`, [supId])).p === true)
+
+// Fermée, la permission refuse en base — pas seulement à l'écran.
+await q1(`update public.superviseur_permissions set valeur = false
+           where superviseur = $1 and permission = 'soumettre'`, [supId])
+await connecte(supId)
+const ficheSup2 = (await q1(`select public.ouvrir_fiche($1,($2::date - 1)) as id`,
+                         [siteSup, jourSup])).id
+await q1(`select public.fiche_saisir($1,$2,null,'X',null)`, [ficheSup2, eSup])
+await refuse('une permission fermée refuse EN BASE, pas seulement à l’écran',
+  `select public.fiche_soumettre($1)`, [ficheSup2], /Désactivé par l'administrateur|Désactivé/i)
+await connecte(admin)
+await q1(`delete from public.superviseur_permissions where permission = 'soumettre'`)
 
 section('Le contrôle des blocs dit-il vrai ?')
 

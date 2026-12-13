@@ -312,7 +312,12 @@ with attendu (numero, bloc, objet, present) as (
                                    where e.archive_le is null
                                      and e.date_embauche is not null
                                      and upper(trim(e.nom_prenom))
-                                         = upper(trim(r.nom_prenom)))))
+                                         = upper(trim(r.nom_prenom))))),
+  (76, 'Espace superviseur', 'le rôle, les affectations et les fiches',
+       exists (select 1 from information_schema.tables
+                where table_schema = 'public' and table_name = 'fiches_presence')
+       and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                    where n.nspname = 'public' and p.proname = 'site_autonome'))
 )
 select numero,
        bloc,
