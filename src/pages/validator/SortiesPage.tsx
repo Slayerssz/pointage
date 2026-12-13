@@ -39,7 +39,7 @@ import { lireTout } from '../../lib/pagination'
  * Valider ne supprime personne : la fiche garde sa date de sortie, ses
  * pointages et ses bulletins de paie. Elle quitte les listes actives.
  */
-export default function SortiesPage() {
+export default function SortiesPage({ dansSortie = false }: { dansSortie?: boolean } = {}) {
   const { companyId } = useParams()
   const { profile } = useAuth()
   const { data: company } = useSociete(companyId)
@@ -165,13 +165,17 @@ export default function SortiesPage() {
   const sortieDeLEmploye = enCours.find((s) => s.employee_id === choisi) ?? null
 
   return (
-    <div className="mx-auto max-w-[104rem]">
-      <div className="mb-6">
-        <h1 className="mb-1 text-xl font-semibold text-slate-900">Sorties</h1>
-        <p className="text-sm text-slate-500">
-          Qui a quitté l’entreprise, et depuis quand.
-        </p>
-      </div>
+    <div className={dansSortie ? '' : 'mx-auto max-w-[104rem]'}>
+      {/* Dans « Sortie », le titre est déjà au-dessus : le répéter
+          ferait deux fois le même mot à deux centimètres d'écart. */}
+      {!dansSortie && (
+        <div className="mb-6">
+          <h1 className="mb-1 text-xl font-semibold text-slate-900">Sorties</h1>
+          <p className="text-sm text-slate-500">
+            Qui a quitté l’entreprise, et depuis quand.
+          </p>
+        </div>
+      )}
 
       <section>
         <h2 className="text-sm font-semibold tracking-wide text-slate-700 uppercase">

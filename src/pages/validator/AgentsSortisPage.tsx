@@ -38,7 +38,9 @@ interface AgentSorti {
   maj_le: string | null
 }
 
-export default function AgentsSortisPage() {
+export default function AgentsSortisPage(
+  { dansSortie = false }: { dansSortie?: boolean } = {},
+) {
   const { companyId } = useParams()
   const qc = useQueryClient()
   const [recherche, setRecherche] = useParamUrl('q')
@@ -93,15 +95,17 @@ export default function AgentsSortisPage() {
   const incomplets = (liste.data ?? []).filter((a) => !tout(a)).length
 
   return (
-    <div className="mx-auto max-w-5xl">
-      <div className="mb-5">
-        <h1 className="mb-1 text-xl font-semibold text-slate-900">Agents sortis</h1>
-        <p className="text-sm text-slate-500">
-          Ce qu’il reste à récupérer de ceux qui sont partis : la tenue, le solde de
-          compte légalisé, la démission légalisée. Purement informatif — rien de tout
-          cela n’empêche de valider les paiements du mois.
-        </p>
-      </div>
+    <div className={dansSortie ? '' : 'mx-auto max-w-5xl'}>
+      {!dansSortie && (
+        <div className="mb-5">
+          <h1 className="mb-1 text-xl font-semibold text-slate-900">Agents sortis</h1>
+          <p className="text-sm text-slate-500">
+            Ce qu’il reste à récupérer de ceux qui sont partis : la tenue, le solde de
+            compte légalisé, la démission légalisée. Purement informatif — rien de tout
+            cela n’empêche de valider les paiements du mois.
+          </p>
+        </div>
+      )}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex overflow-hidden rounded-lg border border-slate-300">

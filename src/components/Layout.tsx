@@ -161,9 +161,7 @@ export function ongletsDuRole(
     estAdministrateur(role)
       ? [
           { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes, principal: true },
-          { to: `/c/${companyId}/sorties`, label: 'Sorties', icon: ICONS.sorties },
-          { to: `/c/${companyId}/sortis`, label: 'Agents sortis',
-            court: 'Sortis', icon: ICONS.sortis },
+          { to: `/c/${companyId}/sortie`, label: 'Sortie', icon: ICONS.sorties },
           // Les remplaçants sont partagés par toutes les sociétés : la
           // liste est la même d'où qu'on vienne.
           { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
@@ -195,9 +193,7 @@ export function ongletsDuRole(
       : role === 'validator'
         ? [
             { to: `/c/${companyId}/employes`, label: 'Employés', icon: ICONS.employes, principal: true },
-            { to: `/c/${companyId}/sorties`, label: 'Sorties', icon: ICONS.sorties },
-            { to: `/c/${companyId}/sortis`, label: 'Agents sortis',
-              court: 'Sortis', icon: ICONS.sortis },
+            { to: `/c/${companyId}/sortie`, label: 'Sortie', icon: ICONS.sorties },
             { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
             { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
             // Le bureau couvre la paie ; l'inverse n'est pas vrai.
@@ -303,7 +299,10 @@ export default function Layout() {
     employes: 'employes', sorties: 'sorties', remplacants: 'remplacants',
     validation: 'pointage', pointage: 'pointage', paie: 'paie',
     bulletins: 'bulletins', sites: 'sites', fiches: 'fiches', notes: 'notes',
-    documents: 'documents_rh', paiements: 'paiements', sortis: 'sortis',
+    documents: 'documents_rh', paiements: 'paiements',
+    // « Sortie » porte les deux anciennes sections : la permission
+    // « sorties » continue de la commander.
+    sortie: 'sorties',
   }
   const onglets = tabs.filter((t) => {
     const code = CORRESPONDANCE[sectionDe(t.to)]

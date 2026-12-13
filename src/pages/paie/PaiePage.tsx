@@ -20,7 +20,9 @@ import {
 } from '../../lib/paie'
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
-import { useDrapeauUrl, useParamUrl, useRetourAuMemeEndroit } from '../../lib/urlEtat'
+import {
+  useDrapeauUrl, useParamUrl, usePoserParams, useRetourAuMemeEndroit,
+} from '../../lib/urlEtat'
 import OrdreVirementPrint, { type OrdreDeSite } from '../../components/OrdreVirementPrint'
 import ChoixDansLaPaie from '../../components/ChoixDansLaPaie'
 import ChoixAvantImpression from '../../components/ChoixAvantImpression'
@@ -174,6 +176,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   const [filtreSite, setFiltreSite] = useParamUrl('annexe')
   const [filtreBanque, setFiltreBanque] = useParamUrl('banque')
   const [filtrePrincipal, setFiltrePrincipal] = useParamUrl('site')
+  // Pour les réglages qui vont par deux.
+  const poserParams = usePoserParams()
   // Le virement sans R.I.B. ne part pas. On veut pouvoir sortir la
   // liste de ceux qu'il bloque, le mois où la banque les renvoie.
   const [sansRib, setSansRib] = useDrapeauUrl('srib')
@@ -367,12 +371,11 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   }, [lignes, filtreReglement])
 
   const choisirMode = (m: string) => {
-    setFiltreReglement(m === filtreReglement ? '' : m)
     // Le lieu SURVIT au changement de mode : on regarde « l'ANP », puis
     // les espèces de l'ANP, puis ses virements, sans rechoisir le site
     // trois fois. Seule la banque s'efface — elle n'a de sens que pour
-    // un versement.
-    setFiltreBanque('')
+    // un versement. Les deux ensemble, sinon l'une annule l'autre.
+    poserParams({ reg: m === filtreReglement ? '' : m, banque: '' })
   }
   const choisirSeconde = (v: string) => {
     if (filtreReglement === 'Versement') setFiltreBanque(v)
@@ -405,8 +408,17 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       ? (lignes ?? []).filter((l) => rattachementDe(l) === filtrePrincipal)
       : (lignes ?? [])
     return {
-      principaux: uniq((l) => l.site_principal_nom),
-      annexes: uniq((l) => l.site_nom, duPrincipal),
+      // LA MÊME CLÉ QUE LE FILTRE, et non la colonne brute.
+      //
+      // Le filtre compare « rattachementDe » — le site principal, ou
+      // l'annexe quand elle n'est rattachée à rien, et débarrassé des
+      // espaces de bord. Proposer ici la colonne telle quelle donnait
+      // deux listes qui ne se recouvraient pas : un nom suivi d'un
+      // espace ne correspondait à rien, et les annexes sans site
+      // principal étaient introuvables.
+      principaux: [...new Set((lignes ?? []).map(rattachementDe))]
+        .filter((v) => v && v !== '(sans site)').sort(),
+      annexes: uniq((l) => l.site_nom?.trim() ?? null, duPrincipal),
     }
   }, [lignes, filtrePrincipal])
 
@@ -892,10 +904,11 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
           <select
             value={filtrePrincipal}
             onChange={(e) => {
-              setFiltrePrincipal(e.target.value)
               // Changer de site remet l'annexe à zéro : celle d'avant
-              // n'appartient pas forcément au nouveau.
-              setFiltreSite('')
+              // n'appartient pas forcément au nouveau. LES DEUX D'UN
+              // SEUL GESTE — écrites l'une après l'autre, la seconde
+              // effaçait la première, et le filtre ne faisait rien.
+              poserParams({ site: e.target.value, annexe: '' })
             }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
           >
@@ -963,9 +976,10 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         {filtreActif && (
           <button
             onClick={() => {
-              setRecherche(''); setFiltreReglement(''); setFiltreSite('')
-              setFiltreBanque(''); setFiltrePrincipal(''); setSansRib(false)
-              setFiltreSortie(false)
+              poserParams({
+                q: '', reg: '', annexe: '', banque: '', site: '',
+                srib: '', sortis: '',
+              })
             }}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >

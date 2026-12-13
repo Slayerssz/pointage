@@ -123,7 +123,7 @@ const ENTETES: Record<string, Entete> = {
   'EXSERIA GROUPE': {
     // Le bas remonte haut : les losanges d'or et de gris du pied
     // mordent sur la page bien avant les mentions légales.
-    papier: { image: '/lettres/exseria.jpg', haut: 37, bas: 263 },
+    papier: { image: '/lettres/exseria.jpg', haut: 36, bas: 258 },
     logo: null,
     accent: '#846c24',
   },
@@ -135,6 +135,49 @@ const ENTETES: Record<string, Entete> = {
     logo: null,
     accent: '#b23a3a',
   },
+  // ── LES SOCIÉTÉS RÉCENTES ──────────────────────────────────────
+  // Leur papier est arrivé en PDF ; il est rendu à 150 points par pouce,
+  // comme les autres, et les bornes « haut » et « bas » sont mesurées
+  // sur l'image même : la première et la dernière ligne vraiment libres,
+  // reculées de trois millimètres. Le filigrane pâle du milieu passe
+  // sous le seuil — on écrit par-dessus, c'est fait pour.
+
+  // Le bandeau noir et le losange de bronze descendent bas à droite.
+  'AMARSI EVENT': {
+    papier: { image: '/lettres/amarsi-event.jpg', haut: 42, bas: 262 },
+    logo: null,
+    accent: '#8c7544',
+  },
+  // Papier sobre : le logo rond à gauche, le nom en italique, et un
+  // filet pointillé qui ferme le bandeau.
+  "AYA'S HOME NAILS & SPA": {
+    papier: { image: '/lettres/ayas-home.jpg', haut: 46, bas: 268 },
+    logo: null,
+    accent: '#334155',
+  },
+  // L'objet social tient en six lignes rouges à droite du logo : le
+  // bandeau est haut, et la bande libre commence tard.
+  'BENSLAMA IMMOBILIER & CONSTRUCTIONS': {
+    papier: { image: '/lettres/benslama-immobilier.jpg', haut: 41, bas: 267 },
+    logo: null,
+    accent: '#c0272d',
+  },
+  // Le logo bilingue, et le pied qui porte les mentions de location.
+  'MO ASSAFAE CAR': {
+    papier: { image: '/lettres/mo-assafae-car.jpg', haut: 44, bas: 259 },
+    logo: null,
+    accent: '#15317e',
+  },
+  // Le bandeau le plus léger du groupe : un filet et le nom. La bande
+  // libre y est donc la plus grande.
+  'TRAITEUR JANNAT': {
+    // Mesuré à 30, reculé à 36 : le plateau doré du logo descend un peu
+    // plus bas que le texte, et le document venait s'y poser.
+    papier: { image: '/lettres/traiteur-jannat.jpg', haut: 36, bas: 274 },
+    logo: null,
+    accent: '#b3272d',
+  },
+
   // Le logo porte « MEGAINTER », la base « MEGANTER » : c'est bien la même société.
   'MEGAINTER SERVICE MAROC': {
     papier: { image: '/lettres/meganter-service-maroc.jpg', haut: 56, bas: 274 },
@@ -195,6 +238,13 @@ const ALIAS: Record<string, string> = {
   'VIGILMA GARD': 'VIGILMA GARD MAROC',
   EXSERIA: 'EXSERIA GROUPE',
   'TRAITEUR AYA SARL': 'TRAITEUR AYA',
+  // Les sociétés récentes, telles que la base les nomme.
+  'AMARSI EVENT SARL': 'AMARSI EVENT',
+  'TRAITEUR JANNAT SARL': 'TRAITEUR JANNAT',
+  'M O ASSAFAE CAR': 'MO ASSAFAE CAR',
+  'ASSAFAE CAR': 'MO ASSAFAE CAR',
+  "AYA S HOME": "AYA'S HOME NAILS & SPA",
+  'BENSLAMA IMMOBILIER': 'BENSLAMA IMMOBILIER & CONSTRUCTIONS',
 }
 
 const PAR_CLE = new Map(Object.entries(ENTETES).map(([k, v]) => [cle(k), v]))

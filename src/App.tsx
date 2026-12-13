@@ -7,13 +7,12 @@ import CompanySelectPage from './pages/CompanySelectPage'
 import AgentPointagePage from './pages/agent/AgentPointagePage'
 import ValidationPage from './pages/validator/ValidationPage'
 import EmployesPage from './pages/validator/EmployesPage'
-import SortiesPage from './pages/validator/SortiesPage'
 import RemplacantsPage from './pages/validator/RemplacantsPage'
 import FichesPointagePage from './pages/validator/FichesPointagePage'
 import NotesPage from './pages/NotesPage'
 import DocumentsRhPage from './pages/rh/DocumentsRhPage'
 import PaiementsPage from './pages/paie/PaiementsPage'
-import AgentsSortisPage from './pages/validator/AgentsSortisPage'
+import SortiePage from './pages/validator/SortiePage'
 import ReglagesPage from './pages/ReglagesPage'
 import { useReglages } from './lib/reglages'
 import ParametresPage from './pages/admin/ParametresPage'
@@ -156,13 +155,22 @@ export default function App() {
                   </RequireRole>
                 }
               />
+              {/* UNE SEULE SECTION « SORTIE », deux fenêtres dedans.
+                  Les deux anciennes adresses y mènent, chacune sur sa
+                  fenêtre : un lien d'il y a six mois, un bouton
+                  « retour » d'un autre écran, un signet — tout retombe
+                  au bon endroit plutôt que sur une page morte. */}
               <Route
-                path="sorties"
+                path="sortie"
                 element={
-                  <RequireRole roles={['validator', 'admin']}>
-                    <SortiesPage />
+                  <RequireRole roles={['validator', 'paie', 'rh', 'admin']}>
+                    <SortiePage />
                   </RequireRole>
                 }
+              />
+              <Route
+                path="sorties"
+                element={<Navigate to="../sortie?vue=sorties" replace />}
               />
               <Route
                 path="remplacants"
@@ -200,14 +208,9 @@ export default function App() {
                   </RequireRole>
                 }
               />
-              {/* Ce qu'il reste à récupérer de ceux qui sont partis. */}
               <Route
                 path="sortis"
-                element={
-                  <RequireRole roles={['validator', 'paie', 'rh', 'admin']}>
-                    <AgentsSortisPage />
-                  </RequireRole>
-                }
+                element={<Navigate to="../sortie?vue=sortis" replace />}
               />
               {/* Les réglages du poste : ouverts à tout le monde. Ce
                   n'est pas de la gestion, c'est du confort. */}

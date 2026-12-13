@@ -605,16 +605,33 @@ const { enteteDe, entreprisesAvecEntete } = await import(
   'data:text/javascript;base64,' + Buffer.from(codeEntetes).toString('base64'))
 
 const SOCIETES = entreprisesAvecEntete()
-ok('les douze sociétés ont un en-tête',
-   SOCIETES.length === 12 && SOCIETES.every((s) => enteteDe(s).accent),
+// Le nombre n'est pas écrit en dur : une société de plus ne doit pas
+// faire échouer la vérification, elle doit seulement être complète.
+ok(`les ${SOCIETES.length} sociétés ont un en-tête`,
+   SOCIETES.length >= 17 && SOCIETES.every((s) => enteteDe(s).accent),
    `${SOCIETES.length} société(s)`)
-// Traiteur Aya et Exseria sont arrivées avec leur papier mais sans logo
-// en fichier propre : leur en-tête tient sur leur seule couleur.
-ok('dix d’entre elles ont leur logo',
+// Plusieurs sont arrivées avec leur papier mais sans logo en fichier
+// propre : leur en-tête tient sur leur seule couleur.
+ok('celles qui ont un logo l’ont bien',
    SOCIETES.filter((s) => enteteDe(s).logo !== null).length === 10,
    SOCIETES.filter((s) => enteteDe(s).logo === null).join(' · '))
-ok('les douze accents sont distincts',
-   new Set(SOCIETES.map((s) => enteteDe(s).accent)).size === 12)
+// CHACUNE A SON PAPIER. C'est lui qui porte l'en-tête sur les ordres de
+// virement : une société sans papier sortirait sur une feuille blanche.
+const sansPapier = SOCIETES.filter((s) => !enteteDe(s).papier)
+ok('chaque société a son papier à en-tête', sansPapier.length === 0,
+   sansPapier.join(' · '))
+// Le papier doit pointer sur un fichier qui existe, et la bande libre
+// être dans le bon sens.
+const papiersCasses = SOCIETES.filter((s) => {
+  const p = enteteDe(s).papier
+  return !p || !fs.existsSync('public' + p.image)
+    || !(p.haut > 0 && p.bas > p.haut && p.bas < 297)
+})
+ok('… qui existe, avec une bande libre cohérente', papiersCasses.length === 0,
+   papiersCasses.join(' · '))
+ok('les accents sont distincts',
+   new Set(SOCIETES.map((s) => enteteDe(s).accent)).size === SOCIETES.length,
+   String(new Set(SOCIETES.map((s) => enteteDe(s).accent)).size))
 ok('la casse et les accents n’empêchent pas la correspondance',
    enteteDe('groupe triple a').accent === '#94040d'
    && enteteDe('Éden Vert Service').accent === '#366d81')

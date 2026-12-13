@@ -30,6 +30,10 @@ export default function DocumentsRhPage() {
   const { companyId } = useParams()
   const { data: company } = useSociete(companyId)
   const [doc, setDoc] = useState<DocumentRh | null>(null)
+  // Le choix du document : une recherche et un filtre de langue. Quatre
+  // modèles tiennent à l'œil ; vingt, non — et c'est là qu'on va.
+  const [rechercheDoc, setRechercheDoc] = useState('')
+  const [langue, setLangue] = useState<'' | 'fr' | 'ar'>('')
   const [recherche, setRecherche] = useState('')
   const [avecSortis, setAvecSortis] = useState(true)
   const [choisi, setChoisi] = useState<Employee | null>(null)
@@ -46,6 +50,18 @@ export default function DocumentsRhPage() {
       .order('id', { ascending: true })
       .range(de, a)),
   })
+
+  /**
+   * Les documents proposés : la recherche porte sur le libellé ET sur
+   * ce à quoi il sert — on cherche « démission » aussi bien que
+   * « استقالة », et « solde » retrouve le reçu.
+   */
+  const qd = rechercheDoc.trim().toLowerCase()
+  const documents = useMemo(() => DOCUMENTS_RH.filter((d) =>
+    (!langue || d.langue === langue)
+    && (!qd || d.libelle.toLowerCase().includes(qd)
+      || d.aQuoi.toLowerCase().includes(qd)
+      || d.cle.includes(qd))), [qd, langue])
 
   const q = recherche.trim().toLowerCase()
   const liste = useMemo(() => (employes.data ?? [])
@@ -71,8 +87,43 @@ export default function DocumentsRhPage() {
       </div>
 
       {/* ── Le document ── */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          value={rechercheDoc}
+          onChange={(e) => setRechercheDoc(e.target.value)}
+          placeholder="Chercher un document…"
+          className="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm"
+        />
+        <div className="flex overflow-hidden rounded-lg border border-slate-300">
+          {([['', 'Toutes langues'], ['fr', 'Français'], ['ar', 'العربية']] as const)
+            .map(([v, libelle]) => (
+              <button
+                key={v || 'tout'}
+                onClick={() => setLangue(v)}
+                className={`px-3 py-2 text-sm font-medium ${
+                  langue === v
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {libelle}
+              </button>
+            ))}
+        </div>
+        <span className="ml-auto text-sm text-slate-500">
+          {documents.length} document(s)
+        </span>
+      </div>
+
+      {documents.length === 0 && (
+        <div className="mb-6">
+          <EmptyState>Aucun document ne correspond à cette recherche.</EmptyState>
+        </div>
+      )}
+
       <ul className="mb-6 grid gap-2 sm:grid-cols-2">
-        {DOCUMENTS_RH.map((d) => {
+        {documents.map((d) => {
           const actif = doc?.cle === d.cle
           return (
             <li key={d.cle}>

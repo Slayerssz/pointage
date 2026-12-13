@@ -36,6 +36,42 @@ export function useParamUrl(
   return [valeur, poser]
 }
 
+/**
+ * PLUSIEURS RÉGLAGES D'UN SEUL GESTE.
+ *
+ * ────────────────────────────────────────────────────────────────────
+ * LE PIÈGE, ET POURQUOI « LE FILTRE DES SITES PRINCIPAUX NE MARCHE PAS »
+ *
+ * Choisir un site principal fait deux choses : poser le site, et
+ * remettre l'annexe à zéro — celle d'avant n'appartient pas forcément
+ * au nouveau. Écrites l'une après l'autre, ces deux lignes :
+ *
+ *     setFiltrePrincipal(x)   // écrit ?site=x
+ *     setFiltreSite('')       // efface ?annexe
+ *
+ * partent toutes deux de l'adresse TELLE QU'ELLE ÉTAIT AVANT le clic :
+ * la seconde ne voit pas le « site=x » que la première vient de poser,
+ * et l'écrase en réécrivant l'adresse sans lui. Résultat : on choisit
+ * un site, et il ne se passe rien.
+ *
+ * D'où ce poseur : il applique tous les changements à la même copie, et
+ * n'écrit l'adresse qu'une fois.
+ * ────────────────────────────────────────────────────────────────────
+ */
+export function usePoserParams(): (suite: Record<string, string>) => void {
+  const [, setParams] = useSearchParams()
+  return useCallback((suite: Record<string, string>) => {
+    setParams((p) => {
+      const suivant = new URLSearchParams(p)
+      for (const [cle, v] of Object.entries(suite)) {
+        if (!v) suivant.delete(cle)
+        else suivant.set(cle, v)
+      }
+      return suivant
+    }, { replace: true })
+  }, [setParams])
+}
+
 /** Le même, pour une case à cocher. */
 export function useDrapeauUrl(cle: string): [boolean, (v: boolean) => void] {
   const [brut, poser] = useParamUrl(cle, '')

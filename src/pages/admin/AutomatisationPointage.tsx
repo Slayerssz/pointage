@@ -8,6 +8,7 @@ import { formatDateFr } from '../../lib/dates'
 import { useSites, useSitesPrincipaux } from '../../lib/queries'
 import { lireTout } from '../../lib/pagination'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { messageErreur } from '../../lib/erreurBase'
 
 /**
  * L'AUTOMATISATION DE POINTAGE.
@@ -135,8 +136,14 @@ export function Automatisations() {
       </div>
 
       {liste.isLoading && <Spinner label="Chargement…" />}
-      {liste.error && <ErrorNote>{(liste.error as Error).message}</ErrorNote>}
-      {supprimer.error && <ErrorNote>{(supprimer.error as Error).message}</ErrorNote>}
+      {/* L'erreur de lecture, dite en clair : une fonction absente est
+          un bloc SQL qui n'a pas été lancé, pas une panne de l'écran. */}
+      {liste.error && (
+        <div className="mb-4">
+          <ErrorNote>{messageErreur(liste.error as Error)}</ErrorNote>
+        </div>
+      )}
+      {supprimer.error && <ErrorNote>{messageErreur(supprimer.error as Error)}</ErrorNote>}
       {!liste.isLoading && (liste.data ?? []).length === 0 && (
         <EmptyState>Aucune automatisation. Créez-en une.</EmptyState>
       )}
@@ -298,7 +305,7 @@ function FicheAutomatisation({
         </div>
 
         {enregistrer.error && (
-          <div className="mb-3"><ErrorNote>{(enregistrer.error as Error).message}</ErrorNote></div>
+          <div className="mb-3"><ErrorNote>{messageErreur(enregistrer.error as Error)}</ErrorNote></div>
         )}
 
         <div className="flex justify-end gap-2">
@@ -487,10 +494,10 @@ export function AgentsAutomatises() {
       {liste.isLoading && <Spinner label="Chargement…" />}
       {liste.error && (
         <div className="mb-4">
-          <ErrorNote>Liste illisible : {(liste.error as Error).message}</ErrorNote>
+          <ErrorNote>Liste illisible : {messageErreur(liste.error as Error)}</ErrorNote>
         </div>
       )}
-      {agir.error && <ErrorNote>{(agir.error as Error).message}</ErrorNote>}
+      {agir.error && <ErrorNote>{messageErreur(agir.error as Error)}</ErrorNote>}
       {compte && (
         <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
           {compte}
@@ -772,7 +779,7 @@ function AutomatiserQuelquun({
         )}
 
         {poser.error && (
-          <div className="mb-3"><ErrorNote>{(poser.error as Error).message}</ErrorNote></div>
+          <div className="mb-3"><ErrorNote>{messageErreur(poser.error as Error)}</ErrorNote></div>
         )}
 
         <div className="flex justify-end gap-2">
