@@ -166,6 +166,8 @@ export function ongletsDuRole(
           // liste est la même d'où qu'on vienne.
           { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
           { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
+          { to: `/c/${companyId}/fiches-superviseurs`, label: 'Fiches superviseurs',
+            court: 'Fiches sup.', icon: ICONS.fiches },
           { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
           { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
             court: 'Paiements', icon: ICONS.paiements },
@@ -182,6 +184,8 @@ export function ongletsDuRole(
           { to: `/c/${companyId}/feries`, label: 'Jours fériés', icon: ICONS.feries },
           { to: `/c/${companyId}/entreprises`, label: 'Entreprises', icon: ICONS.entreprises },
           { to: `/c/${companyId}/utilisateurs`, label: 'Utilisateurs', icon: ICONS.users },
+          { to: `/c/${companyId}/superviseurs`, label: 'Superviseurs',
+            icon: ICONS.remplacants },
           // Analytics en dernier : c'est l'écran le plus sensible
           { to: `/c/${companyId}/analytics`, label: 'Analytics', icon: ICONS.analytics },
           ...(auDessus
@@ -196,6 +200,8 @@ export function ongletsDuRole(
             { to: `/c/${companyId}/sortie`, label: 'Sortie', icon: ICONS.sorties },
             { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
             { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
+            { to: `/c/${companyId}/fiches-superviseurs`, label: 'Fiches superviseurs',
+              court: 'Fiches sup.', icon: ICONS.fiches },
             // Le bureau couvre la paie ; l'inverse n'est pas vrai.
             { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
             { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
@@ -303,6 +309,7 @@ export default function Layout() {
     // « Sortie » porte les deux anciennes sections : la permission
     // « sorties » continue de la commander.
     sortie: 'sorties',
+    superviseurs: 'superviseurs', 'fiches-superviseurs': 'fiches_superviseurs',
   }
   const onglets = tabs.filter((t) => {
     const code = CORRESPONDANCE[sectionDe(t.to)]

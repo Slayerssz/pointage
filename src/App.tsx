@@ -14,6 +14,8 @@ import DocumentsRhPage from './pages/rh/DocumentsRhPage'
 import PaiementsPage from './pages/paie/PaiementsPage'
 import SortiePage from './pages/validator/SortiePage'
 import ReglagesPage from './pages/ReglagesPage'
+import SuperviseursPage from './pages/admin/SuperviseursPage'
+import FichesSuperviseursPage from './pages/validator/FichesSuperviseursPage'
 import EspaceSuperviseur from './pages/superviseur/EspaceSuperviseur'
 import { estSuperviseur } from './lib/superviseur'
 import AccueilSuperviseur from './pages/superviseur/AccueilSuperviseur'
@@ -252,6 +254,24 @@ export default function App() {
               <Route
                 path="sortis"
                 element={<Navigate to="../sortie?vue=sortis" replace />}
+              />
+              {/* L'espace superviseur, vu du bureau : qui l'on a
+                  confié à qui, et les fiches à vérifier. */}
+              <Route
+                path="superviseurs"
+                element={
+                  <RequireRole roles={['admin']}>
+                    <SuperviseursPage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="fiches-superviseurs"
+                element={
+                  <RequireRole roles={['validator', 'rh', 'paie', 'admin']}>
+                    <FichesSuperviseursPage />
+                  </RequireRole>
+                }
               />
               {/* Les réglages du poste : ouverts à tout le monde. Ce
                   n'est pas de la gestion, c'est du confort. */}

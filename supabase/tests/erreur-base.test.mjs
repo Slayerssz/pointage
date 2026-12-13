@@ -35,6 +35,12 @@ ok('une fonction du bloc 74 nomme le bloc 74',
    messageErreur({ code: 'PGRST202',
      message: 'Could not find the function public.enroler_sous_automatisation_du_site' })
      .includes('BLOC 74'))
+ok('une fonction de l’espace superviseur nomme le bloc 76',
+   messageErreur({ code: 'PGRST202',
+     message: 'Could not find the function public.fiche_verifier' }).includes('BLOC 76'))
+ok('… et celle de son administration, le bloc 77',
+   messageErreur({ code: 'PGRST202',
+     message: 'Could not find the function public.liste_superviseurs' }).includes('BLOC 77'))
 ok('une fonction du bloc 72 aussi',
    messageErreur({ code: 'PGRST202',
      message: 'Could not find the function public.checklist_paiement' })

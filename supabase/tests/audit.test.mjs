@@ -4561,6 +4561,105 @@ await refuse('une permission fermée refuse EN BASE, pas seulement à l’écran
 await connecte(admin)
 await q1(`delete from public.superviseur_permissions where permission = 'soumettre'`)
 
+// ═══════ AFFECTER, RÉGLER, VÉRIFIER (BLOC 77) ═══════
+section('Superviseur : l’administration et la file du bureau')
+
+await connecte(admin)
+const sup2 = await compte('superviseur2', 'superviseur')
+const spAff = (await q1(`select public.creer_site_principal($1,'SITE A CONFIER') as id`,
+                        [co])).id
+const annexeA = (await q1(`select public.creer_annexe($1,'PORTE A') as id`, [spAff])).id
+const annexeB = (await q1(`select public.creer_annexe($1,'PORTE B') as id`, [spAff])).id
+
+// AFFECTER UN SITE ENTIER emporte ses annexes, présentes et futures.
+// Depuis l'avant-veille : il y a ainsi un « hier » où il était déjà
+// responsable, pour éprouver que le retrait ne réécrit pas le passé.
+await q1(`select public.affecter_superviseur_site($1, null, $2, ($3::date - 2))`,
+         [sup2, spAff, jourSup])
+ok('affecter le site entier rend ses annexes autonomes',
+   (await q1(`select public.site_autonome($1) as s`, [annexeA])).s === sup2
+   && (await q1(`select public.site_autonome($1) as s`, [annexeB])).s === sup2)
+const annexeC = (await q1(`select public.creer_annexe($1,'PORTE C') as id`, [spAff])).id
+ok('… y compris une annexe créée APRÈS l’affectation',
+   (await q1(`select public.site_autonome($1) as s`, [annexeC])).s === sup2)
+ok('… et la société lui est confiée au passage',
+   num((await q1(`select count(*) n from public.superviseur_societes
+                   where superviseur=$1 and company_id=$2 and jusqu_au is null`,
+                 [sup2, co])).n) === 1)
+
+// RETIRER FERME, n'efface pas : le passé doit rester lisible.
+const affSup = (await rows(`select * from public.affectations_superviseur($1)`, [sup2]))[0]
+await q1(`select public.retirer_superviseur_site($1)`, [affSup.id])
+ok('retirer rend le site traditionnel',
+   (await q1(`select public.site_autonome($1) as s`, [annexeA])).s === null)
+ok('… mais la ligne reste, fermée, pour que le passé se relise',
+   num((await q1(`select count(*) n from public.superviseur_sites
+                   where superviseur=$1 and jusqu_au is not null`, [sup2])).n) === 1)
+ok('… et hier, il en était encore responsable',
+   (await q1(`select public.site_autonome($1, ($2::date - 1)) as s`,
+             [annexeA, jourSup])).s === sup2)
+
+// LES PERMISSIONS : défaut, global, propre.
+await q1(`select public.regler_permission_superviseur('tout_present','oui',null)`)
+ok('le réglage global ouvre pour tous',
+   (await q1(`select public.superviseur_peut('tout_present',$1) as p`, [sup2])).p === true)
+await q1(`select public.regler_permission_superviseur('tout_present','non',$1)`, [sup2])
+ok('… et l’exception du compte referme pour lui seul',
+   (await q1(`select public.superviseur_peut('tout_present',$1) as p`, [sup2])).p === false
+   && (await q1(`select public.superviseur_peut('tout_present',$1) as p`, [supId])).p === true)
+await q1(`select public.regler_permission_superviseur('tout_present','herite',$1)`, [sup2])
+ok('« hérite » rend la main au réglage global',
+   (await q1(`select public.superviseur_peut('tout_present',$1) as p`, [sup2])).p === true)
+await q1(`select public.regler_permission_superviseur('tout_present','herite',null)`)
+
+const tableauPerms = await rows(`select * from public.permissions_superviseur($1)`, [sup2])
+ok('le tableau des permissions rend les treize lignes', tableauPerms.length === 13,
+   String(tableauPerms.length))
+
+await refuse('une permission inventée est refusée',
+  `select public.regler_permission_superviseur('voler','oui',null)`, [],
+  /inconnue/i)
+await connecte(bureau)
+await refuse('le bureau ne règle pas les permissions',
+  `select public.regler_permission_superviseur('soumettre','non',null)`, [],
+  /réservé|autoris/i)
+await refuse('… ni n’affecte un site',
+  `select public.affecter_superviseur_site($1,$2,null,null)`, [sup2, annexeA],
+  /réservé|autoris/i)
+
+// LA FILE DU BUREAU, et les fiches manquantes.
+const fileSup = await rows(`select * from public.fiches_a_verifier($1,$2::date,null)`,
+                        [co, jourSup])
+ok('la file montre la fiche vérifiée du jour',
+   fileSup.some((f) => f.statut === 'verifiee'), String(fileSup.length))
+ok('… avec le compte des pointés',
+   fileSup.every((f) => f.agents !== null && f.pointes !== null))
+
+const detailFiche = await rows(`select * from public.fiche_detail($1)`, [ficheSup])
+ok('le détail rend les lignes de la fiche', detailFiche.length >= 1)
+ok('… avec le nom de l’agent', detailFiche[0].nom_prenom !== null)
+
+// Un site autonome sans fiche soumise : c'est ce qu'on ne pense pas à
+// regarder, et c'est ce qui coûte cher.
+await connecte(admin)
+await q1(`select public.affecter_superviseur_site($1, null, $2, null)`, [sup2, spAff])
+await connecte(bureau)
+const fichesManquantes = await rows(`select * from public.fiches_manquantes($1,$2::date)`,
+                              [co, jourSup])
+ok('les fiches manquantes nomment les sites sans rien de soumis',
+   fichesManquantes.some((m) => m.site_id === annexeA), String(fichesManquantes.length))
+ok('… avec leur superviseur',
+   fichesManquantes.every((m) => m.superviseur_nom !== null))
+
+// Remplacer un superviseur par un autre : le geste du départ.
+await connecte(admin)
+const reprisSup = num((await q1(`select public.remplacer_superviseur($1,$2,null) as n`,
+                             [sup2, supId])).n)
+ok('on reprend les sites de l’un pour les donner à l’autre', reprisSup >= 1,
+   String(reprisSup))
+ok('… et c’est le nouveau qui en répond',
+   (await q1(`select public.site_autonome($1) as s`, [annexeA])).s === supId)
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle
