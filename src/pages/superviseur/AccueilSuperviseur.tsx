@@ -91,7 +91,11 @@ export default function AccueilSuperviseur() {
           return (
             <li key={s.site_id}>
               <Link
-                to={`fiche/${s.site_id}`}
+                /* Chemin ABSOLU : « fiche/… » se lisait depuis
+                   « /superviseur/accueil » et visait
+                   « /superviseur/accueil/fiche/… », qui n'existe pas —
+                   on retombait sur l'accueil sans rien comprendre. */
+                to={`/superviseur/fiche/${s.site_id}`}
                 className="block rounded-2xl border border-slate-200 bg-white p-4 active:border-emerald-400"
               >
                 <div className="flex items-start gap-3">

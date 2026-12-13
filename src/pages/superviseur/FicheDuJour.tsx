@@ -130,7 +130,7 @@ export default function FicheDuJour() {
     <div className="pb-28">
       <header className="mb-3">
         <button
-          onClick={() => naviguer('../accueil')}
+          onClick={() => naviguer('/superviseur/accueil')}
           className="mb-2 text-sm font-medium text-slate-500"
         >
           ← Mes sites
