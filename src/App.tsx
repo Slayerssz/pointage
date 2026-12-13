@@ -14,6 +14,12 @@ import DocumentsRhPage from './pages/rh/DocumentsRhPage'
 import PaiementsPage from './pages/paie/PaiementsPage'
 import SortiePage from './pages/validator/SortiePage'
 import ReglagesPage from './pages/ReglagesPage'
+import EspaceSuperviseur from './pages/superviseur/EspaceSuperviseur'
+import { estSuperviseur } from './lib/superviseur'
+import AccueilSuperviseur from './pages/superviseur/AccueilSuperviseur'
+import FicheDuJour from './pages/superviseur/FicheDuJour'
+import NotesSuperviseur from './pages/superviseur/NotesSuperviseur'
+import CompteSuperviseur from './pages/superviseur/CompteSuperviseur'
 import { useReglages } from './lib/reglages'
 import ParametresPage from './pages/admin/ParametresPage'
 import AnalyticsPage from './pages/admin/AnalyticsPage'
@@ -95,6 +101,21 @@ function RequireRole({ roles, children }: { roles: UserRole[]; children: React.R
   return <>{children}</>
 }
 
+/**
+ * OÙ L'ON ATTERRIT EN ENTRANT.
+ *
+ * Le superviseur n'a rien à faire dans le choix d'une société : son
+ * espace lui montre déjà les sites qu'on lui a confiés, et la société
+ * vient avec eux. Tous les autres gardent l'écran d'avant, au mot près.
+ */
+function AccueilSelonLeRole() {
+  const { profile } = useAuth()
+  if (profile && estSuperviseur(profile.role)) {
+    return <Navigate to="/superviseur/accueil" replace />
+  }
+  return <CompanySelectPage />
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -106,10 +127,30 @@ export default function App() {
               path="/"
               element={
                 <RequireAuth>
-                  <CompanySelectPage />
+                  <AccueilSelonLeRole />
                 </RequireAuth>
               }
             />
+            {/* ── L'ESPACE SUPERVISEUR ──
+                Un groupe de routes à part, avec sa propre mise en page,
+                faite pour un téléphone. Les écrans de bureau ne savent
+                rien de celui-ci, et celui-ci ne touche à aucun d'eux :
+                les deux tournent en même temps sans se gêner. */}
+            <Route
+              path="/superviseur"
+              element={
+                <RequireAuth>
+                  <EspaceSuperviseur />
+                </RequireAuth>
+              }
+            >
+              <Route index element={<Navigate to="accueil" replace />} />
+              <Route path="accueil" element={<AccueilSuperviseur />} />
+              <Route path="fiche/:siteId" element={<FicheDuJour />} />
+              <Route path="notes" element={<NotesSuperviseur />} />
+              <Route path="compte" element={<CompteSuperviseur />} />
+            </Route>
+
             <Route
               path="/c/:companyId"
               element={

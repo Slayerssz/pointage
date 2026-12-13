@@ -1,0 +1,318 @@
+import { useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../../lib/supabase'
+import { formatDateFr } from '../../lib/dates'
+import { messageErreur } from '../../lib/erreurBase'
+import {
+  COULEUR_STATUT, LIBELLE_STATUT, useAujourdhui, useMesPermissions,
+  type StatutFiche,
+} from '../../lib/superviseur'
+import { ErrorNote, Spinner } from '../../components/ui'
+
+/**
+ * LA FICHE DU JOUR — CE QUI REMPLACE LE PAPIER.
+ *
+ * Une ligne par agent, deux gros boutons : Présent, Absent. Le reste
+ * des lettres — malade, congé, repos — est derrière « Plus », parce
+ * qu'on s'en sert dix fois moins souvent et qu'un écran de téléphone
+ * n'a pas de place à gaspiller.
+ *
+ * CHAQUE TAPE PART TOUT DE SUITE EN BASE. Il n'y a pas de bouton
+ * « enregistrer » à oublier, pas de brouillon perdu si le téléphone
+ * s'éteint. Le réseau tombe au mauvais moment : la ligne le dit, et
+ * l'on retape.
+ *
+ * ON NE SOUMET PAS UNE FICHE À MOITIÉ FAITE : une case vide veut dire
+ * « pas encore pointé », et celui qui la relira dans un mois y verrait
+ * une absence.
+ */
+const PRINCIPAUX = [
+  { code: 'X', libelle: 'Présent', couleur: 'bg-emerald-600 text-white' },
+  { code: 'A', libelle: 'Absent', couleur: 'bg-red-600 text-white' },
+]
+const AUTRES = [
+  { code: 'R', libelle: 'Repos' },
+  { code: 'M', libelle: 'Malade' },
+  { code: 'C', libelle: 'Congé' },
+  { code: 'XX', libelle: 'Double garde' },
+  { code: 'X05', libelle: 'Demi-journée' },
+  { code: 'X15', libelle: 'Journée et demie' },
+  { code: 'RT', libelle: 'Repos travaillé' },
+  { code: 'XF', libelle: 'Férié travaillé' },
+]
+
+interface LigneFiche {
+  fiche_id: string | null
+  statut: StatutFiche
+  motif_retour: string | null
+  verrouillee: boolean
+  employee_id: string
+  nom_prenom: string
+  matricule: number | null
+  qualification: string | null
+  type_garde: string | null
+  remarque: string | null
+  remplace_par: string | null
+  ligne_id: string | null
+}
+
+export default function FicheDuJour() {
+  const { siteId } = useParams()
+  const naviguer = useNavigate()
+  const qc = useQueryClient()
+  const { data: jour } = useAujourdhui()
+  const { data: permissions } = useMesPermissions()
+  const [recherche, setRecherche] = useState('')
+  const [plus, setPlus] = useState<string | null>(null)
+  const [remarqueDe, setRemarqueDe] = useState<string | null>(null)
+
+  const fiche = useQuery({
+    queryKey: ['fiche-du-jour', siteId, jour],
+    enabled: Boolean(siteId && jour),
+    queryFn: async (): Promise<LigneFiche[]> => {
+      const { data, error } = await supabase.rpc('fiche_du_jour', {
+        p_site: siteId, p_jour: jour,
+      })
+      if (error) throw error
+      return (data ?? []) as LigneFiche[]
+    },
+  })
+
+  const lignes = fiche.data ?? []
+  const entete = lignes[0]
+  const statut: StatutFiche = entete?.statut ?? 'non_commencee'
+  const fige = statut === 'soumise' || statut === 'verifiee' || Boolean(entete?.verrouillee)
+
+  const pointes = lignes.filter((l) => l.type_garde).length
+  const presents = lignes.filter((l) => l.type_garde && l.type_garde !== 'A'
+    && l.type_garde !== 'R').length
+  const absents = lignes.filter((l) => l.type_garde === 'A').length
+  const reste = lignes.length - pointes
+
+  const saisir = useMutation({
+    mutationFn: async (
+      { employee, type, remarque }: { employee: string; type: string; remarque?: string },
+    ) => {
+      const { data: fid, error: e1 } = await supabase.rpc('ouvrir_fiche', {
+        p_site: siteId, p_jour: jour,
+      })
+      if (e1) throw e1
+      const { error } = await supabase.rpc('fiche_saisir', {
+        p_fiche: fid, p_employee: employee, p_remplacant: null,
+        p_type: type, p_remarque: remarque ?? null,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] }),
+  })
+
+  const soumettre = useMutation({
+    mutationFn: async () => {
+      if (!entete?.fiche_id) throw new Error('Rien n’a encore été saisi.')
+      const { error } = await supabase.rpc('fiche_soumettre', { p_fiche: entete.fiche_id })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] })
+      qc.invalidateQueries({ queryKey: ['superviseur-etat-fiches'] })
+    },
+  })
+
+  const q = recherche.trim().toLowerCase()
+  const visibles = useMemo(() => lignes.filter((l) =>
+    !q || l.nom_prenom.toLowerCase().includes(q)
+    || String(l.matricule ?? '').includes(q)), [lignes, q])
+
+  const peut = (cle: string) => permissions?.[cle] !== false
+
+  return (
+    <div className="pb-28">
+      <header className="mb-3">
+        <button
+          onClick={() => naviguer('../accueil')}
+          className="mb-2 text-sm font-medium text-slate-500"
+        >
+          ← Mes sites
+        </button>
+        <div className="flex items-start gap-2">
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold text-slate-900">
+            {jour ? formatDateFr(jour) : '…'}
+          </h1>
+          <span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-semibold ${
+            COULEUR_STATUT[statut]
+          }`}>
+            {LIBELLE_STATUT[statut]}
+          </span>
+        </div>
+      </header>
+
+      {statut === 'retournee' && entete?.motif_retour && (
+        <div className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3">
+          <p className="text-sm font-semibold text-red-900">Fiche retournée</p>
+          <p className="mt-0.5 text-sm text-red-800">{entete.motif_retour}</p>
+        </div>
+      )}
+
+      {/* Les trois comptes, collés en haut : on les lit sans réfléchir. */}
+      <div className="sticky top-0 z-10 -mx-4 mb-3 grid grid-cols-3 gap-px border-y border-slate-200 bg-slate-200 px-0">
+        {[['Présents', presents, 'text-emerald-700'],
+          ['Absents', absents, 'text-red-700'],
+          ['Non pointés', reste, reste > 0 ? 'text-amber-700' : 'text-slate-400']]
+          .map(([libelle, n, couleur]) => (
+          <div key={String(libelle)} className="bg-white px-2 py-2 text-center">
+            <span className={`block text-xl font-semibold tabular-nums ${couleur}`}>{n}</span>
+            <span className="block text-[11px] text-slate-500">{libelle}</span>
+          </div>
+        ))}
+      </div>
+
+      <input
+        type="search"
+        value={recherche}
+        onChange={(e) => setRecherche(e.target.value)}
+        placeholder="Chercher un agent…"
+        className="mb-3 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
+      />
+
+      {fiche.isLoading && <Spinner label="Chargement…" />}
+      {fiche.error && <ErrorNote>{messageErreur(fiche.error as Error)}</ErrorNote>}
+      {saisir.error && (
+        <div className="mb-3"><ErrorNote>{messageErreur(saisir.error as Error)}</ErrorNote></div>
+      )}
+
+      <ul className="space-y-2">
+        {visibles.map((l) => (
+          <li key={l.employee_id} className="rounded-2xl border border-slate-200 bg-white p-3">
+            <div className="mb-2 flex items-start gap-2">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-base font-medium text-slate-900">
+                  {l.nom_prenom}
+                </span>
+                <span className="block truncate text-xs text-slate-500">
+                  {l.matricule ?? '—'}{l.qualification ? ` · ${l.qualification}` : ''}
+                </span>
+                {l.remarque && (
+                  <span className="mt-1 block text-xs text-slate-600">« {l.remarque} »</span>
+                )}
+              </span>
+              {l.type_garde && (
+                <span className="shrink-0 rounded-lg bg-slate-900 px-2.5 py-1 text-sm font-bold text-white">
+                  {l.type_garde}
+                </span>
+              )}
+            </div>
+
+            {!fige && peut('saisir_presence') && (
+              <div className="flex flex-wrap gap-2">
+                {PRINCIPAUX.map((p) => (
+                  <button
+                    key={p.code}
+                    onClick={() => saisir.mutate({ employee: l.employee_id, type: p.code })}
+                    disabled={saisir.isPending}
+                    className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold disabled:opacity-50 ${
+                      l.type_garde === p.code ? p.couleur : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {p.libelle}
+                  </button>
+                ))}
+                <button
+                  onClick={() => setPlus(plus === l.employee_id ? null : l.employee_id)}
+                  className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-700"
+                >
+                  Plus
+                </button>
+              </div>
+            )}
+
+            {plus === l.employee_id && !fige && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {AUTRES.map((a) => (
+                  <button
+                    key={a.code}
+                    onClick={() => {
+                      saisir.mutate({ employee: l.employee_id, type: a.code })
+                      setPlus(null)
+                    }}
+                    className={`min-h-10 rounded-lg px-3 text-sm font-medium ${
+                      l.type_garde === a.code
+                        ? 'bg-slate-900 text-white'
+                        : 'border border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    {a.libelle}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* La remarque, juste après la saisie : c'est là qu'on a la
+                chose en tête, et le bureau la lira telle quelle. */}
+            {!fige && peut('remarque') && l.type_garde && (
+              remarqueDe === l.employee_id ? (
+                <form
+                  className="mt-2 flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const v = new FormData(e.currentTarget).get('texte')
+                    saisir.mutate({
+                      employee: l.employee_id, type: l.type_garde!,
+                      remarque: String(v ?? ''),
+                    })
+                    setRemarqueDe(null)
+                  }}
+                >
+                  <input
+                    name="texte"
+                    autoFocus
+                    defaultValue={l.remarque ?? ''}
+                    placeholder="Arrivé en retard, parti à 16 h…"
+                    className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-sm"
+                  />
+                  <button className="min-h-11 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white">
+                    OK
+                  </button>
+                </form>
+              ) : (
+                <button
+                  onClick={() => setRemarqueDe(l.employee_id)}
+                  className="mt-2 text-xs font-medium text-slate-500 underline decoration-dotted"
+                >
+                  {l.remarque ? 'Changer la remarque' : 'Ajouter une remarque'}
+                </button>
+              )
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {/* Soumettre : collé en bas, au-dessus de la barre de navigation. */}
+      {!fige && peut('soumettre') && lignes.length > 0 && (
+        <div className="fixed inset-x-0 bottom-14 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
+          <div className="mx-auto max-w-lg">
+            {soumettre.error && (
+              <p className="mb-2 text-sm text-red-700">
+                {messageErreur(soumettre.error as Error)}
+              </p>
+            )}
+            <button
+              onClick={() => {
+                if (window.confirm(
+                  `Soumettre la fiche : ${presents} présent(s), ${absents} absent(s).\n\n`
+                  + 'Vous ne pourrez plus la modifier, sauf si le bureau vous la retourne.',
+                )) soumettre.mutate()
+              }}
+              disabled={reste > 0 || soumettre.isPending}
+              className="min-h-12 w-full rounded-xl bg-emerald-600 text-base font-semibold text-white disabled:bg-slate-300"
+            >
+              {reste > 0
+                ? `${reste} agent(s) non pointé(s)`
+                : soumettre.isPending ? 'Envoi…' : 'Soumettre la fiche'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

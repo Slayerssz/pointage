@@ -855,3 +855,85 @@ select 'comptes superviseur', count(*)::text
 union all
 select 'sites autonomes aujourd''hui', count(*)::text
   from public.sites s where public.site_autonome(s.id) is not null;
+
+-- ═══════════ 14. LE JOUR, ET LA FICHE TELLE QU'ON LA REMPLIT ═══════════
+
+/* « Aujourd'hui » se demande à la base, jamais au téléphone : une
+   tablette à l'heure fausse décalerait tout un mois. */
+create or replace function public.jour_de_casablanca()
+returns date
+language sql
+stable
+as $$ select (now() at time zone 'Africa/Casablanca')::date; $$;
+
+grant execute on function public.jour_de_casablanca() to authenticated;
+
+/* Qui doit figurer sur la fiche d'un site un jour donné, et ce qui a
+   déjà été saisi. C'est la seule lecture dont le téléphone a besoin. */
+create or replace function public.fiche_du_jour(p_site uuid, p_jour date)
+returns table (
+  fiche_id uuid,
+  statut text,
+  motif_retour text,
+  verrouillee boolean,
+  employee_id uuid,
+  nom_prenom text,
+  matricule integer,
+  qualification text,
+  est_remplacant boolean,
+  type_garde text,
+  remarque text,
+  remplace_par text,
+  ligne_id uuid
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+  v_fiche uuid;
+begin
+  select company_id into v_company from public.sites where id = p_site;
+  if v_company is null then
+    raise exception 'Site introuvable.';
+  end if;
+  if not public.peut_voir_societe(v_company) then
+    raise exception 'Cette société ne vous a pas été confiée.';
+  end if;
+  if coalesce(public.current_user_role()::text, '') = 'superviseur'
+     and not public.superviseur_voit_site(p_site) then
+    raise exception 'Ce site ne vous a pas été confié.';
+  end if;
+
+  select id into v_fiche from public.fiches_presence
+   where company_id = v_company and site_id = p_site and jour = p_jour;
+
+  return query
+    -- LES AGENTS DU JOUR : entrés, pas encore sortis. La règle de la
+    -- date d'embauche est la même que partout ailleurs.
+    select v_fiche,
+           coalesce(f.statut, 'non_commencee'),
+           f.motif_retour,
+           coalesce(f.verrouillee, false),
+           e.id, e.nom_prenom, e.matricule, e.qualification,
+           false,
+           l.type_garde, l.remarque,
+           coalesce(er.nom_prenom, rr.nom_prenom),
+           l.id
+      from public.employees e
+      left join public.fiches_presence f on f.id = v_fiche
+      left join public.fiches_presence_lignes l
+             on l.fiche_id = v_fiche and l.employee_id = e.id
+      left join public.employees er on er.id = l.remplace_par_employee
+      left join public.remplacants rr on rr.id = l.remplace_par_remplacant
+     where e.site_id = p_site
+       and e.archive_le is null
+       and (e.date_embauche is null or e.date_embauche <= p_jour)
+       and (e.date_sortie is null or e.date_sortie >= p_jour)
+     order by e.nom_prenom;
+end;
+$$;
+
+grant execute on function public.fiche_du_jour(uuid, date) to authenticated;
