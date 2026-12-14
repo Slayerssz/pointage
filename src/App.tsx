@@ -17,6 +17,7 @@ import ReglagesPage from './pages/ReglagesPage'
 import SuperviseursPage from './pages/admin/SuperviseursPage'
 import FichesSuperviseursPage from './pages/validator/FichesSuperviseursPage'
 import PropositionsSalairePage from './pages/rh/PropositionsSalairePage'
+import EspaceSuperviseurPage from './pages/admin/EspaceSuperviseurPage'
 import EspaceSuperviseur from './pages/superviseur/EspaceSuperviseur'
 import { estSuperviseur } from './lib/superviseur'
 import AccueilSuperviseur from './pages/superviseur/AccueilSuperviseur'
@@ -24,6 +25,7 @@ import FicheDuJour from './pages/superviseur/FicheDuJour'
 import NotesSuperviseur from './pages/superviseur/NotesSuperviseur'
 import MesDemandes from './pages/superviseur/MesDemandes'
 import PlanningSite from './pages/superviseur/PlanningSite'
+import HistoriqueSuperviseur from './pages/superviseur/HistoriqueSuperviseur'
 import CompteSuperviseur from './pages/superviseur/CompteSuperviseur'
 import { useReglages } from './lib/reglages'
 import ParametresPage from './pages/admin/ParametresPage'
@@ -154,6 +156,7 @@ export default function App() {
               <Route path="fiche/:siteId" element={<FicheDuJour />} />
               <Route path="planning/:siteId" element={<PlanningSite />} />
               <Route path="demandes" element={<MesDemandes />} />
+              <Route path="historique" element={<HistoriqueSuperviseur />} />
               <Route path="notes" element={<NotesSuperviseur />} />
               <Route path="compte" element={<CompteSuperviseur />} />
             </Route>
@@ -275,6 +278,14 @@ export default function App() {
                 element={
                   <RequireRole roles={['validator', 'rh', 'paie', 'admin']}>
                     <FichesSuperviseursPage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="espace-superviseur"
+                element={
+                  <RequireRole roles={['admin']}>
+                    <EspaceSuperviseurPage />
                   </RequireRole>
                 }
               />

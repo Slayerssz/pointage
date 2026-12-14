@@ -188,6 +188,8 @@ export function ongletsDuRole(
           { to: `/c/${companyId}/utilisateurs`, label: 'Utilisateurs', icon: ICONS.users },
           { to: `/c/${companyId}/superviseurs`, label: 'Superviseurs',
             icon: ICONS.remplacants },
+          { to: `/c/${companyId}/espace-superviseur`, label: 'Espace superviseur',
+            court: 'Espace sup.', icon: ICONS.parametres },
           // Analytics en dernier : c'est l'écran le plus sensible
           { to: `/c/${companyId}/analytics`, label: 'Analytics', icon: ICONS.analytics },
           ...(auDessus
@@ -318,7 +320,7 @@ export default function Layout() {
     // « sorties » continue de la commander.
     sortie: 'sorties',
     superviseurs: 'superviseurs', 'fiches-superviseurs': 'fiches_superviseurs',
-    'propositions-salaire': 'paie',
+    'propositions-salaire': 'paie', 'espace-superviseur': 'espace_superviseur',
   }
   const onglets = tabs.filter((t) => {
     const code = CORRESPONDANCE[sectionDe(t.to)]

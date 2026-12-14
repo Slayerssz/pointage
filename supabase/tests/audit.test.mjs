@@ -3500,8 +3500,8 @@ ok('… et laisse celui qui avait la sienne',
 // ═══════ LES PERMISSIONS PAR SECTION ═══════
 section('Les sections confiées')
 await connecte(admin)
-ok('les quatorze sections sont inscrites',
-   (await rows(`select * from public.sections_logiciel`)).length === 14)
+ok('les quinze sections sont inscrites',
+   (await rows(`select * from public.sections_logiciel`)).length === 15)
 await connecte(rh)
 ok('un compte sans liste garde tout ce que son rôle lui donnait',
    (await q1(`select public.peut_voir_section('pointage') v`)).v === true)
@@ -4651,6 +4651,15 @@ await connecte(admin)
 await q1(`select public.affecter_superviseur_site($1::uuid, null::uuid, $2::uuid, null)`,
          [sup2, spAff])
 await connecte(bureau)
+// Depuis le BLOC 79, une fiche n'est « manquante » qu'après l'heure
+// limite : à neuf heures du matin, la journée commence, et une alerte
+// qui crie dès l'aube est une alerte qu'on cesse de regarder. On avance
+// donc l'heure pour que ce contrôle juge bien ce qu'il veut juger.
+// (Le réglage est l'affaire de l'administrateur ; on revient aussitôt
+// au bureau, puisque c'est LUI qui doit voir les fiches manquantes.)
+await connecte(admin)
+await q1(`select public.regler_superviseur('heure_limite','00:01')`)
+await connecte(bureau)
 const fichesManquantes = await rows(`select * from public.fiches_manquantes($1,$2::date)`,
                               [co, jourSup])
 ok('les fiches manquantes nomment les sites sans rien de soumis',
@@ -4881,6 +4890,143 @@ ok('… une proposition approuvée dit le montant',
 ok('… et chaque ligne renvoie vers un écran du logiciel',
    d78Journal.every((l) => ['sortie', 'employes', 'fiches-superviseurs',
                             'superviseurs'].includes(l.lien)))
+
+// ═══════ L'HEURE LIMITE ET LA PORTE DE SECOURS (BLOC 79) ═══════
+//
+// La question à laquelle tout ce système doit répondre : que fait-on
+// le jour où un superviseur ne soumet rien ? Sans réponse, la paie du
+// mois est fausse et nul ne s'en aperçoit avant le 30.
+
+section('Superviseur : l’heure limite')
+
+await connecte(admin)
+// Le défaut DÉCLARÉ, et non la valeur courante : une section plus haut
+// a déjà avancé l'heure pour éprouver les fiches manquantes.
+ok('l’heure limite a un défaut',
+   (await q1(`select defaut as v from public.superviseur_reglages_connus()
+               where cle = 'heure_limite'`)).v === '20:00')
+ok('la porte de secours est fermée au départ',
+   (await q1(`select public.superviseur_reglage('saisie_manuelle_si_absente') as v`)).v === 'non')
+
+await refuse('un réglage inventé est refusé',
+  `select public.regler_superviseur('couleur_du_bouton','rouge')`, [], /inconnu/i)
+await refuse('… une heure qui n’en est pas une aussi',
+  `select public.regler_superviseur('heure_limite','à midi')`, [], /comme « 20:00 »/i)
+await refuse('… et un oui/non qui n’en est pas un',
+  `select public.regler_superviseur('saisie_manuelle_si_absente','parfois')`,
+  [], /oui.*non/i)
+
+await connecte(bureau)
+await refuse('le bureau ne règle pas l’espace superviseur',
+  `select public.regler_superviseur('heure_limite','18:00')`, [], /réservé|rôle|droit/i)
+
+// Une heure déjà passée : tout ce qui suit se juge « après l'heure ».
+await connecte(admin)
+await q1(`select public.regler_superviseur('heure_limite','00:01')`)
+ok('l’heure limite se change', 
+   (await q1(`select public.superviseur_reglage('heure_limite') as v`)).v === '00:01')
+ok('… et elle est alors passée pour aujourd’hui',
+   (await q1(`select public.heure_limite_passee(public.jour_de_casablanca()) as v`)).v === true)
+
+section('Superviseur : la porte de secours')
+
+// Un site autonome dont RIEN n'est soumis ce jour-là.
+await connecte(admin)
+const r79Site = (await q1(`select public.creer_site($1,'SITE SANS FICHE') as id`, [co])).id
+await q1(`select public.affecter_superviseur_site($1::uuid,$2::uuid,null::uuid,($3::date - 1))`,
+         [supId, r79Site, jourSup])
+const r79Agent = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT SANS FICHE',2600,'2024-01-01') returning id`,
+  [co, r79Site])).id
+
+// PORTE FERMÉE : le réglage est sur « non ».
+await connecte(bureau)
+await refuse('porte fermée, le bureau ne saisit toujours pas',
+  `select public.marquer_present($1,$2::date,'X')`, [r79Agent, jourSup],
+  /tenu par un superviseur/i)
+
+// PORTE OUVERTE : réglage « oui », heure passée, rien de soumis.
+await connecte(admin)
+await q1(`select public.regler_superviseur('saisie_manuelle_si_absente','oui')`)
+await connecte(bureau)
+ok('porte ouverte, le bureau reprend la main sur un site muet',
+   await reussit(`select public.marquer_present($1,$2::date,'X')`, [r79Agent, jourSup]))
+
+// DÈS QU'UNE FICHE ARRIVE, LA PORTE SE REFERME : on ne veut pas deux
+// vérités pour une même journée.
+await connecte(admin)
+const r79Site2 = (await q1(`select public.creer_site($1,'SITE QUI SOUMET') as id`, [co])).id
+await q1(`select public.affecter_superviseur_site($1::uuid,$2::uuid,null::uuid,($3::date - 1))`,
+         [supId, r79Site2, jourSup])
+const r79Agent2 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT QUI A SA FICHE',2600,'2024-01-01') returning id`,
+  [co, r79Site2])).id
+await connecte(supId)
+const r79Fiche = (await q1(`select public.ouvrir_fiche($1,$2::date) as id`,
+                           [r79Site2, jourSup])).id
+await q1(`select public.fiche_saisir($1,$2,null,'X',null)`, [r79Fiche, r79Agent2])
+await q1(`select public.fiche_soumettre($1)`, [r79Fiche])
+await connecte(bureau)
+await refuse('… mais pas sur un site dont la fiche est arrivée',
+  `select public.marquer_present($1,$2::date,'XX')`, [r79Agent2, jourSup],
+  /tenu par un superviseur/i)
+
+// AVANT L'HEURE, la porte reste fermée même réglée sur « oui ».
+await connecte(admin)
+await q1(`select public.regler_superviseur('heure_limite','23:59')`)
+const r79Agent3 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT AVANT L HEURE',2600,'2024-01-01') returning id`,
+  [co, r79Site])).id
+await connecte(bureau)
+await refuse('avant l’heure limite, la porte reste fermée',
+  `select public.marquer_present($1,$2::date,'X')`, [r79Agent3, jourSup],
+  /tenu par un superviseur/i)
+
+section('Superviseur : le tableau du jour')
+
+await connecte(admin)
+const r79Tableau = await rows(`select * from public.tableau_superviseurs($1,$2::date)`,
+                              [co, jourSup])
+ok('le tableau ne montre que les sites autonomes',
+   r79Tableau.length >= 2 && r79Tableau.every((l) => l.superviseur !== null),
+   String(r79Tableau.length))
+ok('… il dit où en est chaque fiche',
+   r79Tableau.some((l) => l.site === 'SITE QUI SOUMET' && l.statut === 'soumise'))
+ok('… et il compte les agents du site',
+   r79Tableau.every((l) => Number(l.agents) >= 0))
+
+// Avant l'heure, personne n'est en retard : une alerte qui crie dès
+// l'aube est une alerte qu'on cesse de regarder.
+ok('avant l’heure limite, personne n’est en retard',
+   r79Tableau.every((l) => l.en_retard === false))
+const r79Manquantes = await rows(`select * from public.fiches_manquantes($1,$2::date)`,
+                                 [co, jourSup])
+ok('… et aucune fiche n’est encore dite manquante',
+   r79Manquantes.length === 0, String(r79Manquantes.length))
+
+await q1(`select public.regler_superviseur('heure_limite','00:01')`)
+const r79Apres = await rows(`select * from public.tableau_superviseurs($1,$2::date)`,
+                            [co, jourSup])
+ok('passé l’heure, le site muet est signalé en retard',
+   r79Apres.some((l) => l.site === 'SITE SANS FICHE' && l.en_retard === true))
+ok('… et celui qui a soumis ne l’est pas',
+   r79Apres.find((l) => l.site === 'SITE QUI SOUMET')?.en_retard === false)
+const r79Manq2 = await rows(`select * from public.fiches_manquantes($1,$2::date)`,
+                            [co, jourSup])
+ok('… les fiches manquantes le nomment, avec son superviseur',
+   r79Manq2.some((m) => m.site === 'SITE SANS FICHE' && m.superviseur_nom !== '—'))
+
+section('Superviseur : son historique')
+
+await connecte(supId)
+const r79Hist = await rows(`select * from public.mes_fiches(30)`)
+ok('le superviseur relit ses trente derniers jours',
+   r79Hist.length >= 1, String(r79Hist.length))
+ok('… avec l’état de chaque fiche',
+   r79Hist.every((f) => typeof f.statut === 'string' && f.statut.length > 0))
 
 section('Le contrôle des blocs dit-il vrai ?')
 

@@ -323,7 +323,10 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'fiches_a_verifier')),
   (78, 'Superviseur : demandes', 'sorties, salaires, planning',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'demander_sortie'))
+                where n.nspname = 'public' and p.proname = 'demander_sortie')),
+  (79, 'Superviseur : réglages', 'heure limite, porte de secours, tableau',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'tableau_superviseurs'))
 )
 select numero,
        bloc,
