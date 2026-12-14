@@ -92,6 +92,22 @@ function CompanyIndexRedirect() {
   return <Navigate to={`/c/${companyId}/${target}`} replace />
 }
 
+/**
+ * Le superviseur, ramené chez lui.
+ *
+ * Son espace est une autre application : une barre en bas, une
+ * colonne, de grandes cibles. Lui servir la coquille du bureau — même
+ * vide — c'est le perdre. Et c'est l'autre moitié de la règle qui
+ * interdit déjà à un non-superviseur d'ouvrir son espace.
+ */
+function HorsDuBureau({ children }: { children: React.ReactNode }) {
+  const { profile } = useAuth()
+  if (profile && estSuperviseur(profile.role)) {
+    return <Navigate to="/superviseur/accueil" replace />
+  }
+  return <>{children}</>
+}
+
 function RequireRole({ roles, children }: { roles: UserRole[]; children: React.ReactNode }) {
   const { profile } = useAuth()
   const { companyId } = useParams()
@@ -158,11 +174,19 @@ export default function App() {
               path="/c/:companyId"
               element={
                 <RequireAuth>
-                  {/* Une panne de rendu reste dans sa section : plus
-                      d'écran blanc qui oblige à fermer l'application. */}
-                  <GardeFou nom="l’application">
-                    <Layout />
-                  </GardeFou>
+                  {/* LE SUPERVISEUR N'ENTRE PAS DANS LES ÉCRANS DE
+                      BUREAU. Les gardes de rôle vidaient bien la page,
+                      mais le laissaient dans la coquille du bureau :
+                      un menu, un en-tête, et rien dedans — sans un
+                      chemin de retour vers son espace. On le renvoie
+                      chez lui avant même de monter la mise en page. */}
+                  <HorsDuBureau>
+                    {/* Une panne de rendu reste dans sa section : plus
+                        d'écran blanc qui oblige à fermer l'application. */}
+                    <GardeFou nom="l’application">
+                      <Layout />
+                    </GardeFou>
+                  </HorsDuBureau>
                 </RequireAuth>
               }
             >
