@@ -168,9 +168,12 @@ export default function FicheDuJour() {
         p_site: siteId, p_jour: jour,
       })
       if (e1) throw e1
+      /* Pas de lettre : on ne touche PAS à celle de l'absent. C'est
+         lui qu'on remplace — le marquer présent le ferait payer en
+         plus du joker qui est venu à sa place. */
       const { error } = await supabase.rpc('fiche_remplacer', {
         p_fiche: fid, p_employee: employee, p_remplacant: remplacant,
-        p_type: 'X', p_remarque: null,
+        p_type: null, p_remarque: null,
       })
       if (error) throw error
     },

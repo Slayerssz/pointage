@@ -329,7 +329,11 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'tableau_superviseurs')),
   (80, 'Superviseur : permissions réelles', 'les six qui ne gardaient rien',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'superviseur_peut_remplacants'))
+                where n.nspname = 'public' and p.proname = 'superviseur_peut_remplacants')),
+  (81, 'Superviseur : la lettre de l''absent', 'remplacer ne dit plus « présent »',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'fiche_remplacer'
+                  and pg_get_function_arguments(p.oid) like '%p_type text DEFAULT NULL%'))
 )
 select numero,
        bloc,

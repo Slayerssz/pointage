@@ -5126,6 +5126,24 @@ ok('… et la fiche porte enfin qui remplace qui',
    (await q1(`select remplace_par_remplacant r from public.fiches_presence_lignes
                where fiche_id=$1 and employee_id=$2`, [p80Fiche, p80Agent])).r === p80Remp)
 
+// LA LETTRE DE L'ABSENT RESTE LA SIENNE (BLOC 81). C'est lui qu'on
+// remplace : le marquer présent le ferait payer EN PLUS du joker venu
+// à sa place. Le défaut forçait « X » ; la recette l'a vu passer de
+// AJ à X sous les yeux.
+await q1(`select public.fiche_saisir($1,$2,null,'AJ',null)`, [p80Fiche, p80Agent])
+await q1(`select public.fiche_remplacer($1,$2,$3,null,null)`,
+         [p80Fiche, p80Agent, p80Remp])
+ok('nommer un remplaçant ne change pas la lettre de l’absent',
+   (await q1(`select type_garde t from public.fiches_presence_lignes
+               where fiche_id=$1 and employee_id=$2`, [p80Fiche, p80Agent])).t === 'AJ')
+ok('… et une lettre donnée exprès s’applique quand même',
+   (await (async () => {
+     await q1(`select public.fiche_remplacer($1,$2,$3,'X',null)`,
+              [p80Fiche, p80Agent, p80Remp])
+     return q1(`select type_garde t from public.fiches_presence_lignes
+                 where fiche_id=$1 and employee_id=$2`, [p80Fiche, p80Agent])
+   })()).t === 'X')
+
 // ── AJOUTER ET SUPPRIMER UN REMPLAÇANT ──
 // Ces deux-là ne faisaient RIEN : la fonction refusait le superviseur
 // quelle que soit la case. C'est la permission qui décide désormais.

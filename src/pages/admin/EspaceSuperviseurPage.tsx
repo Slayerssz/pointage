@@ -122,10 +122,15 @@ export default function EspaceSuperviseurPage() {
                 <p className="mt-0.5 text-xs text-slate-500">{r.aide}</p>
               </div>
               {r.genre === 'heure' ? (
+                /* À LA SÉLECTION, pas au départ du curseur : avec
+                   « onBlur », une heure choisie puis quittée par un
+                   clic ailleurs dans la page pouvait ne jamais
+                   s'enregistrer, et l'alerte des fiches manquantes
+                   serait restée muette sans que personne le sache. */
                 <input
                   type="time"
-                  defaultValue={r.valeur}
-                  onBlur={(e) => {
+                  value={r.valeur}
+                  onChange={(e) => {
                     if (e.target.value && e.target.value !== r.valeur) {
                       regler.mutate({ cle: r.cle, valeur: e.target.value })
                     }
