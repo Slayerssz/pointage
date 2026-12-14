@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { formatDateFr } from '../../lib/dates'
 import { Chip, EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { messageErreur } from '../../lib/erreurBase'
 
 /**
  * LA LISTE DES RÔLES VIENT DE LA BASE, et non plus de cet écran.
@@ -344,6 +345,20 @@ function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () 
           <option key={r.role} value={r.role}>{r.libelle} — {r.aide}</option>
         ))}
       </select>
+
+      {/* Une liste vide sans un mot ressemblerait à une panne de plus.
+          Tant que le bloc n'est pas lancé, on dit lequel. */}
+      {rolesPossibles.error && (
+        <div className="mb-4">
+          <ErrorNote>{messageErreur(rolesPossibles.error as Error)}</ErrorNote>
+        </div>
+      )}
+      {!rolesPossibles.isLoading && !rolesPossibles.error
+        && (rolesPossibles.data?.length ?? 0) === 0 && (
+        <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Aucun rôle ne vous est proposé : votre compte n’a pas le droit d’en attribuer.
+        </p>
+      )}
 
       {/* Ce que le compte pourra ouvrir. Modifiable ensuite, par un
           administrateur, depuis cette même fenêtre. */}
