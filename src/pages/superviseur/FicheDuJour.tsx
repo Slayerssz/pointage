@@ -70,6 +70,7 @@ export default function FicheDuJour() {
   const [remarqueDe, setRemarqueDe] = useState<string | null>(null)
   const [demandeDe, setDemandeDe] = useState<string | null>(null)
   const [salaireDe, setSalaireDe] = useState<string | null>(null)
+  const [remplaceDe, setRemplaceDe] = useState<string | null>(null)
 
   const fiche = useQuery({
     queryKey: ['fiche-du-jour', siteId, jour],
@@ -141,6 +142,42 @@ export default function FicheDuJour() {
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] }),
+  })
+
+  /* Les jokers du groupe, pour la liste déroulante. Chargés seulement
+     quand on ouvre le petit formulaire : un superviseur qui ne remplace
+     personne n'a pas à payer cette requête à chaque fiche. */
+  const jokers = useQuery({
+    queryKey: ['remplacants-disponibles'],
+    enabled: remplaceDe !== null,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('remplacants_disponibles')
+      if (error) throw error
+      return (data ?? []) as { id: string; nom_prenom: string }[]
+    },
+  })
+
+  /* DIRE QUI TIENT LE POSTE. Le remplacement s'inscrit sur la ligne de
+     l'agent absent — c'est elle que la vérification relit pour poser le
+     remplacement dans le pointage officiel. */
+  const remplacer = useMutation({
+    mutationFn: async (
+      { employee, remplacant }: { employee: string; remplacant: string | null },
+    ) => {
+      const { data: fid, error: e1 } = await supabase.rpc('ouvrir_fiche', {
+        p_site: siteId, p_jour: jour,
+      })
+      if (e1) throw e1
+      const { error } = await supabase.rpc('fiche_remplacer', {
+        p_fiche: fid, p_employee: employee, p_remplacant: remplacant,
+        p_type: 'X', p_remarque: null,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      setRemplaceDe(null)
+      qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] })
+    },
   })
 
   const demanderSortie = useMutation({
@@ -265,6 +302,11 @@ export default function FicheDuJour() {
                 <span className="block truncate text-xs text-slate-500">
                   {l.matricule ?? '—'}{l.qualification ? ` · ${l.qualification}` : ''}
                 </span>
+                {l.remplace_par && (
+                  <span className="mt-1 block text-xs font-medium text-amber-700">
+                    Remplacé par {l.remplace_par}
+                  </span>
+                )}
                 {l.remarque && (
                   <span className="mt-1 block text-xs text-slate-600">« {l.remarque} »</span>
                 )}
@@ -370,6 +412,15 @@ export default function FicheDuJour() {
                     Demander sa sortie
                   </button>
                 )}
+                {remplaceDe !== l.employee_id && (
+                  <button
+                    onClick={() => { setDemandeDe(null); setSalaireDe(null)
+                                     setRemplaceDe(l.employee_id) }}
+                    className="text-xs font-medium text-slate-500 underline decoration-dotted"
+                  >
+                    {l.remplace_par ? 'Changer le remplaçant' : 'Remplacé par…'}
+                  </button>
+                )}
                 {peut('proposer_salaire') && salaireDe !== l.employee_id && (
                   <button
                     onClick={() => { setDemandeDe(null); setSalaireDe(l.employee_id) }}
@@ -378,6 +429,43 @@ export default function FicheDuJour() {
                     Proposer un salaire
                   </button>
                 )}
+              </div>
+            )}
+
+            {remplaceDe === l.employee_id && (
+              <div className="mt-2 space-y-2 rounded-xl bg-slate-50 p-3">
+                <p className="text-xs text-slate-600">
+                  Qui tient le poste à sa place aujourd’hui ?
+                </p>
+                {jokers.isLoading && <p className="text-xs text-slate-500">Chargement…</p>}
+                {jokers.error && <ErrorNote>{messageErreur(jokers.error as Error)}</ErrorNote>}
+                {remplacer.error && (
+                  <ErrorNote>{messageErreur(remplacer.error as Error)}</ErrorNote>
+                )}
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      remplacer.mutate({
+                        employee: l.employee_id,
+                        remplacant: e.target.value === 'aucun' ? null : e.target.value,
+                      })
+                    }
+                  }}
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                >
+                  <option value="">Choisir un remplaçant…</option>
+                  {l.remplace_par && <option value="aucun">Personne (retirer)</option>}
+                  {(jokers.data ?? []).map((j) => (
+                    <option key={j.id} value={j.id}>{j.nom_prenom}</option>
+                  ))}
+                </select>
+                <button
+                  type="button" onClick={() => setRemplaceDe(null)}
+                  className="min-h-11 px-2 text-sm font-medium text-slate-600"
+                >
+                  Annuler
+                </button>
               </div>
             )}
 

@@ -326,7 +326,10 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'demander_sortie')),
   (79, 'Superviseur : réglages', 'heure limite, porte de secours, tableau',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'tableau_superviseurs'))
+                where n.nspname = 'public' and p.proname = 'tableau_superviseurs')),
+  (80, 'Superviseur : permissions réelles', 'les six qui ne gardaient rien',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'superviseur_peut_remplacants'))
 )
 select numero,
        bloc,

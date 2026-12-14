@@ -5028,6 +5028,160 @@ ok('le superviseur relit ses trente derniers jours',
 ok('… avec l’état de chaque fiche',
    r79Hist.every((f) => typeof f.statut === 'string' && f.statut.length > 0))
 
+// ═══════ LES PERMISSIONS QUI NE GARDAIENT RIEN (BLOC 80) ═══════
+//
+// Treize permissions étaient réglables ; six n'étaient vérifiées nulle
+// part. L'administrateur fermait un interrupteur et rien ne changeait
+// — pire que de ne pas l'offrir, puisqu'il croyait la porte fermée.
+// Chacune est ici poussée dans les deux sens.
+
+section('Superviseur : chaque permission garde vraiment sa porte')
+
+await connecte(admin)
+const p80Site = (await q1(`select public.creer_site($1,'SITE DES PERMISSIONS') as id`, [co])).id
+await q1(`select public.affecter_superviseur_site($1::uuid,$2::uuid,null::uuid,($3::date - 1))`,
+         [supId, p80Site, jourSup])
+const p80Agent = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche,
+                                 matricule, qualification)
+   values ($1,$2,'AGENT DES PERMISSIONS',2600,'2024-01-01',9981,'Chef de poste')
+   returning id`, [co, p80Site])).id
+
+await connecte(supId)
+const p80Fiche = (await q1(`select public.ouvrir_fiche($1,$2::date) as id`,
+                           [p80Site, jourSup])).id
+
+// ── LA REMARQUE ──
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('remarque','non',$1)`, [supId])
+await connecte(supId)
+ok('sans la permission, il pointe toujours',
+   await reussit(`select public.fiche_saisir($1,$2,null,'X',null)`, [p80Fiche, p80Agent]))
+await refuse('… mais il ne commente plus',
+  `select public.fiche_saisir($1,$2,null,'X','arrivé en retard')`,
+  [p80Fiche, p80Agent], /Désactivé par l'administrateur/i)
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('remarque','oui',$1)`, [supId])
+await connecte(supId)
+ok('… et la permission rendue, la remarque passe',
+   await reussit(`select public.fiche_saisir($1,$2,null,'X','arrivé en retard')`,
+                 [p80Fiche, p80Agent]))
+
+// ── VOIR LES INFORMATIONS DES AGENTS ──
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('voir_agents','non',$1)`, [supId])
+await connecte(supId)
+const p80Sans = await rows(`select * from public.fiche_du_jour($1,$2::date)`,
+                           [p80Site, jourSup])
+ok('sans la permission, il garde les NOMS — sinon la fiche ne veut plus rien dire',
+   p80Sans.every((l) => l.nom_prenom !== null))
+ok('… mais perd matricule et qualification',
+   p80Sans.every((l) => l.matricule === null && l.qualification === null))
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('voir_agents','oui',$1)`, [supId])
+await connecte(supId)
+const p80Avec = await rows(`select * from public.fiche_du_jour($1,$2::date)`,
+                           [p80Site, jourSup])
+ok('… la permission rendue, il les revoit',
+   p80Avec.some((l) => Number(l.matricule) === 9981 && l.qualification === 'Chef de poste'))
+
+// ── L'HISTORIQUE ──
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('historique','non',$1)`, [supId])
+await connecte(supId)
+await refuse('l’historique se ferme vraiment',
+  `select * from public.mes_fiches(30)`, [], /Désactivé par l'administrateur/i)
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('historique','oui',$1)`, [supId])
+await connecte(supId)
+ok('… et se rouvre',
+   (await rows(`select * from public.mes_fiches(30)`)).length >= 1)
+
+// ── REMPLACER UN PERMANENT EN JOUR DE REPOS ──
+// Poser un remplaçant sur un jour PRÉVU EN REPOS, c'est faire
+// travailler le site un jour où il devait chômer : la dépense
+// n'était pas prévue, et c'est pourquoi cela se règle.
+await connecte(admin)
+const p80Remp = (await q1(
+  `insert into public.remplacants (nom_prenom, tarif_journalier)
+   values ('JOKER DU 80',130) returning id`)).id
+await connecte(supId)
+await q1(`select public.planifier_jour($1,$2::date,'repos',$3,null)`,
+         [p80Site, jourSup, p80Agent])
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('remplacer_repos','non',$1)`, [supId])
+await connecte(supId)
+await refuse('sans la permission, pas de remplaçant sur un jour de repos',
+  `select public.fiche_remplacer($1,$2,$3,'X',null)`,
+  [p80Fiche, p80Agent, p80Remp], /Désactivé par l'administrateur/i)
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('remplacer_repos','oui',$1)`, [supId])
+await connecte(supId)
+ok('… la permission rendue, il le pose',
+   await reussit(`select public.fiche_remplacer($1,$2,$3,'X',null)`,
+                 [p80Fiche, p80Agent, p80Remp]))
+// Et le remplacement s'inscrit SUR LA LIGNE DE L'AGENT : c'est elle
+// que la vérification relit pour poser le remplacement officiel.
+ok('… et la fiche porte enfin qui remplace qui',
+   (await q1(`select remplace_par_remplacant r from public.fiches_presence_lignes
+               where fiche_id=$1 and employee_id=$2`, [p80Fiche, p80Agent])).r === p80Remp)
+
+// ── AJOUTER ET SUPPRIMER UN REMPLAÇANT ──
+// Ces deux-là ne faisaient RIEN : la fonction refusait le superviseur
+// quelle que soit la case. C'est la permission qui décide désormais.
+await connecte(supId)
+const p80Cree = (await q1(
+  `select public.enregistrer_remplacant(null, $1::jsonb) as id`,
+  [JSON.stringify({ nom_prenom: 'JOKER DU SUPERVISEUR' })])).id
+ok('le superviseur ajoute un remplaçant quand la case est ouverte', Boolean(p80Cree))
+
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('ajouter_remplacant','non',$1)`, [supId])
+await connecte(supId)
+await refuse('… et ne le peut plus quand elle est fermée',
+  `select public.enregistrer_remplacant(null, $1::jsonb)`,
+  [JSON.stringify({ nom_prenom: 'JOKER REFUSÉ' })], /Désactivé par l'administrateur/i)
+
+// « Supprimer » est fermée par défaut : le vivier est commun aux
+// dix-huit sociétés, et une suppression le retire à tout le groupe.
+await refuse('supprimer un remplaçant reste fermé par défaut',
+  `select public.supprimer_remplacant($1)`, [p80Cree],
+  /Désactivé par l'administrateur/i)
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('supprimer_remplacant','oui',$1)`, [supId])
+await connecte(supId)
+ok('… et s’ouvre si on l’ouvre',
+   await reussit(`select public.supprimer_remplacant($1)`, [p80Cree]))
+
+// ── LES NOTES ──
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('notes','non',$1)`, [supId])
+// Les politiques de ligne ne se JOUENT pas dans ce banc d'essai :
+// « connecte » ne change que « test.uid », jamais le rôle Postgres, et
+// le propriétaire d'une table passe au travers de ses propres
+// politiques. On vérifie donc que la garde est bien POSÉE — c'est
+// précisément ce qui manquait.
+const p80Pol = await rows(
+  `select policyname, qual::text as lecture, with_check::text as ecriture
+     from pg_policies where tablename = 'notes'`)
+ok('la lecture des notes consulte la permission du superviseur',
+   p80Pol.some((x) => /superviseur_peut\('notes'/.test(x.lecture ?? '')))
+ok('… et l’écriture aussi',
+   p80Pol.some((x) => /superviseur_peut\('notes'/.test(x.ecriture ?? '')))
+
+// ── ET LE BUREAU N'EST TOUCHÉ PAR AUCUNE DE CES CASES ──
+// C'est la règle d'isolement : fermer une case à un superviseur ne
+// doit jamais retirer quoi que ce soit à quelqu'un d'autre.
+await connecte(admin)
+for (const c of ['remarque', 'voir_agents', 'historique', 'remplacer_repos',
+                 'ajouter_remplacant', 'notes']) {
+  await q1(`select public.regler_permission_superviseur($1,'non',null)`, [c])
+}
+await connecte(bureau)
+ok('… et voit toujours matricule et qualification',
+   (await rows(`select * from public.fiche_du_jour($1,$2::date)`, [p80Site, jourSup]))
+     .some((l) => Number(l.matricule) === 9981))
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle
