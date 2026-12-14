@@ -7,6 +7,7 @@ import { messageErreur } from '../../lib/erreurBase'
 import { useParamUrl } from '../../lib/urlEtat'
 import { COULEUR_STATUT, LIBELLE_STATUT, useAujourdhui, type StatutFiche } from '../../lib/superviseur'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { TYPES_GARDE } from '../../lib/gardes'
 
 /**
  * LES FICHES DES SUPERVISEURS — CE QUE LE BUREAU VÉRIFIE.
@@ -360,8 +361,14 @@ function DetailFiche({
                 >
                   <select name="type" defaultValue={l.type_garde ?? 'X'}
                           className="rounded-lg border border-slate-300 px-2 py-1 text-sm">
-                    {['X', 'A', 'R', 'M', 'C', 'XX', 'X05', 'X15', 'RT', 'XF']
-                      .map((c) => <option key={c} value={c}>{c}</option>)}
+                    {/* Les CODES que la base connaît, pas les symboles
+                        imprimés : « AJ » et non « A », sans quoi la
+                        correction est refusée au moment de l'envoi. */}
+                    {TYPES_GARDE.filter((g) => !g.retiree).map((g) => (
+                      <option key={g.code} value={g.code}>
+                        {g.symbole} — {g.label}
+                      </option>
+                    ))}
                   </select>
                   <input
                     name="motif"

@@ -3368,7 +3368,11 @@ ok('… la maladie saisie à la main est intacte',
 ok('… et elle est restée manuelle',
    posees.find((p) => p.d === laVeille)?.origine === 'manuel')
 ok('… les dimanches sont en repos',
-   posees.filter((p) => new Date(p.d + 'T12:00').getDay() === 0)
+   // La veille est mise en maladie À LA MAIN quelques lignes plus haut :
+   // il faut l'écarter ici aussi, sinon ce contrôle passe au vert ou au
+   // rouge selon le jour de la semaine où on le lance.
+   posees.filter((p) => p.d !== laVeille
+                     && new Date(p.d + 'T12:00').getDay() === 0)
      .every((p) => p.type_garde === 'R'))
 ok('… les autres jours portent la lettre de travail',
    posees.filter((p) => p.d !== laVeille && new Date(p.d + 'T12:00').getDay() !== 0)
@@ -4574,7 +4578,8 @@ const annexeB = (await q1(`select public.creer_annexe($1,'PORTE B') as id`, [spA
 // AFFECTER UN SITE ENTIER emporte ses annexes, présentes et futures.
 // Depuis l'avant-veille : il y a ainsi un « hier » où il était déjà
 // responsable, pour éprouver que le retrait ne réécrit pas le passé.
-await q1(`select public.affecter_superviseur_site($1, null, $2, ($3::date - 2))`,
+await q1(`select public.affecter_superviseur_site($1::uuid, null::uuid, $2::uuid,
+                                                  ($3::date - 2))`,
          [sup2, spAff, jourSup])
 ok('affecter le site entier rend ses annexes autonomes',
    (await q1(`select public.site_autonome($1) as s`, [annexeA])).s === sup2
@@ -4624,7 +4629,8 @@ await refuse('le bureau ne règle pas les permissions',
   `select public.regler_permission_superviseur('soumettre','non',null)`, [],
   /réservé|autoris/i)
 await refuse('… ni n’affecte un site',
-  `select public.affecter_superviseur_site($1,$2,null,null)`, [sup2, annexeA],
+  `select public.affecter_superviseur_site($1::uuid,$2::uuid,null::uuid,null)`,
+  [sup2, annexeA],
   /réservé|autoris/i)
 
 // LA FILE DU BUREAU, et les fiches manquantes.
@@ -4642,7 +4648,8 @@ ok('… avec le nom de l’agent', detailFiche[0].nom_prenom !== null)
 // Un site autonome sans fiche soumise : c'est ce qu'on ne pense pas à
 // regarder, et c'est ce qui coûte cher.
 await connecte(admin)
-await q1(`select public.affecter_superviseur_site($1, null, $2, null)`, [sup2, spAff])
+await q1(`select public.affecter_superviseur_site($1::uuid, null::uuid, $2::uuid, null)`,
+         [sup2, spAff])
 await connecte(bureau)
 const fichesManquantes = await rows(`select * from public.fiches_manquantes($1,$2::date)`,
                               [co, jourSup])
@@ -4659,6 +4666,221 @@ ok('on reprend les sites de l’un pour les donner à l’autre', reprisSup >= 1
    String(reprisSup))
 ok('… et c’est le nouveau qui en répond',
    (await q1(`select public.site_autonome($1) as s`, [annexeA])).s === supId)
+
+// ═══════ DEMANDER, PROPOSER, PLANIFIER (BLOC 78) ═══════
+//
+// La règle de tout ce bloc : LE SUPERVISEUR DEMANDE, LE BUREAU DÉCIDE.
+// Rien de ce qu'il écrit ne touche au registre ni à la paie avant
+// qu'une personne du bureau n'ait tranché.
+
+section('Superviseur : demander une sortie')
+
+await connecte(admin)
+const d78Agent = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT QUI SORT',2600,'2024-01-01') returning id`,
+  [co, siteSup])).id
+const d78Remp = (await q1(
+  `insert into public.remplacants (nom_prenom, tarif_journalier)
+   values ('JOKER DU 78',120) returning id`)).id
+
+await connecte(supId)
+await refuse('une sortie sans remplaçant est refusée',
+  `select public.demander_sortie($1,$2::date,'parti',null,null)`,
+  [d78Agent, jourSup], /poste vide est un poste perdu/i)
+
+const d78Demande = (await q1(
+  `select public.demander_sortie($1,$2::date,'ne vient plus',null,$3) as id`,
+  [d78Agent, jourSup, d78Remp])).id
+ok('le superviseur demande la sortie d’un de ses agents', Boolean(d78Demande))
+
+// RIEN N'A BOUGÉ DANS LE REGISTRE. C'est le cœur de l'affaire.
+ok('… et l’agent n’est PAS sorti pour autant',
+   (await q1(`select date_sortie from public.employees where id=$1`, [d78Agent]))
+     .date_sortie === null)
+
+await refuse('deux demandes en attente pour le même agent, non',
+  `select public.demander_sortie($1,$2::date,'encore',null,$3)`,
+  [d78Agent, jourSup, d78Remp], /déjà en attente/i)
+
+await refuse('… ni pour un agent d’un site qu’on ne tient pas',
+  `select public.demander_sortie($1,$2::date,'tiens',null,$3)`,
+  [eProg, jourSup, d78Remp], /pas sur un site qui vous est confié/i)
+
+await connecte(bureau)
+const d78File = await rows(`select * from public.demandes_sortie_en_attente($1)`, [co])
+ok('le bureau voit la demande, avec le remplaçant nommé',
+   d78File.some((x) => x.id === d78Demande && x.remplacant === 'JOKER DU 78'),
+   String(d78File.length))
+
+await refuse('un refus sans motif n’est pas un refus',
+  `select public.refuser_demande_sortie($1,'')`, [d78Demande], /pourquoi/i)
+
+// CONFIRMER, c'est faire la vraie sortie — par la fonction que le
+// bureau emploie déjà depuis l'écran Sortie.
+const d78Sortie = (await q1(
+  `select public.confirmer_demande_sortie($1,1500,'Espece','soldé') as id`,
+  [d78Demande])).id
+ok('le bureau confirme, et la sortie est enregistrée', Boolean(d78Sortie))
+// CONFIRMER N'EST PAS VALIDER. La demande devient une sortie en bonne
+// et due forme, posée comme depuis l'écran Sortie — mais le reçu se
+// signe à part, et tant qu'il ne l'est pas l'agent reste en poste.
+ok('… la sortie attend encore sa validation',
+   (await q1(`select valide from public.sorties where id=$1`, [d78Sortie])).valide === false)
+ok('… et l’agent est donc toujours au registre',
+   (await q1(`select date_sortie from public.employees where id=$1`, [d78Agent]))
+     .date_sortie === null)
+// Et la validation garde toutes ses exigences : le reçu signé d'abord.
+// Une demande venue du téléphone ne court-circuite aucune pièce.
+await refuse('… et la validation réclame toujours le reçu signé',
+  `select public.valider_sortie($1)`, [d78Sortie], /reçu signé/i)
+ok('… et la demande est marquée confirmée',
+   (await q1(`select statut from public.demandes_sortie where id=$1`, [d78Demande]))
+     .statut === 'confirmee')
+await refuse('on ne tranche pas deux fois',
+  `select public.refuser_demande_sortie($1,'trop tard')`, [d78Demande], /déjà été tranchée/i)
+
+// Un refus, maintenant, pour voir l'autre bout du chemin.
+await connecte(admin)
+const d78Agent2 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT QUI RESTE',2600,'2024-01-01') returning id`,
+  [co, siteSup])).id
+await connecte(supId)
+const d78Dem2 = (await q1(
+  `select public.demander_sortie($1,$2::date,'fatigué',null,$3) as id`,
+  [d78Agent2, jourSup, d78Remp])).id
+await connecte(bureau)
+await q1(`select public.refuser_demande_sortie($1,'on le garde, il reprend lundi')`,
+         [d78Dem2])
+await connecte(supId)
+const d78Mes = await rows(`select * from public.mes_demandes_sortie()`)
+ok('le superviseur lit le motif du refus sur son téléphone',
+   d78Mes.some((x) => x.id === d78Dem2 && /reprend lundi/.test(x.motif_decision ?? '')))
+ok('… et l’agent refusé est toujours en poste',
+   (await q1(`select date_sortie from public.employees where id=$1`, [d78Agent2]))
+     .date_sortie === null)
+
+section('Superviseur : proposer un salaire')
+
+await connecte(supId)
+const d78Prop = (await q1(
+  `select public.proposer_salaire(3200,$1,null,'il tient deux postes',null) as id`,
+  [d78Agent2])).id
+ok('le superviseur propose un salaire', Boolean(d78Prop))
+ok('… sans que la fiche de paie bouge d’un dirham',
+   num((await q1(`select salaire from public.employees where id=$1`, [d78Agent2])).salaire)
+     === 2600)
+
+await refuse('un superviseur ne tranche pas sa propre proposition',
+  `select public.decider_proposition_salaire($1,'approuvee',null)`,
+  [d78Prop], /réservé|pas le droit|interdit|rôle/i)
+
+await connecte(admin)
+await refuse('un refus sans motif n’est pas un refus',
+  `select public.decider_proposition_salaire($1,'refusee','')`, [d78Prop], /pourquoi/i)
+await refuse('une décision inventée est refusée',
+  `select public.decider_proposition_salaire($1,'peut-être',null)`,
+  [d78Prop], /inconnue/i)
+
+ok('le bureau approuve',
+   await reussit(`select public.decider_proposition_salaire($1,'approuvee',null)`,
+                 [d78Prop]))
+// APPROUVER, C'EST ÉCRIRE SUR LA FICHE : le même champ que le bureau
+// remplit à la main, celui dont la paie se sert déjà.
+ok('… et le salaire est inscrit sur la fiche de l’agent',
+   num((await q1(`select salaire from public.employees where id=$1`, [d78Agent2])).salaire)
+     === 3200)
+
+await connecte(supId)
+const d78PropR = (await q1(
+  `select public.proposer_salaire(150,null,$1,'il assure',null,$2) as id`,
+  [d78Remp, siteSup])).id
+await connecte(admin)
+await q1(`select public.decider_proposition_salaire($1,'approuvee',null)`, [d78PropR])
+ok('un remplaçant approuvé voit son tarif journalier changer',
+   num((await q1(`select tarif_journalier from public.remplacants where id=$1`,
+                 [d78Remp])).tarif_journalier) === 150)
+
+section('Superviseur : le planning et « tout marquer présent »')
+
+await connecte(supId)
+const d78Jour = (await q1(
+  `select public.planifier_jour($1,($2::date + 1),'repos',$3,null) as id`,
+  [siteSup, jourSup, eSup])).id
+ok('le superviseur planifie un jour de repos', Boolean(d78Jour))
+const d78Plan = await rows(`select * from public.planning_du_site($1,$2::date,($2::date + 3))`,
+                           [siteSup, jourSup])
+ok('… et le planning le montre', d78Plan.some((x) => x.genre === 'repos'))
+
+// Planifier n'est pas pointer : c'est une intention, et elle n'écrit
+// rien dans la paie.
+ok('planifier n’écrit aucun pointage',
+   num((await q1(
+     `select count(*) as n from public.pointages
+       where employee_id=$1 and pointed_on = ($2::date + 1)`, [eSup, jourSup])).n) === 0)
+
+await q1(`select public.planifier_jour($1,($2::date + 1),'travail',$3,null)`,
+         [siteSup, jourSup, eSup])
+ok('replanifier le même jour remplace l’intention, sans la doubler',
+   num((await q1(
+     `select count(*) as n from public.jours_planifies
+       where site_id=$1 and jour=($2::date + 1) and employee_id=$3`,
+     [siteSup, jourSup, eSup])).n) === 1)
+
+// « TOUT MARQUER PRÉSENT » est fermé par défaut.
+await connecte(admin)
+const d78Annexe = (await q1(`select public.creer_site($1,'ANNEXE DU 78') as id`, [co])).id
+await q1(`select public.affecter_superviseur_site($1::uuid,$2::uuid,null::uuid,($3::date - 1))`,
+         [supId, d78Annexe, jourSup])
+const d78A = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT TOUT PRESENT A',2600,'2024-01-01') returning id`,
+  [co, d78Annexe])).id
+const d78B = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT TOUT PRESENT B',2600,'2024-01-01') returning id`,
+  [co, d78Annexe])).id
+
+await connecte(supId)
+const d78Fiche = (await q1(`select public.ouvrir_fiche($1,$2::date) as id`,
+                           [d78Annexe, jourSup])).id
+await refuse('« tout présent » est fermé par défaut',
+  `select public.fiche_tout_present($1,'X')`, [d78Fiche], /Désactivé par l'administrateur/i)
+
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('tout_present','oui',$1)`, [supId])
+await connecte(supId)
+// Un choix déjà fait ne doit JAMAIS être écrasé par un raccourci.
+await q1(`select public.fiche_saisir($1,$2,null,'AJ','absent ce jour')`, [d78Fiche, d78A])
+const d78N = num((await q1(`select public.fiche_tout_present($1,'X') as n`, [d78Fiche])).n)
+ok('« tout présent » ne touche qu’aux agents pas encore pointés', d78N === 1, String(d78N))
+ok('… et le choix déjà fait reste intact',
+   (await q1(`select type_garde from public.fiches_presence_lignes
+               where fiche_id=$1 and employee_id=$2`, [d78Fiche, d78A])).type_garde === 'AJ')
+ok('… l’autre est bien marqué présent',
+   (await q1(`select type_garde from public.fiches_presence_lignes
+               where fiche_id=$1 and employee_id=$2`, [d78Fiche, d78B])).type_garde === 'X')
+
+section('Superviseur : le journal garde la trace')
+
+await connecte(admin)
+const d78Journal = await rows(
+  `select action, resume, lien from public.journal
+    where objet in ('demandes_sortie','propositions_salaire','fiches_presence',
+                    'superviseur_sites')
+    order by id`)
+ok('les gestes du superviseur entrent dans le journal existant',
+   d78Journal.length >= 4, String(d78Journal.length))
+ok('… une demande de sortie s’y lit en toutes lettres',
+   d78Journal.some((l) => /a demandé la sortie de AGENT QUI SORT/.test(l.resume)))
+ok('… un refus porte son motif',
+   d78Journal.some((l) => /reprend lundi/.test(l.resume)))
+ok('… une proposition approuvée dit le montant',
+   d78Journal.some((l) => /a approuvé 3200\.00 DH/.test(l.resume)))
+ok('… et chaque ligne renvoie vers un écran du logiciel',
+   d78Journal.every((l) => ['sortie', 'employes', 'fiches-superviseurs',
+                            'superviseurs'].includes(l.lien)))
 
 section('Le contrôle des blocs dit-il vrai ?')
 

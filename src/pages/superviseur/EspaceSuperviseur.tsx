@@ -18,6 +18,7 @@ import GardeFou from '../../components/GardeFou'
  */
 const BAS = [
   { to: 'accueil', label: 'Accueil', icone: 'M3 11l9-8 9 8M5 10v10h14V10' },
+  { to: 'demandes', label: 'Demandes', icone: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9' },
   { to: 'notes', label: 'Notes', icone: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 8h6M9 12h6M9 16h4' },
   { to: 'compte', label: 'Compte', icone: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z' },
 ]

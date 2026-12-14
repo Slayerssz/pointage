@@ -4,6 +4,7 @@ import { useParamUrl } from '../../lib/urlEtat'
 import GardeFou from '../../components/GardeFou'
 import SortiesPage from './SortiesPage'
 import AgentsSortisPage from './AgentsSortisPage'
+import DemandesSortiePage from './DemandesSortiePage'
 
 /**
  * SORTIE — LES DEUX MOITIÉS D'UN MÊME DÉPART.
@@ -26,6 +27,8 @@ const VUES = [
     aide: 'Préparer un départ, son solde de tout compte et ses documents.' },
   { cle: 'sortis', titre: 'Agents sortis',
     aide: 'Ce qu’il reste à récupérer de ceux qui sont partis.' },
+  { cle: 'demandes', titre: 'Demandes des superviseurs',
+    aide: 'Les départs signalés depuis le terrain, à confirmer ou à refuser.' },
 ] as const
 
 type Vue = (typeof VUES)[number]['cle']
@@ -33,7 +36,8 @@ type Vue = (typeof VUES)[number]['cle']
 export default function SortiePage() {
   const { profile } = useAuth()
   const [vue, setVue] = useParamUrl('vue', 'sorties')
-  const courante: Vue = vue === 'sortis' ? 'sortis' : 'sorties'
+  const courante: Vue = vue === 'sortis' ? 'sortis'
+    : vue === 'demandes' ? 'demandes' : 'sorties'
 
   // « Sorties » prépare des départs et imprime des soldes : le bureau et
   // l'administrateur. « Agents sortis » ne fait que cocher.
@@ -50,10 +54,10 @@ export default function SortiePage() {
         </p>
       </div>
 
-      <div className="mb-5 grid gap-2 sm:grid-cols-2">
+      <div className="mb-5 grid gap-2 sm:grid-cols-3">
         {VUES.map((v) => {
           const actif = courante === v.cle
-          const ferme = v.cle === 'sorties' && !peutPreparer
+          const ferme = (v.cle === 'sorties' || v.cle === 'demandes') && !peutPreparer
           return (
             <button
               key={v.cle}
@@ -79,9 +83,13 @@ export default function SortiePage() {
 
       {/* Chaque fenêtre dans son filet, et remis à zéro quand on change :
           une panne dans l'une n'emporte pas l'autre. */}
-      <GardeFou nom={courante === 'sortis' ? 'Agents sortis' : 'Sorties'} key={courante}>
-        {courante === 'sortis' || !peutPreparer
-          ? <AgentsSortisPage dansSortie />
+      <GardeFou
+        nom={courante === 'sortis' ? 'Agents sortis'
+          : courante === 'demandes' ? 'Demandes des superviseurs' : 'Sorties'}
+        key={courante}
+      >
+        {courante === 'sortis' || !peutPreparer ? <AgentsSortisPage dansSortie />
+          : courante === 'demandes' ? <DemandesSortiePage />
           : <SortiesPage dansSortie />}
       </GardeFou>
     </div>

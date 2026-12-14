@@ -320,7 +320,10 @@ with attendu (numero, bloc, objet, present) as (
                     where n.nspname = 'public' and p.proname = 'site_autonome')),
   (77, 'Superviseur : administration', 'affecter, régler, vérifier',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'fiches_a_verifier'))
+                where n.nspname = 'public' and p.proname = 'fiches_a_verifier')),
+  (78, 'Superviseur : demandes', 'sorties, salaires, planning',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'demander_sortie'))
 )
 select numero,
        bloc,

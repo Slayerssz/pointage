@@ -29,7 +29,9 @@ import { ErrorNote, Spinner } from '../../components/ui'
  */
 const PRINCIPAUX = [
   { code: 'X', libelle: 'Présent', couleur: 'bg-emerald-600 text-white' },
-  { code: 'A', libelle: 'Absent', couleur: 'bg-red-600 text-white' },
+  /* « AJ » est le CODE ; « A » n'est que le symbole imprimé sur la
+     feuille. Les confondre faisait refuser la saisie par la base. */
+  { code: 'AJ', libelle: 'Absent', couleur: 'bg-red-600 text-white' },
 ]
 const AUTRES = [
   { code: 'R', libelle: 'Repos' },
@@ -66,6 +68,8 @@ export default function FicheDuJour() {
   const [recherche, setRecherche] = useState('')
   const [plus, setPlus] = useState<string | null>(null)
   const [remarqueDe, setRemarqueDe] = useState<string | null>(null)
+  const [demandeDe, setDemandeDe] = useState<string | null>(null)
+  const [salaireDe, setSalaireDe] = useState<string | null>(null)
 
   const fiche = useQuery({
     queryKey: ['fiche-du-jour', siteId, jour],
@@ -85,9 +89,11 @@ export default function FicheDuJour() {
   const fige = statut === 'soumise' || statut === 'verifiee' || Boolean(entete?.verrouillee)
 
   const pointes = lignes.filter((l) => l.type_garde).length
-  const presents = lignes.filter((l) => l.type_garde && l.type_garde !== 'A'
+  // « AJ » est le code de l'absence ; « A » n'en est que le symbole
+  // imprimé. Compter sur le symbole donnait zéro absent, toujours.
+  const presents = lignes.filter((l) => l.type_garde && l.type_garde !== 'AJ'
     && l.type_garde !== 'R').length
-  const absents = lignes.filter((l) => l.type_garde === 'A').length
+  const absents = lignes.filter((l) => l.type_garde === 'AJ').length
   const reste = lignes.length - pointes
 
   const saisir = useMutation({
@@ -117,6 +123,51 @@ export default function FicheDuJour() {
       qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] })
       qc.invalidateQueries({ queryKey: ['superviseur-etat-fiches'] })
     },
+  })
+
+  /* « TOUT MARQUER PRÉSENT » — fermé par défaut, et pour cause : c'est
+     le geste qui permet de remplir une fiche sans regarder le site. La
+     base ne touche que les agents PAS ENCORE pointés : un choix déjà
+     fait n'est jamais écrasé. */
+  const toutPresent = useMutation({
+    mutationFn: async () => {
+      const { data: fid, error: e1 } = await supabase.rpc('ouvrir_fiche', {
+        p_site: siteId, p_jour: jour,
+      })
+      if (e1) throw e1
+      const { error } = await supabase.rpc('fiche_tout_present', {
+        p_fiche: fid, p_type: 'X',
+      })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] }),
+  })
+
+  const demanderSortie = useMutation({
+    mutationFn: async (
+      { employee, motif, remplacant }:
+      { employee: string; motif: string; remplacant: string },
+    ) => {
+      const { error } = await supabase.rpc('demander_sortie', {
+        p_employee: employee, p_date_sortie: jour, p_motif: motif,
+        p_remplacant_employee: remplacant, p_remplacant_id: null,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => { setDemandeDe(null); qc.invalidateQueries({ queryKey: ['mes-demandes-sortie'] }) },
+  })
+
+  const proposerSalaire = useMutation({
+    mutationFn: async (
+      { employee, montant, motif }: { employee: string; montant: number; motif: string },
+    ) => {
+      const { error } = await supabase.rpc('proposer_salaire', {
+        p_montant: montant, p_employee: employee, p_remplacant: null,
+        p_motif: motif, p_du: null, p_site: null,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => { setSalaireDe(null); qc.invalidateQueries({ queryKey: ['mes-propositions-salaire'] }) },
   })
 
   const q = recherche.trim().toLowerCase()
@@ -179,6 +230,28 @@ export default function FicheDuJour() {
       {fiche.error && <ErrorNote>{messageErreur(fiche.error as Error)}</ErrorNote>}
       {saisir.error && (
         <div className="mb-3"><ErrorNote>{messageErreur(saisir.error as Error)}</ErrorNote></div>
+      )}
+
+      {peut('planifier') && (
+        <button
+          onClick={() => naviguer(`/superviseur/planning/${siteId}`)}
+          className="mb-3 text-sm font-medium text-slate-500 underline decoration-dotted"
+        >
+          Voir le planning de la semaine
+        </button>
+      )}
+
+      {!fige && peut('tout_present') && reste > 0 && (
+        <button
+          onClick={() => toutPresent.mutate()}
+          disabled={toutPresent.isPending}
+          className="mb-3 min-h-11 w-full rounded-xl border border-emerald-200 bg-emerald-50 text-sm font-semibold text-emerald-800 disabled:opacity-50"
+        >
+          Marquer présents les {reste} agent(s) non pointé(s)
+        </button>
+      )}
+      {toutPresent.error && (
+        <div className="mb-3"><ErrorNote>{messageErreur(toutPresent.error as Error)}</ErrorNote></div>
       )}
 
       <ul className="space-y-2">
@@ -282,6 +355,128 @@ export default function FicheDuJour() {
                   {l.remarque ? 'Changer la remarque' : 'Ajouter une remarque'}
                 </button>
               )
+            )}
+
+            {/* CE QU'IL DEMANDE AU BUREAU. Deux gestes rares, rangés
+                derrière un lien discret pour ne pas encombrer la
+                colonne qu'il touche vingt fois par jour. */}
+            {!fige && (peut('demander_sortie') || peut('proposer_salaire')) && (
+              <div className="mt-2 flex flex-wrap gap-3 border-t border-slate-100 pt-2">
+                {peut('demander_sortie') && demandeDe !== l.employee_id && (
+                  <button
+                    onClick={() => { setSalaireDe(null); setDemandeDe(l.employee_id) }}
+                    className="text-xs font-medium text-slate-500 underline decoration-dotted"
+                  >
+                    Demander sa sortie
+                  </button>
+                )}
+                {peut('proposer_salaire') && salaireDe !== l.employee_id && (
+                  <button
+                    onClick={() => { setDemandeDe(null); setSalaireDe(l.employee_id) }}
+                    className="text-xs font-medium text-slate-500 underline decoration-dotted"
+                  >
+                    Proposer un salaire
+                  </button>
+                )}
+              </div>
+            )}
+
+            {demandeDe === l.employee_id && (
+              <form
+                className="mt-2 space-y-2 rounded-xl bg-slate-50 p-3"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const f = new FormData(e.currentTarget)
+                  demanderSortie.mutate({
+                    employee: l.employee_id,
+                    motif: String(f.get('motif') ?? ''),
+                    remplacant: String(f.get('remplacant') ?? ''),
+                  })
+                }}
+              >
+                <p className="text-xs text-slate-600">
+                  Le bureau décidera. L’agent reste en poste d’ici là.
+                </p>
+                <input
+                  name="motif" required autoFocus
+                  placeholder="Pourquoi ?"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+                {/* LE REMPLAÇANT EST OBLIGATOIRE : un poste vide est un
+                    poste perdu, et c'est la première question du bureau. */}
+                <select
+                  name="remplacant" required
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                >
+                  <option value="">Qui le remplace ?</option>
+                  {lignes.filter((a) => a.employee_id !== l.employee_id).map((a) => (
+                    <option key={a.employee_id} value={a.employee_id}>{a.nom_prenom}</option>
+                  ))}
+                </select>
+                {demanderSortie.error && (
+                  <ErrorNote>{messageErreur(demanderSortie.error as Error)}</ErrorNote>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    disabled={demanderSortie.isPending}
+                    className="min-h-11 flex-1 rounded-xl bg-slate-900 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    Envoyer la demande
+                  </button>
+                  <button
+                    type="button" onClick={() => setDemandeDe(null)}
+                    className="min-h-11 rounded-xl px-4 text-sm font-medium text-slate-600"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {salaireDe === l.employee_id && (
+              <form
+                className="mt-2 space-y-2 rounded-xl bg-slate-50 p-3"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const f = new FormData(e.currentTarget)
+                  proposerSalaire.mutate({
+                    employee: l.employee_id,
+                    montant: Number(f.get('montant')),
+                    motif: String(f.get('motif') ?? ''),
+                  })
+                }}
+              >
+                <p className="text-xs text-slate-600">
+                  Une proposition. Rien ne change tant que le bureau n’a pas tranché.
+                </p>
+                <input
+                  name="montant" type="number" min="0" step="any" required autoFocus
+                  placeholder="Montant en DH"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+                <input
+                  name="motif" required
+                  placeholder="Pourquoi ?"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+                {proposerSalaire.error && (
+                  <ErrorNote>{messageErreur(proposerSalaire.error as Error)}</ErrorNote>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    disabled={proposerSalaire.isPending}
+                    className="min-h-11 flex-1 rounded-xl bg-slate-900 text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    Proposer
+                  </button>
+                  <button
+                    type="button" onClick={() => setSalaireDe(null)}
+                    className="min-h-11 rounded-xl px-4 text-sm font-medium text-slate-600"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              </form>
             )}
           </li>
         ))}

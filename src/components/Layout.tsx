@@ -168,6 +168,8 @@ export function ongletsDuRole(
           { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
           { to: `/c/${companyId}/fiches-superviseurs`, label: 'Fiches superviseurs',
             court: 'Fiches sup.', icon: ICONS.fiches },
+          { to: `/c/${companyId}/propositions-salaire`, label: 'Propositions de salaire',
+            court: 'Propositions', icon: ICONS.fiches },
           { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
           { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
             court: 'Paiements', icon: ICONS.paiements },
@@ -227,6 +229,9 @@ export function ongletsDuRole(
                 : []),
               { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
                 icon: ICONS.fiches },
+              { to: `/c/${companyId}/propositions-salaire`,
+                label: 'Propositions de salaire', court: 'Propositions',
+                icon: ICONS.fiches },
               { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
               { to: `/c/${companyId}/reglages`, label: 'Réglages',
                 icon: ICONS.reglages },
@@ -236,6 +241,9 @@ export function ongletsDuRole(
           : role === 'paie'
             ? [
                 { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
+                { to: `/c/${companyId}/propositions-salaire`,
+                  label: 'Propositions de salaire', court: 'Propositions',
+                  icon: ICONS.fiches },
                 { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
                   court: 'Paiements', icon: ICONS.paiements },
                 { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
@@ -310,6 +318,7 @@ export default function Layout() {
     // « sorties » continue de la commander.
     sortie: 'sorties',
     superviseurs: 'superviseurs', 'fiches-superviseurs': 'fiches_superviseurs',
+    'propositions-salaire': 'paie',
   }
   const onglets = tabs.filter((t) => {
     const code = CORRESPONDANCE[sectionDe(t.to)]
