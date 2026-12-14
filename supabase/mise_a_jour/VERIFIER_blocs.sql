@@ -333,7 +333,10 @@ with attendu (numero, bloc, objet, present) as (
   (81, 'Superviseur : la lettre de l''absent', 'remplacer ne dit plus « présent »',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                 where n.nspname = 'public' and p.proname = 'fiche_remplacer'
-                  and pg_get_function_arguments(p.oid) like '%p_type text DEFAULT NULL%'))
+                  and pg_get_function_arguments(p.oid) like '%p_type text DEFAULT NULL%')),
+  (82, 'Rôles : le superviseur attribuable', 'et le Pointeur retiré',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'roles_attribuables'))
 )
 select numero,
        bloc,

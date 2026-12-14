@@ -57,7 +57,7 @@ interface EtatPaiement {
   mois_valide: boolean
 }
 
-export default function PaiementsPage() {
+export default function PaiementsPage({ dansSection }: { dansSection?: boolean }) {
   const { companyId } = useParams()
   const { profile } = useAuth()
   const estAdmin = estAdministrateur(profile?.role)
@@ -83,7 +83,12 @@ export default function PaiementsPage() {
   const [recherche, setRecherche] = useParamUrl('q')
   const [filtreEtat, setFiltreEtat] = useParamUrl('etat')     // '', 'payes', 'non'
   const [filtreMode, setFiltreMode] = useParamUrl('mode')
-  const [filtreSite, setFiltreSite] = useParamUrl('site')
+  /* « annexe » et non « site » : ce filtre porte sur « site_nom »,
+     c'est-à-dire l'annexe — exactement le champ que la fenêtre d'à
+     côté filtre sous ce nom. Sous « site », il aurait hérité du
+     filtre de SITE PRINCIPAL de la Paie et vidé la liste sans rien
+     dire. */
+  const [filtreSite, setFiltreSite] = useParamUrl('annexe')
   const [sortisSeuls, setSortisSeuls] = useDrapeauUrl('sortis')
   const [motif, setMotif] = useState('')
 
@@ -188,6 +193,7 @@ export default function PaiementsPage() {
 
   return (
     <div className="mx-auto w-full max-w-none">
+      {!dansSection && (
       <div className="mb-5">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">
           Validation de paiement des agents
@@ -198,6 +204,7 @@ export default function PaiementsPage() {
           cochés restent visibles comme non payés, c’est tout l’intérêt.
         </p>
       </div>
+      )}
 
       {/* Le mois */}
       <div className="mb-4 flex flex-wrap items-center gap-2">

@@ -5,9 +5,21 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { formatDateFr } from '../../lib/dates'
 import { Chip, EmptyState, ErrorNote, Spinner } from '../../components/ui'
-import { estAuDessus } from '../../lib/roles'
 
-type Role = 'agent' | 'validator' | 'admin' | 'paie' | 'rh' | 'dev' | 'owner'
+/**
+ * LA LISTE DES RÔLES VIENT DE LA BASE, et non plus de cet écran.
+ *
+ * Elle y était écrite à la main — un type, deux tableaux et sept
+ * balises — et « superviseur », ajouté à l'énumération par le BLOC 76,
+ * n'y avait jamais été reporté. On ne pouvait donc créer aucun
+ * superviseur, et tout l'espace superviseur dormait faute d'un seul
+ * compte. Une liste recopiée dans un écran se désynchronise de la base
+ * au premier rôle ajouté ; celle-ci ne le peut plus.
+ */
+type Role = 'agent' | 'validator' | 'superviseur' | 'admin' | 'paie' | 'rh'
+  | 'dev' | 'owner'
+
+interface RoleAttribuable { role: Role; libelle: string; aide: string }
 
 interface AdminUser {
   user_id: string
@@ -20,9 +32,13 @@ interface AdminUser {
   created_at: string
 }
 
+/* Le libellé court des pastilles. « agent » n'est plus attribuable
+   depuis le BLOC 82, mais reste ici pour que d'anciennes captures ou
+   un compte oublié ne s'affichent pas vides. */
 const ROLE_LABEL: Record<Role, string> = {
-  agent: 'Pointeur (terrain)',
-  validator: 'Bureau (validateur)',
+  agent: 'Ancien compte terrain',
+  validator: 'Utilisateur',
+  superviseur: 'Superviseur',
   paie: 'Responsable de paie',
   rh: 'Personnel (RH)',
   admin: 'Administrateur',
@@ -30,8 +46,9 @@ const ROLE_LABEL: Record<Role, string> = {
   owner: 'Propriétaire',
 }
 const ROLE_TONE: Record<Role, 'blue' | 'green' | 'amber' | 'slate'> = {
-  agent: 'blue',
+  agent: 'slate',
   validator: 'green',
+  superviseur: 'blue',
   paie: 'slate',
   rh: 'blue',
   admin: 'amber',
@@ -156,10 +173,20 @@ function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () 
   const queryClient = useQueryClient()
   const { profile } = useAuth()
   // Seuls le propriétaire et le développeur nomment à leur niveau.
-  const auDessus = estAuDessus(profile?.role)
   const [username, setUsername] = useState(user?.username ?? '')
   const [fullName, setFullName] = useState(user?.full_name ?? '')
-  const [role, setRole] = useState<Role>(user?.role ?? 'agent')
+  /* Par défaut l'utilisateur ordinaire, et non plus l'ancien compte
+     terrain, qui n'est plus attribuable depuis le BLOC 82. */
+  const [role, setRole] = useState<Role>(user?.role ?? 'validator')
+
+  const rolesPossibles = useQuery({
+    queryKey: ['roles-attribuables'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('roles_que_je_peux_donner')
+      if (error) throw error
+      return (data ?? []) as RoleAttribuable[]
+    },
+  })
   const [password, setPassword] = useState(user ? '' : genererMotDePasse())
   const [nouveauMdp, setNouveauMdp] = useState('')
   const [confirmeSuppression, setConfirmeSuppression] = useState(false)
@@ -290,7 +317,7 @@ function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () 
             value={username}
             autoCapitalize="none"
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="ex. pointeur1"
+            placeholder="ex. utilisateur1"
             className={`${inputCls} mb-4`}
           />
         </>
@@ -310,16 +337,12 @@ function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () 
         onChange={(e) => setRole(e.target.value as Role)}
         className={`${inputCls} mb-4`}
       >
-        <option value="agent">Pointeur (terrain, prend les photos)</option>
-        <option value="validator">Bureau (valide les pointages, gère les employés et les sites)</option>
-        <option value="paie">Paie (calcule et valide la paie, bulletins de présence)</option>
-        <option value="rh">Personnel (consulte, ajoute, modifie et imprime les employés)</option>
-        <option value="admin">Administrateur (tout + entreprises + utilisateurs)</option>
-        {/* Au-dessus de l'administrateur. « Propriétaire » n'est proposé
-            qu'à ceux qui ont déjà le droit de le donner : les autres
-            n'ont pas à savoir qu'il existe. */}
-        {auDessus && <option value="dev">Développeur (tout + journal)</option>}
-        {auDessus && <option value="owner">Propriétaire (tout + journal)</option>}
+        {/* La base dit quels rôles ce compte-ci a le droit de donner :
+            « Propriétaire » et « Développeur » n'arrivent qu'à ceux qui
+            peuvent déjà les attribuer. */}
+        {(rolesPossibles.data ?? []).map((r) => (
+          <option key={r.role} value={r.role}>{r.libelle} — {r.aide}</option>
+        ))}
       </select>
 
       {/* Ce que le compte pourra ouvrir. Modifiable ensuite, par un

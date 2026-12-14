@@ -55,7 +55,10 @@ const ETATS = [
   { cle: 'refusee', titre: 'Refusées' },
 ]
 
-export default function PropositionsSalairePage() {
+/* « dansSection » : logée comme carte de l'« Espace superviseur », la
+   page laisse à la section son titre et sa largeur — comme les
+   fenêtres de « Sortie ». Ouverte seule, rien ne change. */
+export default function PropositionsSalairePage({ dansSection }: { dansSection?: boolean }) {
   const { companyId } = useParams()
   const qc = useQueryClient()
   const [etat, setEtat] = useParamUrl('etat', 'en_attente')
@@ -94,7 +97,8 @@ export default function PropositionsSalairePage() {
   const attente = toutes.filter((p) => p.statut === 'en_attente').length
 
   return (
-    <div className="mx-auto w-full max-w-4xl">
+    <div className={dansSection ? '' : 'mx-auto w-full max-w-4xl'}>
+{!dansSection && (
       <div className="mb-5">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">
           Propositions de salaire
@@ -104,7 +108,7 @@ export default function PropositionsSalairePage() {
           montant sur la fiche de l’intéressé ; refuser demande un motif, qu’il lira.
         </p>
       </div>
-
+      )}
       <div className="mb-4 flex flex-wrap gap-2">
         {ETATS.map((e) => (
           <button

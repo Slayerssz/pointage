@@ -47,7 +47,10 @@ interface Permission {
   effective: boolean
 }
 
-export default function SuperviseursPage() {
+/* « dansSection » : logée comme carte de l'« Espace superviseur », la
+   page laisse à la section son titre et sa largeur — comme les
+   fenêtres de « Sortie ». Ouverte seule, rien ne change. */
+export default function SuperviseursPage({ dansSection }: { dansSection?: boolean }) {
   const { profile } = useAuth()
   const { companyId } = useParams()
   const qc = useQueryClient()
@@ -73,7 +76,8 @@ export default function SuperviseursPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className={dansSection ? '' : 'mx-auto max-w-4xl'}>
+{!dansSection && (
       <div className="mb-5">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">Superviseurs</h1>
         <p className="text-sm text-slate-500">
@@ -82,7 +86,7 @@ export default function SuperviseursPage() {
           y saisit depuis les feuilles de papier.
         </p>
       </div>
-
+      )}
       {liste.isLoading && <Spinner label="Chargement…" />}
       {liste.error && <ErrorNote>{messageErreur(liste.error as Error)}</ErrorNote>}
       {!liste.isLoading && (liste.data ?? []).length === 0 && (

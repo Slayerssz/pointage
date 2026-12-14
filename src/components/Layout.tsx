@@ -21,10 +21,11 @@ function roleLisible(role: string | null | undefined) {
   return role === 'owner' ? 'propriétaire'
     : role === 'dev' ? 'développeur'
     : role === 'admin' ? 'admin'
-    : role === 'validator' ? 'validateur'
+    : role === 'validator' ? 'utilisateur'
+    : role === 'superviseur' ? 'superviseur'
     : role === 'paie' ? 'paie'
     : role === 'rh' ? 'personnel'
-    : 'agent'
+    : 'utilisateur'
 }
 
 export interface Onglet {
@@ -166,13 +167,12 @@ export function ongletsDuRole(
           // liste est la même d'où qu'on vienne.
           { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
           { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
-          { to: `/c/${companyId}/fiches-superviseurs`, label: 'Fiches superviseurs',
-            court: 'Fiches sup.', icon: ICONS.fiches },
-          { to: `/c/${companyId}/propositions-salaire`, label: 'Propositions de salaire',
-            court: 'Propositions', icon: ICONS.fiches },
+          { to: `/c/${companyId}/espace-superviseur`, label: 'Espace superviseur',
+            court: 'Espace sup.', icon: ICONS.fiches },
+          // « Validation de paiement » vit désormais DANS la Paie : on
+          // la cochait le mois fini, depuis le même mois et les mêmes
+          // filtres, et c'était une entrée de menu pour y revenir.
           { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
-          { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
-            court: 'Paiements', icon: ICONS.paiements },
           { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
           { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
@@ -184,14 +184,8 @@ export function ongletsDuRole(
           { to: `/c/${companyId}/documents`, label: 'Documents RH',
             court: 'Documents', icon: ICONS.documents },
           { to: `/c/${companyId}/feries`, label: 'Jours fériés', icon: ICONS.feries },
-          { to: `/c/${companyId}/entreprises`, label: 'Entreprises', icon: ICONS.entreprises },
-          { to: `/c/${companyId}/utilisateurs`, label: 'Utilisateurs', icon: ICONS.users },
-          { to: `/c/${companyId}/superviseurs`, label: 'Superviseurs',
-            icon: ICONS.remplacants },
-          { to: `/c/${companyId}/espace-superviseur`, label: 'Espace superviseur',
-            court: 'Espace sup.', icon: ICONS.parametres },
-          // Analytics en dernier : c'est l'écran le plus sensible
-          { to: `/c/${companyId}/analytics`, label: 'Analytics', icon: ICONS.analytics },
+          // Les trois écrans d'administration en une seule entrée.
+          { to: `/c/${companyId}/gestion`, label: 'Gestion', icon: ICONS.users },
           ...(auDessus
             ? [{ to: `/c/${companyId}/journal`, label: 'Journal', icon: ICONS.journal }]
             : []),
@@ -204,12 +198,10 @@ export function ongletsDuRole(
             { to: `/c/${companyId}/sortie`, label: 'Sortie', icon: ICONS.sorties },
             { to: `/c/${companyId}/remplacants`, label: 'Remplaçants', icon: ICONS.remplacants },
             { to: `/c/${companyId}/validation`, label: 'Pointage', icon: ICONS.validation, principal: true },
-            { to: `/c/${companyId}/fiches-superviseurs`, label: 'Fiches superviseurs',
-              court: 'Fiches sup.', icon: ICONS.fiches },
+            { to: `/c/${companyId}/espace-superviseur`, label: 'Espace superviseur',
+              court: 'Espace sup.', icon: ICONS.fiches },
             // Le bureau couvre la paie ; l'inverse n'est pas vrai.
             { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
-            { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
-              court: 'Paiements', icon: ICONS.paiements },
             { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
             { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
@@ -231,9 +223,6 @@ export function ongletsDuRole(
                 : []),
               { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
                 icon: ICONS.fiches },
-              { to: `/c/${companyId}/propositions-salaire`,
-                label: 'Propositions de salaire', court: 'Propositions',
-                icon: ICONS.fiches },
               { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
               { to: `/c/${companyId}/reglages`, label: 'Réglages',
                 icon: ICONS.reglages },
@@ -243,11 +232,6 @@ export function ongletsDuRole(
           : role === 'paie'
             ? [
                 { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
-                { to: `/c/${companyId}/propositions-salaire`,
-                  label: 'Propositions de salaire', court: 'Propositions',
-                  icon: ICONS.fiches },
-                { to: `/c/${companyId}/paiements`, label: 'Validation de paiement',
-                  court: 'Paiements', icon: ICONS.paiements },
                 { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
                 { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
@@ -312,15 +296,23 @@ export default function Layout() {
   /** La section d'un onglet, d'après son adresse. */
   const sectionDe = (to: string) => to.split('/').pop() ?? ''
   const CORRESPONDANCE: Record<string, string> = {
-    employes: 'employes', sorties: 'sorties', remplacants: 'remplacants',
+    employes: 'employes', remplacants: 'remplacants',
     validation: 'pointage', pointage: 'pointage', paie: 'paie',
     bulletins: 'bulletins', sites: 'sites', fiches: 'fiches', notes: 'notes',
-    documents: 'documents_rh', paiements: 'paiements',
-    // « Sortie » porte les deux anciennes sections : la permission
-    // « sorties » continue de la commander.
-    sortie: 'sorties',
-    superviseurs: 'superviseurs', 'fiches-superviseurs': 'fiches_superviseurs',
-    'propositions-salaire': 'paie', 'espace-superviseur': 'espace_superviseur',
+    documents: 'documents_rh',
+    // Une section regroupée porte UNE permission : c'est l'entrée de
+    // menu qu'on ouvre ou qu'on ferme, pas chacune de ses fenêtres.
+    // Les anciennes adresses y mènent par redirection, et prennent donc
+    // la même permission.
+    sortie: 'sorties', sorties: 'sorties', sortis: 'sorties',
+    'espace-superviseur': 'espace_superviseur',
+    superviseurs: 'espace_superviseur',
+    'fiches-superviseurs': 'espace_superviseur',
+    'propositions-salaire': 'espace_superviseur',
+    gestion: 'gestion', utilisateurs: 'gestion',
+    entreprises: 'gestion', analytics: 'gestion',
+    // « Validation de paiement » est une fenêtre de la Paie.
+    paiements: 'paie',
   }
   const onglets = tabs.filter((t) => {
     const code = CORRESPONDANCE[sectionDe(t.to)]

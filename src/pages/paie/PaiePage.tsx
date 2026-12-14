@@ -42,7 +42,7 @@ import { useModeleSociete } from '../../lib/modeleSociete'
 import { useSociete } from '../../lib/queries'
 import { estAdministrateur } from '../../lib/roles'
 
-export default function PaiePage() {
+export default function PaiePage({ dansSection }: { dansSection?: boolean }) {
   const { companyId } = useParams()
   // Le mois en cours par défaut : sa paie existe toujours et se met à jour
   // avec le pointage. On circule d'un mois à l'autre, jamais vers l'avenir.
@@ -77,6 +77,7 @@ export default function PaiePage() {
 
   return (
     <div className="mx-auto w-full max-w-none">
+      {!dansSection && (
       <div className="mb-5">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">La Paie</h1>
         <p className="text-sm text-slate-500">
@@ -84,6 +85,7 @@ export default function PaiePage() {
           le bureau demande la validation ; l’administrateur l’accepte et le mois se verrouille.
         </p>
       </div>
+      )}
 
       {/* Le mois, au-dessus de tout le reste */}
       <div className="mb-5 flex flex-wrap items-center gap-2">

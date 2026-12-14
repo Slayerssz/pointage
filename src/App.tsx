@@ -11,13 +11,10 @@ import RemplacantsPage from './pages/validator/RemplacantsPage'
 import FichesPointagePage from './pages/validator/FichesPointagePage'
 import NotesPage from './pages/NotesPage'
 import DocumentsRhPage from './pages/rh/DocumentsRhPage'
-import PaiementsPage from './pages/paie/PaiementsPage'
 import SortiePage from './pages/validator/SortiePage'
 import ReglagesPage from './pages/ReglagesPage'
-import SuperviseursPage from './pages/admin/SuperviseursPage'
-import FichesSuperviseursPage from './pages/validator/FichesSuperviseursPage'
-import PropositionsSalairePage from './pages/rh/PropositionsSalairePage'
-import EspaceSuperviseurPage from './pages/admin/EspaceSuperviseurPage'
+import GestionPage from './pages/admin/GestionPage'
+import SectionSuperviseurs from './pages/admin/SectionSuperviseurs'
 import EspaceSuperviseur from './pages/superviseur/EspaceSuperviseur'
 import { estSuperviseur } from './lib/superviseur'
 import AccueilSuperviseur from './pages/superviseur/AccueilSuperviseur'
@@ -29,15 +26,11 @@ import HistoriqueSuperviseur from './pages/superviseur/HistoriqueSuperviseur'
 import CompteSuperviseur from './pages/superviseur/CompteSuperviseur'
 import { useReglages } from './lib/reglages'
 import ParametresPage from './pages/admin/ParametresPage'
-import AnalyticsPage from './pages/admin/AnalyticsPage'
-import UsersPage from './pages/admin/UsersPage'
 import JournalPage from './pages/admin/JournalPage'
-import OrganisationsPage from './pages/admin/OrganisationsPage'
 import FeriesPage from './pages/admin/FeriesPage'
 import SitesPage from './pages/validator/SitesPage'
-import PaiePage from './pages/paie/PaiePage'
+import SectionPaie from './pages/paie/SectionPaie'
 import BulletinsPage from './pages/paie/BulletinsPage'
-import VerrouMotDePasse from './components/VerrouMotDePasse'
 import { Spinner } from './components/ui'
 import GardeFou from './components/GardeFou'
 import type { UserRole } from './lib/types'
@@ -93,8 +86,8 @@ function CompanyIndexRedirect() {
         ? 'paie'
         : 'pointage'
   const voulu = (reglages.ecranDepart ?? '').trim()
-  const permis = aLeDroit(profile?.role, ['agent', 'validator', 'paie', 'rh', 'admin',
-                                          'owner', 'dev'])
+  const permis = aLeDroit(profile?.role, ['validator', 'superviseur', 'paie', 'rh',
+                                          'admin', 'owner', 'dev'])
   const target = voulu && permis ? voulu : parDefaut
   return <Navigate to={`/c/${companyId}/${target}`} replace />
 }
@@ -251,52 +244,31 @@ export default function App() {
               />
               {/* La dernière étape du mois : qui a vraiment été payé.
                   Le bureau coche, l'administrateur arrête. */}
-              <Route
-                path="paiements"
-                element={
-                  <RequireRole roles={['validator', 'paie', 'rh', 'admin']}>
-                    <PaiementsPage />
-                  </RequireRole>
-                }
-              />
+              <Route path="paiements"
+                     element={<Navigate to="../paie?vue=paiements" replace />} />
               <Route
                 path="sortis"
                 element={<Navigate to="../sortie?vue=sortis" replace />}
               />
               {/* L'espace superviseur, vu du bureau : qui l'on a
                   confié à qui, et les fiches à vérifier. */}
-              <Route
-                path="superviseurs"
-                element={
-                  <RequireRole roles={['admin']}>
-                    <SuperviseursPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="fiches-superviseurs"
-                element={
-                  <RequireRole roles={['validator', 'rh', 'paie', 'admin']}>
-                    <FichesSuperviseursPage />
-                  </RequireRole>
-                }
-              />
+              <Route path="superviseurs"
+                     element={<Navigate to="../espace-superviseur?vue=comptes" replace />} />
+              {/* ESPACE SUPERVISEUR — tout ce qui regarde le terrain.
+                  Chaque carte a son public ; un compte sans aucune
+                  carte ne voit pas même l'entrée de menu. */}
               <Route
                 path="espace-superviseur"
                 element={
-                  <RequireRole roles={['admin']}>
-                    <EspaceSuperviseurPage />
+                  <RequireRole roles={['validator', 'rh', 'paie', 'admin']}>
+                    <SectionSuperviseurs />
                   </RequireRole>
                 }
               />
-              <Route
-                path="propositions-salaire"
-                element={
-                  <RequireRole roles={['rh', 'paie', 'admin']}>
-                    <PropositionsSalairePage />
-                  </RequireRole>
-                }
-              />
+              <Route path="fiches-superviseurs"
+                     element={<Navigate to="../espace-superviseur?vue=fiches" replace />} />
+              <Route path="propositions-salaire"
+                     element={<Navigate to="../espace-superviseur?vue=propositions" replace />} />
               {/* Les réglages du poste : ouverts à tout le monde. Ce
                   n'est pas de la gestion, c'est du confort. */}
               <Route path="reglages" element={<ReglagesPage />} />
@@ -318,7 +290,7 @@ export default function App() {
                 path="paie"
                 element={
                   <RequireRole roles={['paie', 'admin', 'validator']}>
-                    <PaiePage />
+                    <SectionPaie />
                   </RequireRole>
                 }
               />
@@ -330,27 +302,21 @@ export default function App() {
                   </RequireRole>
                 }
               />
+              {/* GESTION — les trois écrans d'administration en une
+                  section à fenêtres, comme « Sortie ». Les anciennes
+                  adresses mènent chacune à sa carte. */}
               <Route
-                path="analytics"
+                path="gestion"
                 element={
                   <RequireRole roles={['admin']}>
-                    <VerrouMotDePasse
-                      titre="Analytics"
-                      explication="Cet écran affiche l’ensemble des effectifs et des chiffres de l’entreprise. Ressaisissez votre mot de passe pour l’ouvrir, même si la session est déjà ouverte."
-                    >
-                      <AnalyticsPage />
-                    </VerrouMotDePasse>
+                    <GestionPage />
                   </RequireRole>
                 }
               />
-              <Route
-                path="entreprises"
-                element={
-                  <RequireRole roles={['admin']}>
-                    <OrganisationsPage />
-                  </RequireRole>
-                }
-              />
+              <Route path="analytics"
+                     element={<Navigate to="../gestion?vue=analytics" replace />} />
+              <Route path="entreprises"
+                     element={<Navigate to="../gestion?vue=entreprises" replace />} />
               <Route
                 path="feries"
                 element={
@@ -359,14 +325,8 @@ export default function App() {
                   </RequireRole>
                 }
               />
-              <Route
-                path="utilisateurs"
-                element={
-                  <RequireRole roles={['admin']}>
-                    <UsersPage />
-                  </RequireRole>
-                }
-              />
+              <Route path="utilisateurs"
+                     element={<Navigate to="../gestion?vue=utilisateurs" replace />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

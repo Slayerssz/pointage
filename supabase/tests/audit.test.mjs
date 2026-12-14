@@ -3500,8 +3500,17 @@ ok('… et laisse celui qui avait la sienne',
 // ═══════ LES PERMISSIONS PAR SECTION ═══════
 section('Les sections confiées')
 await connecte(admin)
-ok('les quinze sections sont inscrites',
-   (await rows(`select * from public.sections_logiciel`)).length === 15)
+// Une section = UNE entrée de menu. Le BLOC 82 en a retiré quatre
+// devenues des fenêtres (fiches superviseurs, superviseurs, paiements,
+// agents sortis) et ajouté « gestion ».
+const sections82 = await rows(`select code from public.sections_logiciel`)
+ok('chaque section correspond à une entrée de menu',
+   sections82.length === 12, String(sections82.length))
+ok('… « gestion » en est', sections82.some((x) => x.code === 'gestion'))
+ok('… et aucune section devenue simple fenêtre n’y traîne',
+   !sections82.some((x) => ['fiches_superviseurs', 'superviseurs',
+                            'paiements', 'sortis'].includes(x.code)),
+   sections82.map((x) => x.code).join(','))
 await connecte(rh)
 ok('un compte sans liste garde tout ce que son rôle lui donnait',
    (await q1(`select public.peut_voir_section('pointage') v`)).v === true)
@@ -5199,6 +5208,60 @@ await connecte(bureau)
 ok('… et voit toujours matricule et qualification',
    (await rows(`select * from public.fiche_du_jour($1,$2::date)`, [p80Site, jourSup]))
      .some((l) => Number(l.matricule) === 9981))
+
+// ═══════ LE SUPERVISEUR DEVIENT ATTRIBUABLE (BLOC 82) ═══════
+//
+// Le rôle existait dans l'énumération depuis le BLOC 76, mais deux
+// verrous l'un derrière l'autre empêchaient de le donner : l'écran
+// écrivait la liste à la main, et le serveur validait contre une autre
+// liste écrite à la main. D'où le symptôme que rien n'expliquait :
+// aucun site autonome nulle part, faute d'un seul compte.
+
+section('Rôles : le superviseur se donne enfin')
+
+await connecte(admin)
+const r82 = await rows(`select * from public.roles_attribuables()`)
+ok('la liste des rôles vit en base', r82.length === 7, String(r82.length))
+ok('… « superviseur » y est', r82.some((x) => x.role === 'superviseur'))
+ok('… et « agent » n’y est plus', !r82.some((x) => x.role === 'agent'))
+
+// LE VERROU DU SERVEUR : c'est lui qui répondait « Rôle invalide ».
+ok('un administrateur crée enfin un superviseur',
+   await reussit(
+     `select public.admin_creer_utilisateur('sup.essai82','motdepasse','Essai','superviseur')`))
+ok('… et le compte porte bien le rôle',
+   (await q1(`select role::text r from public.profiles where username='sup.essai82'`)).r
+     === 'superviseur')
+
+await refuse('« agent » n’est plus un rôle qu’on donne',
+  `select public.admin_creer_utilisateur('agent.essai82','motdepasse','Essai','agent')`,
+  [], /Rôle invalide/i)
+await refuse('… ni un rôle vers lequel on bascule',
+  `select public.admin_modifier_utilisateur($1,'Essai','agent',null)`,
+  [(await q1(`select user_id u from public.profiles where username='sup.essai82'`)).u],
+  /Rôle invalide/i)
+
+// SEUL L'ADMINISTRATEUR NOMME UN SUPERVISEUR.
+await connecte(bureau)
+await refuse('le bureau ne crée pas de superviseur',
+  `select public.admin_creer_utilisateur('sup.refuse','motdepasse','Essai','superviseur')`,
+  [], /réservée à|admin/i)
+await connecte(supId)
+await refuse('… un superviseur non plus',
+  `select public.admin_creer_utilisateur('sup.refuse2','motdepasse','Essai','superviseur')`,
+  [], /réservée à|admin/i)
+
+// CE QUE L'ÉCRAN AFFICHE : seulement ce que ce compte-ci peut donner.
+await connecte(admin)
+const r82Donnables = await rows(`select * from public.roles_que_je_peux_donner()`)
+ok('un administrateur ordinaire ne propose ni développeur ni propriétaire',
+   !r82Donnables.some((x) => x.role === 'dev' || x.role === 'owner'),
+   r82Donnables.map((x) => x.role).join(','))
+ok('… mais bien le superviseur',
+   r82Donnables.some((x) => x.role === 'superviseur'))
+await connecte(bureau)
+ok('un compte qui ne nomme personne ne se voit proposer aucun rôle',
+   (await rows(`select * from public.roles_que_je_peux_donner()`)).length === 0)
 
 section('Le contrôle des blocs dit-il vrai ?')
 

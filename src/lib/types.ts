@@ -1,4 +1,11 @@
-export type UserRole = 'agent' | 'validator' | 'admin' | 'paie' | 'rh' | 'dev' | 'owner'
+/**
+ * Les rôles. « superviseur » y manquait, alors qu'il existe en base
+ * depuis le BLOC 76 : le type lui-même faisait partie des trois
+ * endroits qui le rendaient introuvable. « agent » reste pour que les
+ * anciens comptes s'affichent, mais il ne s'attribue plus (BLOC 82).
+ */
+export type UserRole = 'agent' | 'validator' | 'superviseur' | 'admin' | 'paie'
+  | 'rh' | 'dev' | 'owner'
 export type PointageStatus = 'pending' | 'validated' | 'refused'
 
 export interface Profile {

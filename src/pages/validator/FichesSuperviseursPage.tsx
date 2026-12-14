@@ -54,7 +54,10 @@ interface LigneDetail {
   remplace_par: string | null
 }
 
-export default function FichesSuperviseursPage() {
+/* « dansSection » : logée comme carte de l'« Espace superviseur », la
+   page laisse à la section son titre et sa largeur — comme les
+   fenêtres de « Sortie ». Ouverte seule, rien ne change. */
+export default function FichesSuperviseursPage({ dansSection }: { dansSection?: boolean }) {
   const { companyId } = useParams()
   const qc = useQueryClient()
   const { data: aujourdhui } = useAujourdhui()
@@ -118,7 +121,8 @@ export default function FichesSuperviseursPage() {
   })
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className={dansSection ? '' : 'mx-auto max-w-4xl'}>
+{!dansSection && (
       <div className="mb-5">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">Fiches superviseurs</h1>
         <p className="text-sm text-slate-500">
@@ -127,7 +131,7 @@ export default function FichesSuperviseursPage() {
           devient alors le pointage officiel du jour.
         </p>
       </div>
-
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <input
           type="date"
