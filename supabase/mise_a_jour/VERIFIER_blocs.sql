@@ -358,7 +358,10 @@ with attendu (numero, bloc, objet, present) as (
                   and pg_get_functiondef(p.oid) like '%repos_remplaces%')),
   (89, 'Documents RH : le rangement', 'dossiers, noms et ordre',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'ranger_document_rh'))
+                where n.nspname = 'public' and p.proname = 'ranger_document_rh')),
+  (90, 'Pointage : où sont les sites', 'et le tableau des six vues',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'sites_tableau'))
 )
 select numero,
        bloc,

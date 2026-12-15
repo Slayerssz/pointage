@@ -1,3 +1,8 @@
+import VuesSites, { VUES, useSitesTableau, type LigneSite, type Vue }
+  from '../../components/VuesSites'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../../lib/supabase'
+import { messageErreur } from '../../lib/erreurBase'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePeutPointer } from '../../lib/queries'
@@ -32,6 +37,49 @@ export default function ValidationPage() {
   >(null)
   const [fiche, setFiche] = useState<Employee | null>(null)
   const [recherche, setRecherche] = useState('')
+
+  /* LA VUE CHOISIE RESTE SUR CE POSTE : on ne regarde pas ses sites de
+     la même façon au bureau et sur le terrain, et imposer la vue d'un
+     autre serait une brimade quotidienne. */
+  const [vue, setVue] = useState<Vue>(() => {
+    const v = localStorage.getItem('pointage.vue')
+    return (VUES.some((x) => x.cle === v) ? v : 'liste') as Vue
+  })
+  const changerVue = (v: Vue) => { localStorage.setItem('pointage.vue', v); setVue(v) }
+  const [aSituer, setASituer] = useState<LigneSite | null>(null)
+
+  const tableau = useSitesTableau(companyId)
+  const qcv = useQueryClient()
+  const situer = useMutation({
+    mutationFn: async ({ site, adresse, point }:
+      { site: string; adresse: string; point: string }) => {
+      // « 35.7595, -5.8340 » — ce que Google Maps met dans le presse-papier.
+      const m = point.trim().match(/^\s*(-?\d+(?:[.,]\d+)?)\s*[,;]\s*(-?\d+(?:[.,]\d+)?)\s*$/)
+      if (point.trim() && !m) {
+        throw new Error('Collez deux nombres séparés d’une virgule, comme « 35.7595, -5.8340 ».')
+      }
+      const { error } = await supabase.rpc('situer_site', {
+        p_site: site,
+        p_adresse: adresse || null,
+        p_latitude: m ? Number(m[1].replace(',', '.')) : null,
+        p_longitude: m ? Number(m[2].replace(',', '.')) : null,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      setASituer(null)
+      qcv.invalidateQueries({ queryKey: ['sites-tableau', companyId] })
+    },
+  })
+  const cleMaps = useQuery({
+    queryKey: ['cle-google-maps'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('parametre_programme',
+        { p_cle: 'cle_google_maps' })
+      if (error) throw error
+      return (data as string | null) || null
+    },
+  })
   const [parametres, setParametres] = useSearchParams()
 
   const maintenant = new Date()
@@ -142,7 +190,54 @@ export default function ValidationPage() {
         />
       )}
 
-      {sites && (
+      {/* LES SIX VUES. Une liste suffit pour dix sites ; à deux cents
+          elle ne dit plus rien. Le choix reste sur ce poste : on ne
+          travaille pas de la même façon au bureau et sur le terrain. */}
+      {sites && sites.length > 0 && (
+        <div className="mb-3 flex flex-wrap gap-1">
+          {VUES.map((v) => (
+            <button
+              key={v.cle}
+              onClick={() => changerVue(v.cle)}
+              title={v.titre}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+                vue === v.cle
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
+              }`}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                   strokeWidth="1.8" className="h-4 w-4">
+                <path d={v.icone} />
+              </svg>
+              {v.titre}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {vue !== 'liste' && tableau.isLoading && <Spinner label="Chargement des sites…" />}
+      {vue !== 'liste' && tableau.error && (
+        <ErrorNote>{messageErreur(tableau.error as Error)}</ErrorNote>
+      )}
+
+      {vue !== 'liste' && tableau.data && (
+        <VuesSites
+          vue={vue}
+          lignes={tableau.data.filter((l) => !recherche.trim()
+            || l.nom.toLowerCase().includes(recherche.trim().toLowerCase())
+            || (l.site_principal_nom ?? '').toLowerCase().includes(recherche.trim().toLowerCase()))}
+          cleMaps={cleMaps.data ?? null}
+          onSituer={(l) => setASituer(l)}
+          onOuvrir={(l) => setOuvert({
+            titre: l.nom,
+            principalId: l.site_principal_id,
+            annexes: (sites ?? []).filter((s) => s.id === l.site_id),
+          })}
+        />
+      )}
+
+      {vue === 'liste' && sites && (
         <SitesTree
           sites={sites}
           principaux={principaux ?? []}
@@ -155,6 +250,57 @@ export default function ValidationPage() {
           onSiteClick={(site) =>
             setOuvert({ titre: site.name, principalId: site.site_principal_id, annexes: [site] })}
         />
+      )}
+
+      {/* SITUER UN SITE. On accepte l'adresse et le point ; coller
+          « 35.7595, -5.8340 » depuis Google Maps suffit, parce que
+          c'est ce que les gens font. */}
+      {aSituer && (
+        <div className="modale fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+             onClick={() => setASituer(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-5" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-base font-semibold text-slate-900">
+              Situer « {aSituer.nom} »
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Dans Google Maps, clic droit sur le lieu puis clic sur les coordonnées :
+              elles sont copiées. Collez-les ci-dessous.
+            </p>
+            <form
+              className="mt-3 space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const f = new FormData(e.currentTarget)
+                situer.mutate({
+                  site: aSituer.site_id,
+                  adresse: String(f.get('adresse') ?? ''),
+                  point: String(f.get('point') ?? ''),
+                })
+              }}
+            >
+              <input
+                name="adresse" defaultValue={aSituer.adresse ?? ''}
+                placeholder="Adresse (facultatif)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <input
+                name="point" autoFocus
+                placeholder="35.7595, -5.8340"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              {situer.error && <ErrorNote>{messageErreur(situer.error as Error)}</ErrorNote>}
+              <div className="flex gap-2 pt-1">
+                <button className="flex-1 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">
+                  Enregistrer
+                </button>
+                <button type="button" onClick={() => setASituer(null)}
+                        className="rounded-lg px-4 py-2 text-sm text-slate-600">
+                  Annuler
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {ouvert && (

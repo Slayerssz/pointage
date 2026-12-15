@@ -5726,6 +5726,45 @@ await connecte(bureau)
 ok('tout le monde LIT le rangement : c’est l’écran de chacun',
    await reussit(`select * from public.documents_rh_rangement_liste()`))
 
+// ═══════ OÙ SONT LES SITES (BLOC 90) ═══════
+
+section('Pointage : situer un site')
+
+await connecte(bureau)
+const s90 = (await q1(`select public.creer_site($1,'SITE DU 90') as id`, [co])).id
+
+ok('un site neuf n’est pas localisé — et ce n’est pas une panne',
+   (await q1(`select latitude la from public.sites where id=$1`, [s90])).la === null)
+
+await refuse('une latitude sans longitude placerait le site dans l’Atlantique',
+  `select public.situer_site($1, null, 35.7595, null)`, [s90], /latitude ET la longitude/i)
+
+ok('on situe un site',
+   await reussit(`select public.situer_site($1,'Tanger, Florencia', 35.7595, -5.8340)`, [s90]))
+const p90 = await q1(
+  `select latitude la, longitude lo, adresse ad from public.sites where id=$1`, [s90])
+ok('… et le point est gardé au millionième',
+   num(p90.la) === 35.7595 && num(p90.lo) === -5.834, `${p90.la} / ${p90.lo}`)
+ok('… avec son adresse', p90.ad === 'Tanger, Florencia')
+
+// Renseigner l'adresse seule ne doit pas effacer le point.
+await q1(`select public.situer_site($1,'Nouvelle adresse', null, null)`, [s90])
+ok('changer l’adresse seule garde le point',
+   num((await q1(`select latitude la from public.sites where id=$1`, [s90])).la) === 35.7595)
+
+await q1(`select public.effacer_situation_site($1)`, [s90])
+ok('… et l’on peut retirer le point',
+   (await q1(`select latitude la from public.sites where id=$1`, [s90])).la === null)
+
+// LE TABLEAU QUE LES SIX VUES LISENT.
+const t90 = await rows(`select * from public.sites_tableau($1, null)`, [co])
+ok('le tableau des sites répond', t90.length > 0, String(t90.length))
+ok('… il donne le nombre d’agents de chaque site',
+   t90.every((l) => Number.isFinite(num(l.agents))))
+ok('… et dit lesquels sont autonomes',
+   t90.every((l) => typeof l.autonome === 'boolean'))
+ok('… le site du 90 y figure', t90.some((l) => l.site_id === s90))
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle
