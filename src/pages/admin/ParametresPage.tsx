@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
+import { useParamUrl } from '../../lib/urlEtat'
 import { useAuth } from '../../contexts/AuthContext'
 import { estAdministrateur } from '../../lib/roles'
 import { formatDateFr } from '../../lib/dates'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import GardeFou from '../../components/GardeFou'
 import { AgentsAutomatises, Automatisations } from './AutomatisationPointage'
+import ParametresProgramme from './ParametresProgramme'
+import ReglagesPage from '../ReglagesPage'
 
 /**
  * LES PARAMÈTRES.
@@ -27,13 +30,22 @@ const ONGLETS = [
   { cle: 'permissions', titre: 'Permissions' },
   { cle: 'postes', titre: 'Postes' },
   { cle: 'paie', titre: 'Paramètres de paie' },
+  // « Réglages » n'est plus une entrée de menu à part : c'est une
+  // fenêtre d'ici, à côté des paramètres de paie. On y venait pour les
+  // mêmes raisons et au même moment.
+  { cle: 'reglages', titre: 'Réglages' },
+  { cle: 'programme', titre: 'Paramètres Programme' },
 ] as const
 
 type Onglet = (typeof ONGLETS)[number]['cle']
 
 export default function ParametresPage() {
   const { profile } = useAuth()
-  const [onglet, setOnglet] = useState<Onglet>('raccourcis')
+  /* La fenêtre ouverte vit dans l'adresse : « /reglages » y mène
+     directement, et un lien partagé ouvre ce qu'on regardait. */
+  const [vue, setVue] = useParamUrl('vue', 'raccourcis')
+  const onglet = (ONGLETS.some((o) => o.cle === vue) ? vue : 'raccourcis') as Onglet
+  const setOnglet = (o: Onglet) => setVue(o)
 
   if (!estAdministrateur(profile?.role)) {
     return (
@@ -79,6 +91,8 @@ export default function ParametresPage() {
         {onglet === 'permissions' && <Permissions />}
         {onglet === 'postes' && <Postes />}
         {onglet === 'paie' && <ParametresPaie />}
+        {onglet === 'reglages' && <ReglagesPage dansParametres />}
+        {onglet === 'programme' && <ParametresProgramme />}
       </GardeFou>
     </div>
   )

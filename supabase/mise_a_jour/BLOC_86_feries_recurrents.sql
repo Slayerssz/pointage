@@ -7,7 +7,7 @@
 -- la lettre « F », et la paie la compte. C'est un geste, daté, décidé.
 --
 -- Ce qui est demandé ici est l'inverse : un CALENDRIER. Les fêtes
--- reviennent chaque année, ne marquent rien, ne changent ni le
+-- reviennei nt chaque année, ne marquent rien, ne changent ni le
 -- pointage ni la paie — elles se voient, et c'est tout : la case est
 -- cerclée d'une couleur, et le nom apparaît au survol.
 --

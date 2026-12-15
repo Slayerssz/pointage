@@ -12,7 +12,6 @@ import FichesPointagePage from './pages/validator/FichesPointagePage'
 import NotesPage from './pages/NotesPage'
 import DocumentsRhPage from './pages/rh/DocumentsRhPage'
 import SortiePage from './pages/validator/SortiePage'
-import ReglagesPage from './pages/ReglagesPage'
 import GestionPage from './pages/admin/GestionPage'
 import SectionSuperviseurs from './pages/admin/SectionSuperviseurs'
 import EspaceSuperviseur from './pages/superviseur/EspaceSuperviseur'
@@ -295,7 +294,10 @@ export default function App() {
                      element={<Navigate to="../espace-superviseur?vue=propositions" replace />} />
               {/* Les réglages du poste : ouverts à tout le monde. Ce
                   n'est pas de la gestion, c'est du confort. */}
-              <Route path="reglages" element={<ReglagesPage />} />
+              {/* « Réglages » est une fenêtre des Paramètres : l'ancienne
+                  adresse y mène. */}
+              <Route path="reglages"
+                     element={<Navigate to="../parametres?vue=reglages" replace />} />
               {/* Les notes : chacun les siennes, quel que soit son rôle. */}
               <Route path="notes" element={<NotesPage />} />
               {/* Les documents RH : visibles de tous. Une attestation se

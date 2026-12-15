@@ -348,7 +348,10 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'fiche_annuler_saisie')),
   (86, 'Jours fériés : le calendrier', 'fixes et lunaires, sans rien marquer',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'feries_de_annee'))
+                where n.nspname = 'public' and p.proname = 'feries_de_annee')),
+  (87, 'Paramètres Programme', 'la carte et la fiche complète',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'regler_programme'))
 )
 select numero,
        bloc,

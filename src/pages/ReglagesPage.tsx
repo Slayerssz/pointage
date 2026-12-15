@@ -19,7 +19,10 @@ import {
  *
  * Ils tiennent donc AU POSTE, pas au compte, et s'appliquent à l'instant.
  */
-export default function ReglagesPage() {
+/* « dansParametres » : logée comme fenêtre des Paramètres, la page
+   laisse à la section son titre et sa largeur. Ouverte seule — par une
+   ancienne adresse — rien ne change. */
+export default function ReglagesPage({ dansParametres }: { dansParametres?: boolean }) {
   const { companyId } = useParams()
   const { profile } = useAuth()
   const { data: peutPointer } = usePeutPointer(companyId)
@@ -83,9 +86,11 @@ export default function ReglagesPage() {
   )
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className={dansParametres ? '' : 'mx-auto max-w-3xl'}>
       <div className="mb-5">
-        <h1 className="mb-1 text-xl font-semibold text-slate-900">Réglages</h1>
+        {!dansParametres && (
+          <h1 className="mb-1 text-xl font-semibold text-slate-900">Réglages</h1>
+        )}
         <p className="text-sm text-slate-500">
           Le confort de ce poste : le fond, la taille du texte, la densité des
           lignes, l’écran d’accueil et l’ordre du menu. Ces réglages restent sur

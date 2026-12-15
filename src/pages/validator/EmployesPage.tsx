@@ -1,3 +1,4 @@
+import { VILLES_MAROC, refusMineur, telephoneMarocain } from '../../lib/maroc'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -33,6 +34,12 @@ import { lireNombre } from '../../lib/nombreSaisi'
 const PAGE_SIZE = 50
 
 const MODES_REGLEMENT = ['Virement', 'Versement', 'Espece']
+/*
+ * « AGENT » tout court est retiré du choix : il ne dit pas le métier,
+ * et sur un contrat ou une déclaration il ne veut rien dire. Les
+ * fiches qui le portent déjà le gardent et continuent de s'ouvrir —
+ * l'écran demande seulement de les reclasser au prochain passage.
+ */
 const QUALIFICATIONS = [
   'AGENT DE SECURITE',
   'AGENT DE NETTOYAGE',
@@ -40,9 +47,11 @@ const QUALIFICATIONS = [
   "AGENT D'ACCUEIL",
   "AGENT D'ORIENTATION",
   'AGENT ADMINISTRATIF',
-  'AGENT',
   'SUPERVISEUR',
 ]
+
+/** Les qualifications retirées, encore lisibles sur les fiches d'avant. */
+const QUALIFICATIONS_RETIREES = ['AGENT']
 
 /** Ce qu'un contrat déjà enregistré dicte à son document imprimé. */
 function valeursDuContrat(c: Contrat): Record<string, string> {
@@ -1075,6 +1084,15 @@ function EmployeeFormModal({
     setForm((f) => ({ ...f, site_id: dessous.length === 1 ? dessous[0].id : '' }))
   }
 
+  const exigeTout = useQuery({
+    queryKey: ['champs-obligatoires'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('champs_obligatoires_actifs')
+      if (error) throw error
+      return Boolean(data)
+    },
+  })
+
   const save = useMutation({
     mutationFn: async () => {
       // Un champ manquant peut être sur un autre onglet que celui qu'on
@@ -1085,6 +1103,36 @@ function EmployeeFormModal({
         throw new Error(message)
       }
       if (!form.nom_prenom.trim()) refuser('identite', 'Le nom est obligatoire.')
+      // UN MINEUR NE S'ENREGISTRE PAS. Une fiche enregistrée est une
+      // preuve écrite : mieux vaut un refus net à la saisie qu'une
+      // régularisation après un contrôle. Vaut à la création comme à
+      // la modification.
+      const mineur = refusMineur(form.date_naissance)
+      if (mineur) refuser('identite', mineur)
+
+      // L'exigence ne vaut QUE pour une fiche qu'on crée.
+      if (toutObligatoire) {
+        const manquants: [OngletFiche, string, string][] = [
+          ['identite', 'la C.I.N.', form.cin],
+          ['identite', 'le numéro C.N.S.S.', form.cnss],
+          ['identite', 'la date de naissance', form.date_naissance],
+          ['identite', 'le téléphone', form.telephone],
+          ['identite', 'la ville', form.ville],
+          ['identite', 'l’adresse', form.adresse],
+          ['poste', 'la qualification', form.qualification],
+          ['poste', 'la date d’embauche', form.date_embauche],
+          ['paie', 'le salaire', form.salaire],
+          ['paie', 'le mode de règlement', form.mode_reglement],
+        ]
+        const vide = manquants.find(([, , v]) => !String(v ?? '').trim())
+        if (vide) {
+          refuser(vide[0],
+            `Tous les champs sont obligatoires pour un nouvel agent : ${vide[1]} manque.`)
+        }
+      }
+      if (form.telephone.trim() && !telephoneMarocain(form.telephone)) {
+        refuser('identite', 'Ce numéro n’a pas la forme d’un numéro marocain.')
+      }
       if (!principalChoisi) refuser('poste', 'Choisissez un site.')
       if (!form.site_id) refuser('poste', 'Choisissez l’annexe de ce site.')
       if (form.statut === 'sorti' && !form.date_sortie) {
@@ -1095,13 +1143,17 @@ function EmployeeFormModal({
         // Vide à la création → matricule attribué automatiquement (dernier + 1)
         matricule: form.matricule.trim() ? Number(form.matricule) : null,
         nom_prenom: form.nom_prenom.trim().toUpperCase(),
+        ...(employee ? {} : { fiche_complete_exigee: toutObligatoire }),
+
         cin: form.cin.trim() || null,
         cnss: form.cnss.trim() || null,
         date_naissance: form.date_naissance || null,
         date_embauche: form.date_embauche || null,
         qualification: form.qualification.trim() || null,
         departement: form.departement.trim().toUpperCase() || null,
-        telephone: form.telephone.trim() || null,
+        // Rangé sous une seule forme : deux fiches du même homme ne
+        // doivent pas se ressembler qu'à moitié.
+        telephone: telephoneMarocain(form.telephone) ?? (form.telephone.trim() || null),
         adresse: form.adresse.trim() || null,
         ville: form.ville.trim().toUpperCase() || null,
         mode_reglement: form.mode_reglement || null,
@@ -1157,9 +1209,19 @@ function EmployeeFormModal({
     },
   })
 
+  /* TOUS LES CHAMPS OBLIGATOIRES — mais seulement pour les NOUVEAUX.
+     Un agent entré il y a trois ans sans numéro de C.N.S.S. ne doit
+     pas voir sa fiche refusée parce qu'on a serré la règle aujourd'hui :
+     on ne pourrait plus corriger son adresse. L'étoile ne paraît donc
+     que sur une fiche qu'on est en train de créer. */
+  const toutObligatoire = exigeTout.data === true && !employee
+
   const field = (label: string, input: ReactNode, aide?: string) => (
     <label className="block text-sm">
-      <span className="mb-1 block font-medium text-slate-700">{label}</span>
+      <span className="mb-1 block font-medium text-slate-700">
+        {label}
+        {toutObligatoire && <span className="ml-0.5 text-red-600">*</span>}
+      </span>
       {input}
       {aide && <span className="mt-1 block text-xs text-amber-700">{aide}</span>}
     </label>
@@ -1281,11 +1343,47 @@ function EmployeeFormModal({
             ))}
           
 {field('Téléphone', (
-            <input type="tel" value={form.telephone} onChange={(e) => set('telephone')(e.target.value)} className={inputCls} placeholder="06 00 00 00 00" />
+            <div>
+              <div className="flex">
+                {/* L'indicatif est écrit, pas à taper : il ne change
+                    jamais, et le laisser libre produisait « 0612… »,
+                    « +212612… » et « 212612… » pour la même ligne. */}
+                <span className="inline-flex shrink-0 items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-2.5 text-sm text-slate-600">
+                  +212
+                </span>
+                <input
+                  type="tel"
+                  value={form.telephone.replace(/^\+212\s*/, '')}
+                  onChange={(e) => set('telephone')(e.target.value)}
+                  className={`${inputCls} rounded-l-none`}
+                  placeholder="6 12 34 56 78"
+                />
+              </div>
+              {form.telephone.trim() && !telephoneMarocain(form.telephone) && (
+                <p className="mt-1 text-xs text-amber-700">
+                  Numéro incomplet : six, sept ou cinq, puis huit chiffres.
+                </p>
+              )}
+            </div>
           ))}
           
 {field('Ville', (
-            <input type="text" value={form.ville} onChange={(e) => set('ville')(e.target.value)} className={inputCls} />
+            <>
+              {/* Une liste fermée, par ordre alphabétique : la ville
+                  tapée à la main donnait « Tanger », « tanger » et
+                  « TANGER » pour le même endroit, et le filtre par
+                  ville n'en pouvait plus rien faire. */}
+              <input
+                list="villes-maroc" type="text" value={form.ville}
+                onChange={(e) => set('ville')(e.target.value)}
+                className={inputCls} placeholder="Chercher une ville…"
+              />
+              <datalist id="villes-maroc">
+                {[...new Set([...VILLES_MAROC, form.ville].filter(Boolean))].map((v) => (
+                  <option key={v} value={v} />
+                ))}
+              </datalist>
+            </>
           ))}
           
 <div className="sm:col-span-2">
@@ -1331,11 +1429,20 @@ function EmployeeFormModal({
           ))}
           
 {field('Qualification', (
-            <select value={form.qualification} onChange={(e) => set('qualification')(e.target.value)} className={inputCls}>
-              {[...new Set([...QUALIFICATIONS, form.qualification].filter(Boolean))].map((q) => (
-                <option key={q} value={q}>{q}</option>
-              ))}
-            </select>
+            <>
+              <select value={form.qualification} onChange={(e) => set('qualification')(e.target.value)} className={inputCls}>
+                {[...new Set([...QUALIFICATIONS, form.qualification].filter(Boolean))].map((q) => (
+                  <option key={q} value={q}>{q}</option>
+                ))}
+              </select>
+              {QUALIFICATIONS_RETIREES.includes(form.qualification) && (
+                <p className="mt-1 text-xs text-amber-700">
+                  « {form.qualification} » ne dit pas le métier et n’est plus proposé.
+                  Choisissez la vraie qualification quand vous passerez par ici — rien
+                  n’est bloqué d’ici là.
+                </p>
+              )}
+            </>
           ))}
           
 {field('Jours de travail', (

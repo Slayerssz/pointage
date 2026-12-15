@@ -179,8 +179,6 @@ export function ongletsDuRole(
           { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
             icon: ICONS.fiches },
           { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-          { to: `/c/${companyId}/reglages`, label: 'Réglages',
-            icon: ICONS.reglages },
           { to: `/c/${companyId}/documents`, label: 'Documents RH',
             court: 'Documents', icon: ICONS.documents },
           { to: `/c/${companyId}/feries`, label: 'Jours fériés', icon: ICONS.feries },
@@ -208,8 +206,6 @@ export function ongletsDuRole(
             { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
               icon: ICONS.fiches },
             { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-            { to: `/c/${companyId}/reglages`, label: 'Réglages',
-              icon: ICONS.reglages },
             { to: `/c/${companyId}/documents`, label: 'Documents RH',
               court: 'Documents', icon: ICONS.documents },
           ]
@@ -224,8 +220,6 @@ export function ongletsDuRole(
               { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
                 icon: ICONS.fiches },
               { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-              { to: `/c/${companyId}/reglages`, label: 'Réglages',
-                icon: ICONS.reglages },
               { to: `/c/${companyId}/documents`, label: 'Documents RH',
                 court: 'Documents', icon: ICONS.documents },
             ]
@@ -235,8 +229,6 @@ export function ongletsDuRole(
                 { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
                 { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-                { to: `/c/${companyId}/reglages`, label: 'Réglages',
-                  icon: ICONS.reglages },
                 { to: `/c/${companyId}/documents`, label: 'Documents RH',
                   court: 'Documents', icon: ICONS.documents },
               ]
@@ -244,8 +236,6 @@ export function ongletsDuRole(
                 { to: `/c/${companyId}/pointage`, label: 'Pointage', icon: ICONS.pointage,
                   principal: true },
                 { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
-                { to: `/c/${companyId}/reglages`, label: 'Réglages',
-                  icon: ICONS.reglages },
                 { to: `/c/${companyId}/documents`, label: 'Documents RH',
                   court: 'Documents', icon: ICONS.documents },
               ]
@@ -310,6 +300,7 @@ export default function Layout() {
     'fiches-superviseurs': 'espace_superviseur',
     'propositions-salaire': 'espace_superviseur',
     gestion: 'gestion', utilisateurs: 'gestion',
+    reglages: 'parametres',
     entreprises: 'gestion', analytics: 'gestion',
     // « Validation de paiement » est une fenêtre de la Paie.
     paiements: 'paie',
