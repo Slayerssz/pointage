@@ -5765,6 +5765,31 @@ ok('… et dit lesquels sont autonomes',
    t90.every((l) => typeof l.autonome === 'boolean'))
 ok('… le site du 90 y figure', t90.some((l) => l.site_id === s90))
 
+// ═══════ LA LANGUE DU SUPERVISEUR (BLOC 91) ═══════
+
+section('Chacun choisit SA langue')
+
+await connecte(supId)
+ok('le français par défaut',
+   (await q1(`select public.ma_langue() as l`)).l === 'fr')
+ok('il choisit l’arabe',
+   await reussit(`select public.choisir_ma_langue('ar')`))
+ok('… et son compte s’en souvient',
+   (await q1(`select public.ma_langue() as l`)).l === 'ar')
+await refuse('une langue inconnue est refusée',
+  `select public.choisir_ma_langue('es')`, [], /inconnue/i)
+
+// CHACUN LA SIENNE : la fonction ne prend pas d'identifiant, donc
+// personne ne peut imposer une langue à quelqu'un d'autre.
+await connecte(bureau)
+ok('la langue d’un autre n’a pas bougé',
+   (await q1(`select langue l from public.profiles where user_id=$1`, [supId])).l === 'ar')
+ok('… et le bureau garde la sienne',
+   (await q1(`select public.ma_langue() as l`)).l === 'fr')
+
+await connecte(supId)
+await q1(`select public.choisir_ma_langue('fr')`)
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle

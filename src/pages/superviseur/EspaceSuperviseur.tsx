@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { estSuperviseur } from '../../lib/superviseur'
 import GardeFou from '../../components/GardeFou'
+import { useMots } from '../../lib/langue'
 
 /**
  * L'ESPACE SUPERVISEUR — FAIT POUR UN TÉLÉPHONE.
@@ -17,16 +18,17 @@ import GardeFou from '../../components/GardeFou'
  * deux tournent en même temps sans se gêner.
  */
 const BAS = [
-  { to: 'accueil', label: 'Accueil', icone: 'M3 11l9-8 9 8M5 10v10h14V10' },
-  { to: 'demandes', label: 'Demandes', icone: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9' },
-  { to: 'historique', label: 'Historique', icone: 'M12 8v4l3 2M3 12a9 9 0 1 0 9-9 9 9 0 0 0-9 9ZM3 12H1m2 0 2-2' },
-  { to: 'notes', label: 'Notes', icone: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 8h6M9 12h6M9 16h4' },
-  { to: 'compte', label: 'Compte', icone: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z' },
+  { to: 'accueil', cle: 'accueil', label: 'Accueil', icone: 'M3 11l9-8 9 8M5 10v10h14V10' },
+  { to: 'demandes', cle: 'demandes', label: 'Demandes', icone: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9' },
+  { to: 'historique', cle: 'historique', label: 'Historique', icone: 'M12 8v4l3 2M3 12a9 9 0 1 0 9-9 9 9 0 0 0-9 9ZM3 12H1m2 0 2-2' },
+  { to: 'notes', cle: 'notes', label: 'Notes', icone: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 8h6M9 12h6M9 16h4' },
+  { to: 'compte', cle: 'compte', label: 'Compte', icone: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z' },
 ]
 
 export default function EspaceSuperviseur() {
   const { profile, session } = useAuth()
   const naviguer = useNavigate()
+  const t = useMots()
 
   // LA PORTE EST FERMÉE À CLÉ, PAS SEULEMENT CACHÉE. Quelqu'un qui tape
   // l'adresse sans avoir le rôle est renvoyé — et la base lui refuserait
@@ -40,14 +42,22 @@ export default function EspaceSuperviseur() {
     return (
       <div className="mx-auto max-w-sm px-5 py-20 text-center">
         <p className="text-sm font-medium text-slate-700">
-          Cet espace est réservé aux superviseurs.
+          {t('reserveSuperviseurs')}
         </p>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20">
+    /* LE SENS DE LECTURE PORTE SUR TOUT L'ESPACE. Retourner quelques
+       blocs seulement donnerait une page qui se lit dans les deux sens
+       à la fois — pire que de ne rien traduire. Les marges, les
+       alignements et l'ordre des colonnes suivent « dir ». */
+    <div
+      dir={t.rtl ? 'rtl' : 'ltr'}
+      lang={t.langue}
+      className="min-h-screen bg-slate-50 pb-20"
+    >
       <main className="mx-auto w-full max-w-lg px-4 pt-4">
         <GardeFou nom="l’espace superviseur">
           <Outlet />
@@ -71,7 +81,7 @@ export default function EspaceSuperviseur() {
                      strokeWidth="1.8" className="h-6 w-6">
                   <path d={b.icone} />
                 </svg>
-                {b.label}
+                {t(b.cle)}
               </NavLink>
             </li>
           ))}

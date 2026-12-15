@@ -361,7 +361,10 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'ranger_document_rh')),
   (90, 'Pointage : où sont les sites', 'et le tableau des six vues',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'sites_tableau'))
+                where n.nspname = 'public' and p.proname = 'sites_tableau')),
+  (91, 'La langue du superviseur', 'français ou arabe, son choix',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'choisir_ma_langue'))
 )
 select numero,
        bloc,

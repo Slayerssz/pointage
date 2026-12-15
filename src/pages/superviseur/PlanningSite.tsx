@@ -1,3 +1,4 @@
+import { useMots } from '../../lib/langue'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -57,6 +58,7 @@ function nomDuJour(iso: string): string {
 }
 
 export default function PlanningSite() {
+  const t = useMots()
   const { siteId } = useParams()
   const naviguer = useNavigate()
   const qc = useQueryClient()
@@ -123,16 +125,15 @@ export default function PlanningSite() {
           onClick={() => naviguer('/superviseur/accueil')}
           className="text-sm font-medium text-slate-500"
         >
-          ← Mes sites
+          ← {t('mesSites')}
         </button>
-        <h1 className="mt-1 text-lg font-semibold text-slate-900">Planning</h1>
+        <h1 className="mt-1 text-lg font-semibold text-slate-900">{t('planning')}</h1>
         <p className="text-sm text-slate-500">
-          Ce que vous prévoyez pour les sept prochains jours. Cela ne pointe
-          personne : la fiche du jour reste à remplir.
+          {t('planningAide')}
         </p>
       </header>
 
-      {(agents.isLoading || planning.isLoading) && <Spinner label="Chargement…" />}
+      {(agents.isLoading || planning.isLoading) && <Spinner label={t('chargement')} />}
       {(agents.error || planning.error) && (
         <ErrorNote>{messageErreur((agents.error ?? planning.error) as Error)}</ErrorNote>
       )}
@@ -140,7 +141,7 @@ export default function PlanningSite() {
 
       {!peutPlanifier && (
         <p className="mb-3 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-600">
-          Vous pouvez consulter le planning, mais pas le modifier.
+          {t('consulterSeulement')}
         </p>
       )}
 
@@ -155,7 +156,7 @@ export default function PlanningSite() {
                 {a.nom_prenom}
               </span>
               <span className="shrink-0 text-xs text-slate-400">
-                {choisi === a.employee_id ? 'Replier' : 'Planifier'}
+                {choisi === a.employee_id ? t('replier') : t('planifier')}
               </span>
             </button>
 
@@ -218,7 +219,7 @@ export default function PlanningSite() {
 
       {!agents.isLoading && (agents.data?.length ?? 0) === 0 && (
         <p className="mt-10 text-center text-sm text-slate-500">
-          Aucun agent sur ce site.
+          {t('aucunAgent')}
         </p>
       )}
     </div>

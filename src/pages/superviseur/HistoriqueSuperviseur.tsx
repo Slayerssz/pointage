@@ -1,3 +1,4 @@
+import { useMots } from '../../lib/langue'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
@@ -27,6 +28,7 @@ interface FichePassee {
 }
 
 export default function HistoriqueSuperviseur() {
+  const t = useMots()
   const naviguer = useNavigate()
   const { data: permissions } = useMesPermissions()
 
@@ -42,26 +44,26 @@ export default function HistoriqueSuperviseur() {
   if (permissions && permissions.historique === false) {
     return (
       <p className="mt-10 text-center text-sm text-slate-500">
-        L’historique n’est pas ouvert pour votre compte.
+        {t('historiqueFerme')}
       </p>
     )
   }
 
   return (
     <div className="pb-6">
-      <h1 className="text-lg font-semibold text-slate-900">Historique</h1>
+      <h1 className="text-lg font-semibold text-slate-900">{t('historique')}</h1>
       <p className="mt-1 text-sm text-slate-500">
-        Vos trente derniers jours, et ce que le bureau en a fait.
+        {t('trenteJours')}
       </p>
 
-      {fiches.isLoading && <div className="mt-4"><Spinner label="Chargement…" /></div>}
+      {fiches.isLoading && <div className="mt-4"><Spinner label={t('chargement')} /></div>}
       {fiches.error && (
         <div className="mt-4"><ErrorNote>{messageErreur(fiches.error as Error)}</ErrorNote></div>
       )}
 
       {!fiches.isLoading && !fiches.error && (fiches.data?.length ?? 0) === 0 && (
         <p className="mt-10 text-center text-sm text-slate-500">
-          Aucune fiche sur les trente derniers jours.
+          {t('aucuneFiche')}
         </p>
       )}
 
@@ -87,7 +89,7 @@ export default function HistoriqueSuperviseur() {
             </button>
             {f.motif_retour && f.statut === 'retournee' && (
               <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                Retournée : {f.motif_retour}
+                {t('retourneeMotif')} : {f.motif_retour}
               </p>
             )}
           </li>

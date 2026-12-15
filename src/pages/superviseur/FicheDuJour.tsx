@@ -1,3 +1,4 @@
+import { useMots } from '../../lib/langue'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -28,10 +29,10 @@ import { ErrorNote, Spinner } from '../../components/ui'
  * une absence.
  */
 const PRINCIPAUX = [
-  { code: 'X', libelle: 'Présent', couleur: 'bg-emerald-600 text-white' },
+  { code: 'X', cle: 'present', libelle: 'Présent', couleur: 'bg-emerald-600 text-white' },
   /* « AJ » est le CODE ; « A » n'est que le symbole imprimé sur la
      feuille. Les confondre faisait refuser la saisie par la base. */
-  { code: 'AJ', libelle: 'Absent', couleur: 'bg-red-600 text-white' },
+  { code: 'AJ', cle: 'absent', libelle: 'Absent', couleur: 'bg-red-600 text-white' },
 ]
 const AUTRES = [
   { code: 'R', libelle: 'Repos' },
@@ -60,6 +61,7 @@ interface LigneFiche {
 }
 
 export default function FicheDuJour() {
+  const t = useMots()
   const { siteId } = useParams()
   const naviguer = useNavigate()
   const qc = useQueryClient()
@@ -263,7 +265,7 @@ export default function FicheDuJour() {
           onClick={() => naviguer('/superviseur/accueil')}
           className="mb-2 text-sm font-medium text-slate-500"
         >
-          ← Mes sites
+          ← {t('mesSites')}
         </button>
         <div className="flex items-start gap-2">
           <h1 className="min-w-0 flex-1 truncate text-lg font-semibold text-slate-900">
@@ -279,16 +281,16 @@ export default function FicheDuJour() {
 
       {statut === 'retournee' && entete?.motif_retour && (
         <div className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3">
-          <p className="text-sm font-semibold text-red-900">Fiche retournée</p>
+          <p className="text-sm font-semibold text-red-900">{t('ficheRetournee')}</p>
           <p className="mt-0.5 text-sm text-red-800">{entete.motif_retour}</p>
         </div>
       )}
 
       {/* Les trois comptes, collés en haut : on les lit sans réfléchir. */}
       <div className="sticky top-0 z-10 -mx-4 mb-3 grid grid-cols-3 gap-px border-y border-slate-200 bg-slate-200 px-0">
-        {[['Présents', presents, 'text-emerald-700'],
-          ['Absents', absents, 'text-red-700'],
-          ['Non pointés', reste, reste > 0 ? 'text-amber-700' : 'text-slate-400']]
+        {[[t('presents'), presents, 'text-emerald-700'],
+          [t('absents'), absents, 'text-red-700'],
+          [t('nonPointes'), reste, reste > 0 ? 'text-amber-700' : 'text-slate-400']]
           .map(([libelle, n, couleur]) => (
           <div key={String(libelle)} className="bg-white px-2 py-2 text-center">
             <span className={`block text-xl font-semibold tabular-nums ${couleur}`}>{n}</span>
@@ -301,11 +303,11 @@ export default function FicheDuJour() {
         type="search"
         value={recherche}
         onChange={(e) => setRecherche(e.target.value)}
-        placeholder="Chercher un agent…"
+        placeholder={t('chercherAgent')}
         className="mb-3 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
       />
 
-      {fiche.isLoading && <Spinner label="Chargement…" />}
+      {fiche.isLoading && <Spinner label={t('chargement')} />}
       {fiche.error && <ErrorNote>{messageErreur(fiche.error as Error)}</ErrorNote>}
       {saisir.error && (
         <div className="mb-3"><ErrorNote>{messageErreur(saisir.error as Error)}</ErrorNote></div>
@@ -316,7 +318,7 @@ export default function FicheDuJour() {
           onClick={() => naviguer(`/superviseur/planning/${siteId}`)}
           className="mb-3 text-sm font-medium text-slate-500 underline decoration-dotted"
         >
-          Voir le planning de la semaine
+          {t('voirPlanning')}
         </button>
       )}
 
@@ -374,7 +376,7 @@ export default function FicheDuJour() {
                       l.type_garde === p.code ? p.couleur : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {p.libelle}
+                    {t(p.cle)}
                   </button>
                 ))}
                 <button
@@ -453,7 +455,7 @@ export default function FicheDuJour() {
                   onClick={() => setRemarqueDe(l.employee_id)}
                   className="mt-2 text-xs font-medium text-slate-500 underline decoration-dotted"
                 >
-                  {l.remarque ? 'Changer la remarque' : 'Ajouter une remarque'}
+                  {l.remarque ? t('changerRemarque') : t('ajouterRemarque')}
                 </button>
               )
             )}
@@ -468,7 +470,7 @@ export default function FicheDuJour() {
                     onClick={() => { setSalaireDe(null); setDemandeDe(l.employee_id) }}
                     className="text-xs font-medium text-slate-500 underline decoration-dotted"
                   >
-                    Demander sa sortie
+                    {t('demanderSortie')}
                   </button>
                 )}
                 {remplaceDe !== l.employee_id && (
@@ -477,7 +479,7 @@ export default function FicheDuJour() {
                                      setRemplaceDe(l.employee_id) }}
                     className="text-xs font-medium text-slate-500 underline decoration-dotted"
                   >
-                    {l.remplace_par ? 'Changer le remplaçant' : 'Remplacé par…'}
+                    {l.remplace_par ? t('changerRemplacant') : t('remplacePar')}
                   </button>
                 )}
                 {peut('proposer_salaire') && salaireDe !== l.employee_id && (
@@ -485,7 +487,7 @@ export default function FicheDuJour() {
                     onClick={() => { setDemandeDe(null); setSalaireDe(l.employee_id) }}
                     className="text-xs font-medium text-slate-500 underline decoration-dotted"
                   >
-                    Proposer un salaire
+                    {t('proposerSalaire')}
                   </button>
                 )}
               </div>
@@ -494,9 +496,9 @@ export default function FicheDuJour() {
             {remplaceDe === l.employee_id && (
               <div className="mt-2 space-y-2 rounded-xl bg-slate-50 p-3">
                 <p className="text-xs text-slate-600">
-                  Qui tient le poste à sa place aujourd’hui ?
+                  {t('quiTientPoste')}
                 </p>
-                {jokers.isLoading && <p className="text-xs text-slate-500">Chargement…</p>}
+                {jokers.isLoading && <p className="text-xs text-slate-500">{t('chargement')}</p>}
                 {jokers.error && <ErrorNote>{messageErreur(jokers.error as Error)}</ErrorNote>}
                 {remplacer.error && (
                   <ErrorNote>{messageErreur(remplacer.error as Error)}</ErrorNote>
@@ -513,8 +515,8 @@ export default function FicheDuJour() {
                   }}
                   className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
                 >
-                  <option value="">Choisir un remplaçant…</option>
-                  {l.remplace_par && <option value="aucun">Personne (retirer)</option>}
+                  <option value="">{t('choisirRemplacant')}</option>
+                  {l.remplace_par && <option value="aucun">{t('personneRetirer')}</option>}
                   {(jokers.data ?? []).map((j) => (
                     <option key={j.id} value={j.id}>{j.nom_prenom}</option>
                   ))}
@@ -542,11 +544,11 @@ export default function FicheDuJour() {
                 }}
               >
                 <p className="text-xs text-slate-600">
-                  Le bureau décidera. L’agent reste en poste d’ici là.
+                  {t('bureauDecidera')}
                 </p>
                 <input
                   name="motif" required autoFocus
-                  placeholder="Pourquoi ?"
+                  placeholder={t('pourquoi')}
                   className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
                 />
                 {/* LE REMPLAÇANT EST OBLIGATOIRE : un poste vide est un
@@ -555,7 +557,7 @@ export default function FicheDuJour() {
                   name="remplacant" required
                   className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
                 >
-                  <option value="">Qui le remplace ?</option>
+                  <option value="">{t('quiRemplace')}</option>
                   {lignes.filter((a) => a.employee_id !== l.employee_id).map((a) => (
                     <option key={a.employee_id} value={a.employee_id}>{a.nom_prenom}</option>
                   ))}
@@ -568,7 +570,7 @@ export default function FicheDuJour() {
                     disabled={demanderSortie.isPending}
                     className="min-h-11 flex-1 rounded-xl bg-slate-900 text-sm font-semibold text-white disabled:opacity-50"
                   >
-                    Envoyer la demande
+                    {t('envoyerDemande')}
                   </button>
                   <button
                     type="button" onClick={() => setDemandeDe(null)}
@@ -594,11 +596,11 @@ export default function FicheDuJour() {
                 }}
               >
                 <p className="text-xs text-slate-600">
-                  Une proposition. Rien ne change tant que le bureau n’a pas tranché.
+                  {t('rienNeChange')}
                 </p>
                 <input
                   name="montant" type="number" min="0" step="any" required autoFocus
-                  placeholder="Montant en DH"
+                  placeholder={t('montantDh')}
                   className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
                 />
                 <input
@@ -649,8 +651,8 @@ export default function FicheDuJour() {
               className="min-h-12 w-full rounded-xl bg-emerald-600 text-base font-semibold text-white disabled:bg-slate-300"
             >
               {reste > 0
-                ? `${reste} agent(s) non pointé(s)`
-                : soumettre.isPending ? 'Envoi…' : 'Soumettre la fiche'}
+                ? `${reste} ${t('agentsNonPointes')}`
+                : soumettre.isPending ? t('envoi') : t('soumettreFiche')}
             </button>
           </div>
         </div>

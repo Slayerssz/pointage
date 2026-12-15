@@ -1,3 +1,4 @@
+import { useMots } from '../../lib/langue'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
@@ -74,6 +75,7 @@ function Reponse({ statut, motif }: { statut: string; motif: string | null }) {
 }
 
 export default function MesDemandes() {
+  const t = useMots()
   const sorties = useQuery({
     queryKey: ['mes-demandes-sortie'],
     queryFn: async () => {
@@ -97,9 +99,9 @@ export default function MesDemandes() {
 
   return (
     <div className="pb-6">
-      <h1 className="text-lg font-semibold text-slate-900">Mes demandes</h1>
+      <h1 className="text-lg font-semibold text-slate-900">{t('mesDemandes')}</h1>
       <p className="mt-1 text-sm text-slate-500">
-        Ce que vous avez demandé au bureau, et sa réponse.
+        {t('cequeVousAvezDemande')}
       </p>
 
       {erreur && (
@@ -109,19 +111,19 @@ export default function MesDemandes() {
       )}
 
       {(sorties.isLoading || salaires.isLoading) && (
-        <p className="mt-6 text-sm text-slate-500">Chargement…</p>
+        <p className="mt-6 text-sm text-slate-500">{t('chargement')}</p>
       )}
 
       {!sorties.isLoading && !salaires.isLoading && !erreur && rien && (
         <p className="mt-10 text-center text-sm text-slate-500">
-          Vous n’avez encore rien demandé.
+          {t('rienDemande')}
         </p>
       )}
 
       {(sorties.data?.length ?? 0) > 0 && (
         <section className="mt-6">
           <h2 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Sorties demandées
+            {t('sortiesDemandees')}
           </h2>
           <ul className="mt-2 space-y-2">
             {sorties.data!.map((d) => (
@@ -148,7 +150,7 @@ export default function MesDemandes() {
       {(salaires.data?.length ?? 0) > 0 && (
         <section className="mt-6">
           <h2 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Salaires proposés
+            {t('salairesProposes')}
           </h2>
           <ul className="mt-2 space-y-2">
             {salaires.data!.map((p) => (

@@ -1,9 +1,10 @@
+import { useMots } from '../../lib/langue'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import {
-  COULEUR_STATUT, LIBELLE_STATUT, useAujourdhui, useMesSites,
+  COULEUR_STATUT, useAujourdhui, useMesSites,
   type StatutFiche,
 } from '../../lib/superviseur'
 import { formatDateFr } from '../../lib/dates'
@@ -21,6 +22,7 @@ import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
  * vide, et elle le dit sans faire croire à une panne.
  */
 export default function AccueilSuperviseur() {
+  const t = useMots()
   const { profile } = useAuth()
   const { data: jour } = useAujourdhui()
   const sites = useMesSites()
@@ -65,21 +67,18 @@ export default function AccueilSuperviseur() {
   return (
     <div>
       <header className="mb-4">
-        <h1 className="text-lg font-semibold text-slate-900">Mes sites aujourd’hui</h1>
+        <h1 className="text-lg font-semibold text-slate-900">{t('mesSitesAujourdhui')}</h1>
         <p className="text-sm text-slate-500">
           {jour ? formatDateFr(jour) : '…'}
           {profile?.full_name ? ` · ${profile.full_name}` : ''}
         </p>
       </header>
 
-      {sites.isLoading && <Spinner label="Chargement…" />}
+      {sites.isLoading && <Spinner label={t('chargement')} />}
       {sites.error && <ErrorNote>{messageErreur(sites.error as Error)}</ErrorNote>}
 
       {!sites.isLoading && (sites.data ?? []).length === 0 && (
-        <EmptyState>
-          Aucun site ne vous a encore été confié. L’administrateur vous en
-          attribuera depuis son écran.
-        </EmptyState>
+        <EmptyState>{t('aucunSite')}</EmptyState>
       )}
 
       <ul className="space-y-3">
@@ -113,17 +112,17 @@ export default function AccueilSuperviseur() {
                   <span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-semibold ${
                     COULEUR_STATUT[statut]
                   }`}>
-                    {LIBELLE_STATUT[statut]}
+                    {t(statut)}
                   </span>
                 </div>
 
                 <div className="mt-3 flex items-center gap-3">
                   <span className="text-sm tabular-nums text-slate-700">
-                    <strong className="text-lg">{faits}</strong> / {s.agents} pointés
+                    <strong className="text-lg">{faits}</strong> / {s.agents} {t('pointes')}
                   </span>
                   {reste > 0 && (
                     <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">
-                      {reste} à faire
+                      {reste} {t('aFaire')}
                     </span>
                   )}
                 </div>
