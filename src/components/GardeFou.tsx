@@ -1,57 +1,117 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { messageErreur } from '../lib/erreurBase'
 
 /**
  * LE GARDE-FOU.
  *
  * Une erreur de rendu non rattrapée vide l'écran : page blanche, et il
- * faut fermer l'application pour revenir. C'est ce qui arrivait en
- * ouvrant les agents programmés.
+ * faut fermer l'application pour revenir. Ici, la panne reste dans sa
+ * section : le reste du logiciel continue de fonctionner.
  *
- * Ici, la panne reste dans sa section : on affiche ce qui s'est passé,
- * on propose de réessayer, et le reste du logiciel continue de
- * fonctionner. Le message exact est gardé à l'écran — sans lui, on ne
- * peut rien réparer.
+ * MAIS UN GARDE-FOU QUI CACHE LA CAUSE NE SERT À RIEN. « Cette partie
+ * n'a pas pu s'afficher » se lisait partout sans jamais dire pourquoi,
+ * et l'on cherchait des heures une panne que la machine connaissait
+ * déjà. Trois choses sont donc montrées ici :
+ *
+ *   — la cause EN FRANÇAIS, traduite comme ailleurs (une fonction
+ *     absente nomme le bloc SQL qui reste à lancer) ;
+ *   — le COMPOSANT qui a échoué, première ligne de la pile ;
+ *   — le détail brut, à copier d'un bouton pour qu'on puisse l'envoyer.
+ *
+ * Une panne qu'on peut décrire est une panne qu'on peut réparer.
  */
 interface Etat {
-  erreur: Error | null
+  erreur: unknown
+  ou: string | null
+  copie: boolean
+}
+
+/** Le premier composant nommé de la pile : « dans <AgentsAutomatises> ». */
+function premierComposant(pile: string | null | undefined): string | null {
+  if (!pile) return null
+  const m = pile.split('\n').map((l) => l.trim()).find((l) => /^(at |in )\w/.test(l))
+  return m ? m.replace(/^(at |in )/, '').split(' ')[0] : null
+}
+
+/** Ce qu'on peut tirer d'une chose lancée, même si ce n'est pas une Error. */
+function detailBrut(e: unknown): string {
+  if (e instanceof Error) return `${e.name}: ${e.message}\n${e.stack ?? ''}`
+  if (typeof e === 'string') return e
+  try { return JSON.stringify(e, null, 2) } catch { return String(e) }
 }
 
 export default class GardeFou extends Component<
   { children: ReactNode; nom?: string },
   Etat
 > {
-  state: Etat = { erreur: null }
+  state: Etat = { erreur: null, ou: null, copie: false }
 
-  static getDerivedStateFromError(erreur: Error): Etat {
+  static getDerivedStateFromError(erreur: unknown): Partial<Etat> {
     return { erreur }
   }
 
   componentDidCatch(erreur: Error, infos: ErrorInfo) {
-    // La console garde la pile : c'est elle qui dit la ligne fautive.
+    // La console garde la pile entière : c'est elle qui dit la ligne.
     console.error('Panne dans', this.props.nom ?? 'une section', erreur, infos)
+    this.setState({ ou: premierComposant(infos?.componentStack) })
   }
 
   render() {
     if (!this.state.erreur) return this.props.children
 
+    const brut = detailBrut(this.state.erreur)
+    const lisible = messageErreur(this.state.erreur)
+
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+      <div className="mx-auto max-w-xl rounded-2xl border border-red-200 bg-red-50 p-6">
         <p className="text-sm font-semibold text-red-900">
-          Cette partie n’a pas pu s’afficher.
+          {this.props.nom
+            ? `« ${this.props.nom} » n’a pas pu s’afficher.`
+            : 'Cette partie n’a pas pu s’afficher.'}
         </p>
-        <p className="mx-auto mt-2 max-w-md text-sm text-red-800">
+
+        {/* LA CAUSE, en français, à la même enseigne que le reste. */}
+        <p className="mt-2 text-sm text-red-900">{lisible}</p>
+
+        {this.state.ou && (
+          <p className="mt-1 text-xs text-red-700">
+            Panne survenue dans <span className="font-mono">{this.state.ou}</span>.
+          </p>
+        )}
+
+        <p className="mt-3 text-sm text-red-800">
           Le reste du logiciel fonctionne : vous pouvez changer de section sans
           fermer l’application.
         </p>
-        <p className="mx-auto mt-3 max-w-md rounded-lg bg-white/70 px-3 py-2 text-left font-mono text-xs break-words text-red-900">
-          {this.state.erreur.message}
-        </p>
-        <button
-          onClick={() => this.setState({ erreur: null })}
-          className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
-        >
-          Réessayer
-        </button>
+
+        <details className="mt-3">
+          <summary className="cursor-pointer text-xs font-medium text-red-800">
+            Détail technique
+          </summary>
+          <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-white/70 px-3 py-2 text-left font-mono text-[11px] leading-snug break-words whitespace-pre-wrap text-red-900">
+            {brut}
+          </pre>
+        </details>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            onClick={() => this.setState({ erreur: null, ou: null, copie: false })}
+            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+          >
+            Réessayer
+          </button>
+          {/* De quoi envoyer la panne à quelqu'un qui peut la réparer. */}
+          <button
+            onClick={() => {
+              navigator.clipboard?.writeText(
+                `Panne dans ${this.props.nom ?? 'une section'}\n${lisible}\n\n${brut}`,
+              ).then(() => this.setState({ copie: true }), () => {})
+            }}
+            className="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-800"
+          >
+            {this.state.copie ? 'Copié' : 'Copier le détail'}
+          </button>
+        </div>
       </div>
     )
   }

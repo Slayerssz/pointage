@@ -183,6 +183,22 @@ export default function FicheDuJour() {
     },
   })
 
+  /* ANNULER UNE SAISIE. La base remet la case à « non pointé » — et
+     refuse si la fiche est déjà partie, car on ne retouche pas ce que
+     le bureau est en train de relire. */
+  const annuler = useMutation({
+    mutationFn: async ({ employee, garderRemarque }:
+      { employee: string; garderRemarque: boolean }) => {
+      if (!entete?.fiche_id) return
+      const { error } = await supabase.rpc('fiche_annuler_saisie', {
+        p_fiche: entete.fiche_id, p_employee: employee,
+        p_garder_remarque: garderRemarque,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] }),
+  })
+
   const demanderSortie = useMutation({
     mutationFn: async (
       { employee, motif, remplacant }:
@@ -290,6 +306,9 @@ export default function FicheDuJour() {
           Marquer présents les {reste} agent(s) non pointé(s)
         </button>
       )}
+      {annuler.error && (
+        <div className="mb-3"><ErrorNote>{messageErreur(annuler.error as Error)}</ErrorNote></div>
+      )}
       {toutPresent.error && (
         <div className="mb-3"><ErrorNote>{messageErreur(toutPresent.error as Error)}</ErrorNote></div>
       )}
@@ -341,6 +360,20 @@ export default function FicheDuJour() {
                 >
                   Plus
                 </button>
+                {/* EFFACER CE QU'ON VIENT DE POSER. Se tromper de bouton
+                    sur un téléphone arrive ; sans ce geste il fallait
+                    appeler le bureau pour faire corriger une lettre. */}
+                {l.type_garde && (
+                  <button
+                    onClick={() => annuler.mutate({
+                      employee: l.employee_id, garderRemarque: Boolean(l.remarque),
+                    })}
+                    disabled={annuler.isPending}
+                    className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-600 disabled:opacity-50"
+                  >
+                    Annuler
+                  </button>
+                )}
               </div>
             )}
 

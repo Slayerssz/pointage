@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../contexts/AuthContext'
+import { supabase } from '../../lib/supabase'
 import { estAdministrateur } from '../../lib/roles'
 import { useParamUrl } from '../../lib/urlEtat'
 import GardeFou from '../../components/GardeFou'
@@ -46,7 +48,23 @@ export const CARTES: CarteSuperviseur[] = [
 ]
 
 /** Les cartes qu'un rôle a le droit d'ouvrir. Vide = pas d'entrée de menu. */
-export function cartesDuRole(role: string | null | undefined): CarteSuperviseur[] {
+export function cartesDuRole(
+  role: string | null | undefined,
+  salairesOuverts = true,
+): CarteSuperviseur[] {
+  /* LA CARTE DES SALAIRES SUIT SA PERMISSION. Fermée (son état par
+     défaut depuis le BLOC 85), la fonction n'existe plus nulle part :
+     ni le bouton du téléphone, ni la carte du bureau, ni le serveur.
+     Rouverte dans les Paramètres, tout reparaît. */
+  const visibles = salairesOuverts
+    ? CARTES : CARTES.filter((c) => c.cle !== 'propositions')
+  return cartesPour(role, visibles)
+}
+
+function cartesPour(
+  role: string | null | undefined,
+  CARTES: CarteSuperviseur[],
+): CarteSuperviseur[] {
   if (estAdministrateur(role as never)) return CARTES
   // Les utilisateurs qui vérifient les fiches, et eux seuls.
   if (role === 'validator' || role === 'rh' || role === 'paie') {
@@ -57,9 +75,18 @@ export function cartesDuRole(role: string | null | undefined): CarteSuperviseur[
 
 export default function SectionSuperviseurs() {
   const { profile } = useAuth()
+  const salaires = useQuery({
+    queryKey: ['permission-proposer-salaire'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('superviseur_peut',
+        { p_permission: 'proposer_salaire', p_superviseur: null })
+      if (error) throw error
+      return Boolean(data)
+    },
+  })
   const [vue, setVue] = useParamUrl('vue', 'fiches')
 
-  const cartes = cartesDuRole(profile?.role)
+  const cartes = cartesDuRole(profile?.role, salaires.data !== false)
   if (cartes.length === 0) {
     return (
       <div className="mx-auto max-w-md px-5 py-20 text-center">

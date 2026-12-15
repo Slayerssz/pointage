@@ -4781,6 +4781,15 @@ ok('… et l’agent refusé est toujours en poste',
 
 section('Superviseur : proposer un salaire')
 
+// DEPUIS LE BLOC 85 LA PERMISSION EST FERMÉE PAR DÉFAUT. On l'ouvre
+// ici, ce qui éprouve du même coup qu'elle rallume bien la fonction.
+await connecte(supId)
+await refuse('fermée par défaut, la proposition de salaire est refusée',
+  `select public.proposer_salaire(3000,$1,null,'essai',null,null)`, [eSup],
+  /Désactivé par l'administrateur/i)
+await connecte(admin)
+await q1(`select public.regler_permission_superviseur('proposer_salaire','oui',null)`)
+
 await connecte(supId)
 const d78Prop = (await q1(
   `select public.proposer_salaire(3200,$1,null,'il tient deux postes',null) as id`,
@@ -5453,6 +5462,66 @@ ok('aucun site confié ne reste sans accès à sa société',
    s84Ctrl.every((l) => l.verdict === 'oui'),
    s84Ctrl.filter((l) => l.verdict !== 'oui').map((l) => l.superviseur + '/' + l.societe).join(',')
      || `${s84Ctrl.length} ligne(s) contrôlée(s)`)
+
+// ═══════ ANNULER UNE SAISIE (BLOC 85) ═══════
+
+section('Superviseur : annuler une saisie')
+
+await connecte(admin)
+const a85Site = (await q1(`select public.creer_site($1,'SITE DU 85') as id`, [co])).id
+await q1(`select public.affecter_superviseur_site($1::uuid,$2::uuid,null::uuid,($3::date - 1))`,
+         [supId, a85Site, jourSup])
+const a85Agent = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT DU 85',2600,'2024-01-01') returning id`, [co, a85Site])).id
+
+await connecte(supId)
+const a85Fiche = (await q1(`select public.ouvrir_fiche($1,$2::date) as id`,
+                           [a85Site, jourSup])).id
+await q1(`select public.fiche_saisir($1,$2,null,'X','présent toute la garde')`,
+         [a85Fiche, a85Agent])
+ok('la lettre est posée',
+   (await q1(`select type_garde t from public.fiches_presence_lignes
+               where fiche_id=$1 and employee_id=$2`, [a85Fiche, a85Agent])).t === 'X')
+
+await q1(`select public.fiche_annuler_saisie($1,$2,null,true)`, [a85Fiche, a85Agent])
+ok('annuler remet la case à « non pointé »',
+   (await q1(`select type_garde t from public.fiches_presence_lignes
+               where fiche_id=$1 and employee_id=$2`, [a85Fiche, a85Agent])).t === null)
+ok('… et la remarque est gardée si on le demande',
+   (await q1(`select remarque r from public.fiches_presence_lignes
+               where fiche_id=$1 and employee_id=$2`, [a85Fiche, a85Agent])).r
+     === 'présent toute la garde')
+
+await q1(`select public.fiche_saisir($1,$2,null,'X',null)`, [a85Fiche, a85Agent])
+await q1(`select public.fiche_annuler_saisie($1,$2,null,false)`, [a85Fiche, a85Agent])
+ok('… ou effacée si on le demande',
+   (await q1(`select remarque r from public.fiches_presence_lignes
+               where fiche_id=$1 and employee_id=$2`, [a85Fiche, a85Agent])).r === null)
+
+ok('annuler deux fois ne casse rien',
+   await reussit(`select public.fiche_annuler_saisie($1,$2,null,true)`, [a85Fiche, a85Agent]))
+
+// LE JOURNAL GARDE CE QU'ON A EFFACÉ. Effacer sans trace, c'est rendre
+// une fiche impossible à contester.
+await connecte(admin)
+const a85J = await rows(
+  `select action, resume from public.journal where action='annulation' order by id desc limit 3`)
+ok('le journal dit qui a annulé quoi, et quelle lettre c’était',
+   a85J.some((l) => /AGENT DU 85/.test(l.resume) && /c'était « X »/.test(l.resume)),
+   a85J[0]?.resume ?? 'aucune ligne')
+
+// UNE FICHE SOUMISE NE SE RETOUCHE PLUS.
+await connecte(supId)
+await q1(`select public.fiche_saisir($1,$2,null,'X',null)`, [a85Fiche, a85Agent])
+await q1(`select public.fiche_soumettre($1)`, [a85Fiche])
+await refuse('une fiche soumise ne s’annule plus',
+  `select public.fiche_annuler_saisie($1,$2,null,true)`, [a85Fiche, a85Agent],
+  /déjà soumise/i)
+
+// LES LETTRES RETIRÉES DU CHOIX RESTENT LISIBLES EN BASE.
+ok('la base accepte encore « XX » : on retire le choix, pas la donnée',
+   (await q1(`select 'XX' = any(public.types_de_garde()) as v`)).v === true)
 
 section('Le contrôle des blocs dit-il vrai ?')
 

@@ -342,7 +342,10 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'paie_depuis_brut')),
   (84, 'Superviseur : l''accès à sa société', 'les deux tables se parlent',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'controle_acces_superviseurs'))
+                where n.nspname = 'public' and p.proname = 'controle_acces_superviseurs')),
+  (85, 'Superviseur : annuler une saisie', 'et la proposition de salaire rangée',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'fiche_annuler_saisie'))
 )
 select numero,
        bloc,
