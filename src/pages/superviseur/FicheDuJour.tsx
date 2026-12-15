@@ -65,6 +65,19 @@ export default function FicheDuJour() {
   const qc = useQueryClient()
   const { data: jour } = useAujourdhui()
   const { data: permissions } = useMesPermissions()
+
+  const ferie = useQuery({
+    queryKey: ['ferie-du-jour', jour],
+    enabled: Boolean(jour),
+    queryFn: async () => {
+      const [a, m] = String(jour).split('-').map(Number)
+      const { data, error } = await supabase.rpc('feries_du_mois', { p_annee: a, p_mois: m })
+      if (error) throw error
+      const f = ((data ?? []) as { jour: string; nom: string }[])
+        .find((x) => String(x.jour).slice(0, 10) === jour)
+      return f?.nom ?? null
+    },
+  })
   const [recherche, setRecherche] = useState('')
   const [plus, setPlus] = useState<string | null>(null)
   const [remarqueDe, setRemarqueDe] = useState<string | null>(null)
@@ -235,6 +248,16 @@ export default function FicheDuJour() {
 
   return (
     <div className="pb-28">
+      {/* LE JOUR FÉRIÉ, s'il y en a un. Sur un téléphone il n'y a pas de
+          survol : on l'écrit en toutes lettres plutôt que de cacher le
+          nom derrière un geste que personne ne devinera. */}
+      {ferie.data && (
+        <p className="mb-2 rounded-lg border-2 border-violet-300 bg-violet-50 px-3 py-2 text-sm font-medium text-violet-900">
+          {ferie.data} — jour férié. Cela ne change rien au pointage : marquez la
+          journée comme d’habitude.
+        </p>
+      )}
+
       <header className="mb-3">
         <button
           onClick={() => naviguer('/superviseur/accueil')}

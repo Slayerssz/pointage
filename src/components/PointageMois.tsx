@@ -136,6 +136,25 @@ export default function PointageMois({
     return `${annee}-${String(mois).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   }, [annee, mois])
 
+  /* LES JOURS FÉRIÉS. Ils ne MARQUENT rien : pas de « F », aucun effet
+     sur le pointage ni sur la paie. La case est seulement cerclée, et
+     le nom paraît au survol — comme le liseré du remplacement. Poser
+     la lettre serait décider à la place du bureau. */
+  const feries = useQuery({
+    queryKey: ['feries-du-mois', annee, mois],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('feries_du_mois',
+        { p_annee: annee, p_mois: mois })
+      if (error) throw error
+      const par: Record<string, string> = {}
+      for (const f of (data ?? []) as { jour: string; nom: string }[]) {
+        par[String(f.jour).slice(0, 10)] = f.nom
+      }
+      return par
+    },
+  })
+  const ferieDe = (d: string) => feries.data?.[d]
+
   const jours = useMemo(() => {
     const n = new Date(annee, mois, 0).getDate()
     return Array.from({ length: n }, (_, i) =>
@@ -416,8 +435,9 @@ export default function PointageMois({
                   return (
                     <th
                       key={d}
+                      title={ferieDe(d)}
                       className={`sticky top-0 z-20 w-10 border-b border-slate-200 bg-white px-1 py-2 text-center text-[11px] font-medium ${
-                        d === today
+                        ferieDe(d) ? 'text-violet-700' : d === today
                           ? 'text-emerald-600'
                           : futur ? 'text-slate-300' : 'text-slate-500'
                       }`}
@@ -498,9 +518,12 @@ export default function PointageMois({
                             ? { empId: emp.id, date: d, type: String(pt!.type_garde) }
                             : null)
                         }}
+                        title={ferieDe(d)}
                         className={`relative border-b border-slate-100 px-0.5 py-1 text-center group-hover:bg-slate-50 ${
                           dansEtendue(iLigne, iJour) ? 'bg-emerald-100' : ''
-                        }`}
+                        } ${ferieDe(d)
+                          ? 'shadow-[inset_0_0_0_2px_theme(colors.violet.400)] rounded'
+                          : ''}`}
                       >
                         <DayCell
                           pointage={empDays?.get(d) ?? null}

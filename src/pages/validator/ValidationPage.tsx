@@ -174,6 +174,10 @@ export default function ValidationPage() {
         <LegendItem cls="bg-amber-400 text-white" sym="!">Photo à valider</LegendItem>
         <LegendItem cls="bg-red-500 text-white" sym="✕">Refusé</LegendItem>
         <LegendItem cls="bg-slate-100 text-slate-400" sym="·">Pas encore pointé</LegendItem>
+        {/* Le férié ne marque rien : il se voit, et se nomme au survol. */}
+        <LegendItem cls="bg-white text-violet-700 ring-2 ring-violet-400" sym="◦">
+          Jour férié (survolez pour le nom)
+        </LegendItem>
       </div>
 
       {isLoading && <Spinner label="Chargement des sites…" />}

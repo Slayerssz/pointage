@@ -124,7 +124,7 @@ const ENTETES: Record<string, Entete> = {
     // Le bas remonte haut : les losanges d'or et de gris du pied
     // mordent sur la page bien avant les mentions légales.
     papier: { image: '/lettres/exseria.jpg', haut: 36, bas: 258 },
-    logo: null,
+    logo: '/entetes/exseria-groupe.png',
     accent: '#846c24',
   },
   // Son papier nous est venu en scan : le fond porte quelques grains de
@@ -132,7 +132,7 @@ const ENTETES: Record<string, Entete> = {
   // s'imprime quand même sur son papier.
   'TRAITEUR AYA': {
     papier: { image: '/lettres/traiteur-aya.jpg', haut: 35, bas: 271 },
-    logo: null,
+    logo: '/entetes/traiteur-aya.png',
     accent: '#b23a3a',
   },
   // ── LES SOCIÉTÉS RÉCENTES ──────────────────────────────────────
@@ -145,27 +145,27 @@ const ENTETES: Record<string, Entete> = {
   // Le bandeau noir et le losange de bronze descendent bas à droite.
   'AMARSI EVENT': {
     papier: { image: '/lettres/amarsi-event.jpg', haut: 42, bas: 262 },
-    logo: null,
+    logo: '/entetes/amarsi-event.png',
     accent: '#8c7544',
   },
   // Papier sobre : le logo rond à gauche, le nom en italique, et un
   // filet pointillé qui ferme le bandeau.
   "AYA'S HOME NAILS & SPA": {
     papier: { image: '/lettres/ayas-home.jpg', haut: 46, bas: 268 },
-    logo: null,
+    logo: '/entetes/ayas-home.png',
     accent: '#334155',
   },
   // L'objet social tient en six lignes rouges à droite du logo : le
   // bandeau est haut, et la bande libre commence tard.
   'BENSLAMA IMMOBILIER & CONSTRUCTIONS': {
     papier: { image: '/lettres/benslama-immobilier.jpg', haut: 41, bas: 267 },
-    logo: null,
+    logo: '/entetes/benslama-immobilier.png',
     accent: '#c0272d',
   },
   // Le logo bilingue, et le pied qui porte les mentions de location.
   'MO ASSAFAE CAR': {
     papier: { image: '/lettres/mo-assafae-car.jpg', haut: 44, bas: 259 },
-    logo: null,
+    logo: '/entetes/mo-assafae-car.png',
     accent: '#15317e',
   },
   // Le bandeau le plus léger du groupe : un filet et le nom. La bande
@@ -174,7 +174,7 @@ const ENTETES: Record<string, Entete> = {
     // Mesuré à 30, reculé à 36 : le plateau doré du logo descend un peu
     // plus bas que le texte, et le document venait s'y poser.
     papier: { image: '/lettres/traiteur-jannat.jpg', haut: 36, bas: 274 },
-    logo: null,
+    logo: '/entetes/traiteur-jannat.png',
     accent: '#b3272d',
   },
 

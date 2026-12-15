@@ -610,10 +610,10 @@ const SOCIETES = entreprisesAvecEntete()
 ok(`les ${SOCIETES.length} sociétés ont un en-tête`,
    SOCIETES.length >= 17 && SOCIETES.every((s) => enteteDe(s).accent),
    `${SOCIETES.length} société(s)`)
-// Plusieurs sont arrivées avec leur papier mais sans logo en fichier
-// propre : leur en-tête tient sur leur seule couleur.
-ok('celles qui ont un logo l’ont bien',
-   SOCIETES.filter((s) => enteteDe(s).logo !== null).length === 10,
+// DEPUIS LE BLOC 90, TOUTES ONT LE LEUR : il est découpé de leur
+// papier à en-tête, comme on l'avait fait pour les premières.
+ok('aucune société ne reste sans logo',
+   SOCIETES.every((s) => enteteDe(s).logo !== null),
    SOCIETES.filter((s) => enteteDe(s).logo === null).join(' · '))
 // CHACUNE A SON PAPIER. C'est lui qui porte l'en-tête sur les ordres de
 // virement : une société sans papier sortirait sur une feuille blanche.
@@ -688,3 +688,25 @@ ok('… et non celle du premier employé',
 
 console.log(`\n=== ${P} réussis, ${F} échoués ===`)
 process.exit(F ? 1 : 0)
+
+// ─────────────────────────────────────────────────────────────────
+//  LES LOGOS DES FICHES DE POINTAGE
+// ─────────────────────────────────────────────────────────────────
+section('Chaque société a son logo, pris de son papier à en-tête')
+{
+  const fsx = await import('node:fs')
+  const src = fsx.readFileSync('src/lib/entetes.ts', 'utf8')
+  const blocs = [...src.matchAll(/^ {2}(?:'([^']+)'|"([^"]+)"): \{([\s\S]*?)^ {2}\},/gm)]
+  ok('les sociétés sont toutes déclarées', blocs.length >= 15, String(blocs.length))
+  const sans = []
+  const absents = []
+  for (const b of blocs) {
+    const nom = b[1] ?? b[2]
+    const m = b[3].match(/logo: (null|'([^']+)')/)
+    if (!m) continue
+    if (m[1] === 'null') sans.push(nom)
+    else if (!fsx.existsSync('public' + m[2])) absents.push(nom + ' → ' + m[2])
+  }
+  ok('aucune société ne reste sans logo', sans.length === 0, sans.join(', '))
+  ok('… et chaque fichier de logo existe', absents.length === 0, absents.join(', '))
+}
