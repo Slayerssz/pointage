@@ -57,7 +57,7 @@ export async function exporterPaieExcel(opts: {
   // En-têtes
   const colonnes = [
     'Matricule', 'Nom & Prénom', 'Annexe', 'Site principal', 'Qualification', 'CIN', 'CNSS',
-    'Salaire de base', 'Base (j)', 'Jours', 'Congé', 'Malade',
+    'Salaire Brut', 'Base (j)', 'Jours', 'Congé', 'Malade',
     'Jours payés', 'Fériés trav.', 'Heures', 'Salaire brut', 'Frais transport',
     'Frais panier', 'Prime', 'Retenue dette',
     'Autres retenues', 'NET À PAYER', 'Règlement', 'Banque', 'RIB', 'Observations',

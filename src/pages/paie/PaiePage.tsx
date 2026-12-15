@@ -1094,12 +1094,14 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
             <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
               <th className="fige-gauche px-3 py-3 font-medium">Employé</th>
               <th className="px-3 py-3 font-medium">Annexe</th>
-              <th className="px-3 py-3 text-right font-medium">Salaire base</th>
+              {/* Au contrat, et non ce que le mois donne : les deux
+                  étaient appelés « brut » et on les confondait. */}
+              <th className="px-3 py-3 text-right font-medium">Salaire Brut</th>
               <th className="px-3 py-3 text-center font-medium">Jours</th>
               <th className="px-3 py-3 text-center font-medium">C / M</th>
               <th className="px-3 py-3 text-center font-medium">J. payés</th>
               <th className="px-3 py-3 text-right font-medium">Heures</th>
-              <th className="px-3 py-3 text-right font-medium">Brut</th>
+              <th className="px-3 py-3 text-right font-medium">Brut du mois</th>
               <th className="px-3 py-3 text-right font-medium">Transport</th>
               <th className="px-3 py-3 text-right font-medium">Panier</th>
               <th className="px-3 py-3 text-right font-medium">Prime</th>
@@ -1542,7 +1544,11 @@ function LigneRow({
       <td className="px-3 py-2 text-right tabular-nums text-slate-600">
         {ligne.heures_effectuees == null ? '—' : `${formatNombre(ligne.heures_effectuees)} h`}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums text-slate-700">{formatDH(ligne.salaire_brut)}</td>
+      <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+        {ligne.mode_paiement === 'mois' || !ligne.mode_paiement
+          ? <span className="text-slate-400" title="Au mois, le salaire saisi est déjà le net à payer.">—</span>
+          : formatDH(ligne.salaire_brut)}
+      </td>
       <td className="px-3 py-2 text-right">{champ(transport, setTransport)}</td>
       <td className="px-3 py-2 text-right">{champ(panier, setPanier)}</td>
       <td className="px-3 py-2 text-right">{champ(prime, setPrime)}</td>
@@ -1629,7 +1635,7 @@ function CartePaie({
       </div>
 
       <dl className="mt-2.5 grid grid-cols-4 gap-2 border-y border-slate-100 py-2">
-        {chiffre('Base DH', formatMontant(ligne.salaire_base))}
+        {chiffre('Salaire Brut', formatMontant(ligne.salaire_base))}
         {chiffre('Jours', formatNombre(ligne.gardes_travaillees))}
         {chiffre('Payés', (
           <span className={`inline-block rounded px-1.5 font-semibold ${

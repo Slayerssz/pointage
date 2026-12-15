@@ -1,4 +1,5 @@
 import { VILLES_MAROC, refusMineur, telephoneMarocain } from '../../lib/maroc'
+import SimulateurPaie from '../../components/SimulateurPaie'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -1044,6 +1045,8 @@ function EmployeeFormModal({
     banque: employee?.banque ?? '',
     salaire: employee?.salaire?.toString() ?? '',
     heures_par_jour: employee?.heures_par_jour?.toString() ?? '8',
+    mode_paiement: employee?.mode_paiement ?? 'mois',
+    jours_par_mois: employee?.jours_par_mois?.toString() ?? '',
     jours_travail: employee?.jours_travail?.toString() ?? '',
     situation_familiale: employee?.situation_familiale ?? '',
     nombre_enfants: employee?.nombre_enfants?.toString() ?? '0',
@@ -1083,6 +1086,11 @@ function EmployeeFormModal({
       valeur.startsWith('seule:') ? s.id === valeur.slice(6) : s.site_principal_id === valeur)
     setForm((f) => ({ ...f, site_id: dessous.length === 1 ? dessous[0].id : '' }))
   }
+
+  /* Le mode de paiement est l'affaire de l'administrateur : le serveur
+     le refuse aux autres, l'écran le grise. */
+  const { profile: profilFiche } = useAuth()
+  const estAdmin = estAdministrateur(profilFiche?.role)
 
   const exigeTout = useQuery({
     queryKey: ['champs-obligatoires'],
@@ -1162,6 +1170,8 @@ function EmployeeFormModal({
         banque: form.banque.trim() || null,
         salaire: lireNombre(form.salaire),
         heures_par_jour: lireNombre(form.heures_par_jour),
+        mode_paiement: form.mode_paiement,
+        jours_par_mois: lireNombre(form.jours_par_mois),
         situation_familiale: form.situation_familiale || null,
         // Un célibataire n'a pas d'enfants à déclarer ici
         nombre_enfants: SITUATIONS_AVEC_ENFANTS.includes(form.situation_familiale as SituationFamiliale)
@@ -1507,13 +1517,56 @@ function EmployeeFormModal({
             </select>
           ))}
           
-{field('Salaire mensuel (DH)', (
-            <ChampDecimal value={form.salaire} onChange={set('salaire')} className={inputCls} placeholder="ex. 3000,50" />
+{/* LE MODE DE PAIEMENT. Réservé à l'administrateur, et le serveur le
+     refuse aux autres : changer le mode d'un agent, c'est changer la
+     façon dont on le paie. */}
+          {field('Mode de paiement', (
+            <>
+              <select
+                value={form.mode_paiement}
+                onChange={(e) => set('mode_paiement')(e.target.value)}
+                disabled={!estAdmin}
+                className={`${inputCls} disabled:bg-slate-100`}
+              >
+                <option value="mois">Mois — le salaire saisi est le net à payer</option>
+                <option value="heure">Heure — SMIG horaire × heures du pointage</option>
+                <option value="jour">Jour — SMIG journalier × jours du pointage</option>
+              </select>
+              {!estAdmin && (
+                <span className="mt-1 block text-xs text-slate-500">
+                  Seul un administrateur change le mode de paiement.
+                </span>
+              )}
+            </>
           ))}
           
-{field('Heures par jour', (
+{field(form.mode_paiement === 'mois' ? 'Salaire mensuel (DH)' : 'Salaire Brut (DH)', (
+            <ChampDecimal value={form.salaire} onChange={set('salaire')} className={inputCls} placeholder="ex. 3000,50" />
+          ), form.mode_paiement !== 'mois'
+            ? 'En mode Heure ou Jour, la paie vient du SMIG et du pointage : ce montant ne sert plus au calcul.'
+            : undefined)}
+          
+{form.mode_paiement === 'heure' && field('Nombre d’heures par jour', (
             <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')} className={inputCls} placeholder="ex. 8" />
           ))}
+          
+{form.mode_paiement === 'jour' && field('Nombre de jours', (
+            <ChampDecimal value={form.jours_par_mois} onChange={set('jours_par_mois')} className={inputCls} placeholder="ex. 26" />
+          ), 'Les jours attendus dans le mois : pour l’affichage et le simulateur. '
+           + 'La paie suit toujours le pointage.')}
+          
+{form.mode_paiement === 'mois' && field('Heures par jour', (
+            <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')} className={inputCls} placeholder="ex. 8" />
+          ))}
+          
+<div className="sm:col-span-2">
+            <SimulateurPaie
+              mode={form.mode_paiement as 'mois' | 'heure' | 'jour'}
+              heuresParJour={form.heures_par_jour}
+              jours={form.jours_par_mois || '26'}
+              companyId={companyId}
+            />
+          </div>
           
 {field('Banque', (
             <ChoixBanque value={form.banque} onChange={set('banque')} className={inputCls} />

@@ -351,7 +351,11 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'feries_de_annee')),
   (87, 'Paramètres Programme', 'la carte et la fiche complète',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'regler_programme'))
+                where n.nspname = 'public' and p.proname = 'regler_programme')),
+  (88, 'Le repos tenu par un joker', 'la journée retirée à l''agent',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'generer_lignes_paie'
+                  and pg_get_functiondef(p.oid) like '%repos_remplaces%'))
 )
 select numero,
        bloc,

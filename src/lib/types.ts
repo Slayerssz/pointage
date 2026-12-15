@@ -72,6 +72,10 @@ export interface Employee {
   salaire: number | null
   /** Durée d'une garde normale, en heures (ex. 8). */
   heures_par_jour: number | null
+  /** « mois » (le calcul d'origine), « heure » ou « jour » — BLOC 83. */
+  mode_paiement?: 'mois' | 'heure' | 'jour' | null
+  /** Mode Jour : les jours attendus par mois, pour l'affichage. */
+  jours_par_mois?: number | null
   /** Ce que l'employé doit encore. La paie le fait baisser à la validation. */
   dette: number
   /** Matin, nuit ou journée. Null quand l'horaire n'est pas fixe. */
@@ -254,6 +258,9 @@ export interface LignePaie {
   banque: string | null
   rib: string | null
   salaire_base: number
+  mode_paiement?: string | null
+  retenue_cnss?: number | null
+  retenue_amo?: number | null
   jours_base: number
   heures_par_jour: number | null
   gardes_travaillees: number

@@ -5592,6 +5592,96 @@ ok('… et le calendrier n’écrit pas dans jours_feries',
      `select count(*) n from public.jours_feries
        where nom in (select nom from public.feries_recurrents)`)).n) === 0)
 
+// ═══════ LE REPOS TENU PAR UN JOKER (BLOC 88) ═══════
+//
+// La société payait deux fois la même journée : le joker à son tarif,
+// et l'agent parce que son forfait mensuel couvrait déjà ce jour-là.
+
+section('Paie : le repos tenu par un joker')
+
+await connecte(admin)
+const r88Site = (await q1(`select public.creer_site($1,'SITE DU 88') as id`, [co])).id
+const r88Agent = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire,
+                                 date_embauche, jour_de_repos)
+   values ($1,$2,'AGENT AU REPOS',5200,'2024-01-01',7) returning id`, [co, r88Site])).id
+const r88Joker = (await q1(
+  `insert into public.remplacants (nom_prenom, tarif_journalier)
+   values ('JOKER DU 88',100) returning id`)).id
+
+const r88Per = (await q1(`select public.periode_du_mois($1,$2,$3) as id`, [co, AN, MS])).id
+const r88Jour = (await q1(
+  `select d::date::text j from generate_series(
+     make_date($1,$2,1), (make_date($1,$2,1) + interval '1 month - 1 day')::date,
+     interval '1 day') d
+    where extract(isodow from d) = 7 limit 1`, [AN, MS])).j
+
+// Un mois ordinaire : il travaille, et se repose le dimanche. Sans
+// journées travaillées il n'y aurait rien à retirer — et c'est bien
+// ce que la règle fait alors, comme on le vérifie plus bas.
+await q1(
+  `select public.marquer_present($1, d::date, 'X')
+     from generate_series(make_date($2,$3,1),
+                          (make_date($2,$3,1) + interval '9 days')::date,
+                          interval '1 day') d
+    where extract(isodow from d) <> 7`, [r88Agent, AN, MS])
+await q1(`select public.marquer_present($1,$2::date,'R')`, [r88Agent, r88Jour])
+await q1(`select public.generer_lignes_paie($1)`, [r88Per])
+const r88Avant = await q1(
+  `select jours_payes j, net_a_payer n from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [r88Per, r88Agent])
+
+await q1(`select public.poser_remplacement($1,$2,$3::date,'essai 88')`,
+         [r88Joker, r88Agent, r88Jour])
+await q1(`select public.generer_lignes_paie($1)`, [r88Per])
+const r88Apres = await q1(
+  `select jours_payes j, net_a_payer n from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [r88Per, r88Agent])
+
+ok('une journée est retirée à l’agent dont le repos a été tenu',
+   num(r88Apres.j) === num(r88Avant.j) - 1,
+   `${r88Avant.j} → ${r88Apres.j}`)
+// La règle du logiciel pour une journée : salaire ÷ jours de base.
+const r88Base = num((await q1(`select jours_base b from public.periodes_paie where id=$1`,
+                              [r88Per])).b)
+ok('… et c’est bien une journée au sens du logiciel : salaire ÷ jours de base',
+   Math.abs(num(r88Avant.n) - num(r88Apres.n) - 5200 / r88Base) < 0.02,
+   `${r88Avant.n} → ${r88Apres.n}`)
+
+ok('le joker est payé son tarif, en espèces',
+   num((await q1(`select montant m from public.remplacant_journees
+                   where employee_id=$1 and date_jour=$2::date`,
+                 [r88Agent, r88Jour])).m) === 100)
+
+// EN HEURE ET EN JOUR, RIEN DE PLUS N'EST RETIRÉ : le repos n'est pas
+// une journée comptée, et le retirer amputerait d'un jour jamais touché.
+await q1(`select public.regler_mode_paiement($1,'jour',null,26)`, [r88Agent])
+await q1(`select public.generer_lignes_paie($1)`, [r88Per])
+const r88Jourm = await q1(
+  `select jours_payes j from public.lignes_paie where periode_id=$1 and employee_id=$2`,
+  [r88Per, r88Agent])
+ok('en mode Jour, aucune journée n’est retirée en plus',
+   num(r88Jourm.j) === num(r88Avant.j), `${r88Avant.j} vs ${r88Jourm.j}`)
+await q1(`select public.regler_mode_paiement($1,'mois',null,null)`, [r88Agent])
+
+// LE PLANCHER : un agent remplacé plus de jours qu'il n'en a travaillés
+// ne doit pas d'argent à la société.
+const r88Joker2 = (await q1(
+  `insert into public.remplacants (nom_prenom, tarif_journalier)
+   values ('JOKER DU 88 BIS',100) returning id`)).id
+const r88Vide = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire,
+                                 date_embauche, jour_de_repos)
+   values ($1,$2,'AGENT SANS JOURNEE',5200,'2024-01-01',7) returning id`,
+  [co, r88Site])).id
+await q1(`select public.marquer_present($1,$2::date,'R')`, [r88Vide, r88Jour])
+await q1(`select public.poser_remplacement($1,$2,$3::date,'plancher')`,
+         [r88Joker2, r88Vide, r88Jour])
+await q1(`select public.generer_lignes_paie($1)`, [r88Per])
+ok('un agent sans journée travaillée ne tombe pas sous zéro',
+   num((await q1(`select jours_payes j from public.lignes_paie
+                   where periode_id=$1 and employee_id=$2`, [r88Per, r88Vide])).j) === 0)
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle
