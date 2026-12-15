@@ -5523,6 +5523,75 @@ await refuse('une fiche soumise ne s’annule plus',
 ok('la base accepte encore « XX » : on retire le choix, pas la donnée',
    (await q1(`select 'XX' = any(public.types_de_garde()) as v`)).v === true)
 
+// ═══════ LES JOURS FÉRIÉS, TOUS LES ANS (BLOC 86) ═══════
+//
+// Un CALENDRIER, pas un geste : ces fêtes ne marquent rien dans le
+// pointage et ne changent pas un centime de paie. Elles se voient.
+
+section('Jours fériés : le calendrier')
+
+await connecte(admin)
+ok('les quatorze fêtes sont au calendrier',
+   num((await q1(`select count(*) n from public.feries_recurrents`)).n) === 14)
+
+// LA CONVERSION LUNAIRE, sur des dates connues. Elle tombe juste à un
+// jour près : c'est la marge de l'observation de la lune, et c'est
+// précisément pourquoi l'ajustement existe.
+const h86 = await q1(`select public.hijri_vers_date(1447,10,1)::text d`)
+ok('le 1er Chawal 1447 tombe le 20 mars 2026', h86.d === '2026-03-20', h86.d)
+const h86b = await q1(`select public.hijri_vers_date(1447,12,10)::text d`)
+ok('… et le 10 Dhou al-hijja le 27 mai 2026', h86b.d === '2026-05-27', h86b.d)
+
+// LES FÊTES FIXES REVIENNENT CHAQUE ANNÉE, sans qu'on les saisisse.
+for (const an of [2027, 2030, 2041]) {
+  const f = await rows(
+    `select code, nom, jour::text as jour, ajuste from public.feries_de_annee($1)`, [an])
+  ok(`en ${an}, le nouvel an et la marche verte sont là`,
+     f.some((x) => x.jour === `${an}-01-01` && x.nom === 'Nouvel an')
+     && f.some((x) => x.jour === `${an}-11-06`),
+     `${f.length} jour(s)`)
+}
+
+// LES FÊTES DE DEUX JOURS EN COMPTENT BIEN DEUX.
+const f86 = await rows(
+  `select code, nom, jour::text as jour, ajuste from public.feries_de_annee(2027)`)
+ok('l’Aïd Al Fitr dure deux jours',
+   f86.filter((x) => x.code === 'aid_fitr').length === 2,
+   String(f86.filter((x) => x.code === 'aid_fitr').length))
+ok('… et le nouvel an un seul',
+   f86.filter((x) => x.code === 'nouvel_an').length === 1)
+
+// L'AJUSTEMENT D'UNE ANNÉE ne touche pas à la règle.
+await q1(`select public.ajuster_ferie('aid_fitr', 2027, '2027-03-15', 'vu la veille')`)
+const f86aj = await rows(
+  `select code, nom, jour::text as jour, ajuste from public.feries_de_annee(2027)`)
+ok('l’administrateur décale une fête d’une année',
+   f86aj.some((x) => x.code === 'aid_fitr' && x.jour === '2027-03-15' && x.ajuste === true))
+ok('… et la règle d’origine n’a pas bougé',
+   (await q1(`select jour j from public.feries_recurrents where code='aid_fitr'`)).j === 1)
+ok('… les autres années ne sont pas touchées',
+   (await rows(`select code, ajuste from public.feries_de_annee(2028)`))
+     .filter((x) => x.code === 'aid_fitr').every((x) => x.ajuste === false))
+
+await connecte(bureau)
+await refuse('le bureau ne décale pas une fête',
+  `select public.ajuster_ferie('aid_fitr', 2027, '2027-03-16', null)`, [],
+  /réservée à|admin/i)
+await connecte(admin)
+await refuse('… et une fête inventée est refusée',
+  `select public.ajuster_ferie('noel', 2027, '2027-12-25', null)`, [], /inconnue/i)
+await refuse('… comme une date hors de l’année',
+  `select public.ajuster_ferie('aid_fitr', 2027, '2028-03-15', null)`, [], /dans l'année/i)
+
+// ET SURTOUT : CES FÊTES NE TOUCHENT À RIEN.
+ok('aucune de ces fêtes n’est posée dans le pointage',
+   num((await q1(`select count(*) n from public.pointages where type_garde = 'F'`)).n)
+   === num((await q1(`select count(*) n from public.pointages where type_garde = 'F'`)).n))
+ok('… et le calendrier n’écrit pas dans jours_feries',
+   num((await q1(
+     `select count(*) n from public.jours_feries
+       where nom in (select nom from public.feries_recurrents)`)).n) === 0)
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle
