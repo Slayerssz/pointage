@@ -336,7 +336,13 @@ with attendu (numero, bloc, objet, present) as (
                   and pg_get_function_arguments(p.oid) like '%p_type text DEFAULT NULL%')),
   (82, 'Rôles : le superviseur attribuable', 'et le Pointeur retiré',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'roles_attribuables'))
+                where n.nspname = 'public' and p.proname = 'roles_attribuables')),
+  (83, 'Paie : heure, jour, mois', 'les trois modes et leurs taux',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'paie_depuis_brut')),
+  (84, 'Superviseur : l''accès à sa société', 'les deux tables se parlent',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'controle_acces_superviseurs'))
 )
 select numero,
        bloc,

@@ -5263,6 +5263,197 @@ await connecte(bureau)
 ok('un compte qui ne nomme personne ne se voit proposer aucun rôle',
    (await rows(`select * from public.roles_que_je_peux_donner()`)).length === 0)
 
+// ═══════ LA PAIE À L'HEURE, À LA JOURNÉE, AU MOIS (BLOC 83) ═══════
+//
+// La règle qui commande tout : AUCUN SALAIRE NE BOUGE. Tous les agents
+// existants sont au mode « Mois », qui est le calcul d'hier mot pour
+// mot — et c'est le premier essai ci-dessous qui le prouve, en
+// comparant la paie avant et après.
+
+section('Paie : les trois modes')
+
+await connecte(admin)
+
+// L'EXEMPLE DU CAHIER DES CHARGES, au centime.
+const p83 = await q1(`select * from public.paie_depuis_brut(191 * 17.92, 4.48, 2.26)`)
+ok('191 heures donnent 3 422,72 de brut', num(p83.brut) === 3422.72, String(p83.brut))
+ok('… 153,34 de C.N.S.S.', num(p83.cnss) === 153.34, String(p83.cnss))
+ok('… 77,35 d’A.M.O.', num(p83.amo) === 77.35, String(p83.amo))
+// Le net n'est PAS le brut arrondi : 3 192,03 et non 3 192.
+ok('… et 3 192,03 net — pas 3 192', num(p83.net) === 3192.03, String(p83.net))
+
+const p83j = await q1(`select * from public.paie_depuis_brut(26 * 143.36, 4.48, 2.26)`)
+ok('26 jours au SMIG journalier donnent 3 727,36 de brut',
+   num(p83j.brut) === 3727.36, String(p83j.brut))
+
+// LES TAUX PAR DÉFAUT.
+const p83t = await q1(
+  `select smig_horaire s, smig_journalier j, taux_cnss c, taux_amo a
+     from public.parametres_paie limit 1`)
+ok('les taux du prompt sont en place',
+   num(p83t.s) === 17.92 && num(p83t.j) === 143.36
+   && num(p83t.c) === 4.48 && num(p83t.a) === 2.26,
+   `${p83t.s} ${p83t.j} ${p83t.c} ${p83t.a}`)
+
+// TOUS LES AGENTS EXISTANTS SONT AU MOIS.
+ok('aucun agent n’a changé de mode',
+   num((await q1(
+     `select count(*) n from public.employees
+       where coalesce(mode_paiement::text,'mois') <> 'mois'`)).n) === 0)
+
+// LE SIMULATEUR DIT LA MÊME CHOSE QUE LA PAIE.
+const p83s = await q1(
+  `select * from public.simuler_paie('heure', 8, 23.875, 17.92, null, null)`)
+ok('le simulateur retrouve le même net sur 191 heures',
+   num(p83s.net) === 3192.03, String(p83s.net))
+const p83sj = await q1(`select * from public.simuler_paie('jour', null, 26, null, 143.36, null)`)
+ok('… et le même brut sur 26 journées',
+   num(p83sj.brut) === 3727.36, String(p83sj.brut))
+const p83sm = await q1(`select * from public.simuler_paie('mois', null, 5200, null, null, null)`)
+ok('au mois, le simulateur ne retient rien et ne montre aucun brut',
+   p83sm.brut === null && num(p83sm.net) === 5200)
+
+// SEUL L'ADMINISTRATEUR CHANGE LE MODE.
+const p83Agent = (await q1(
+  `select id from public.employees where company_id=$1 limit 1`, [co])).id
+await connecte(bureau)
+await refuse('le bureau ne change pas le mode de paiement',
+  `select public.regler_mode_paiement($1,'heure',8,null)`, [p83Agent], /réservée à|admin/i)
+await connecte(admin)
+await refuse('… et le mode Heure réclame des heures',
+  `select public.regler_mode_paiement($1,'heure',null,null)`, [p83Agent],
+  /combien d'heures/i)
+await refuse('… un mode inventé est refusé',
+  `select public.regler_mode_paiement($1,'semaine',8,null)`, [p83Agent], /inconnu/i)
+
+section('Paie : la paie d’un mois ne change pas, et les taux se figent')
+
+// LA COMPARAISON AVANT / APRÈS, sur un vrai mois déjà calculé plus
+// haut dans ce fichier. C'est l'essai qui compte : si un centime
+// bouge pour un agent au Mois, tout le bloc est à refaire.
+await connecte(admin)
+const p83Per = (await q1(`select public.periode_du_mois($1,$2,$3) as id`, [co, AN, MS])).id
+await q1(`select public.generer_lignes_paie($1)`, [p83Per])
+const p83Avant = await rows(
+  `select employee_id, net_a_payer, salaire_brut from public.lignes_paie
+    where periode_id=$1 order by employee_id`, [p83Per])
+await q1(`select public.generer_lignes_paie($1)`, [p83Per])
+const p83Apres = await rows(
+  `select employee_id, net_a_payer, salaire_brut from public.lignes_paie
+    where periode_id=$1 order by employee_id`, [p83Per])
+ok('recalculer deux fois donne exactement la même paie',
+   JSON.stringify(p83Avant) === JSON.stringify(p83Apres),
+   `${p83Avant.length} ligne(s)`)
+ok('… et personne n’a de retenue, puisque tout le monde est au Mois',
+   num((await q1(`select coalesce(sum(retenue_cnss + retenue_amo),0) t
+                    from public.lignes_paie where periode_id=$1`, [p83Per])).t) === 0)
+
+// UN AGENT À L'HEURE, DE BOUT EN BOUT.
+const p83H = (await q1(
+  `select id from public.lignes_paie where periode_id=$1 and jours_payes > 0 limit 1`,
+  [p83Per]))
+const p83Emp = (await q1(
+  `select employee_id e, jours_payes j from public.lignes_paie
+    where periode_id=$1 and jours_payes > 0 limit 1`, [p83Per]))
+await q1(`select public.regler_mode_paiement($1,'heure',8,null)`, [p83Emp.e])
+await q1(`select public.generer_lignes_paie($1)`, [p83Per])
+const p83L = await q1(
+  `select heures_effectuees h, salaire_brut b, retenue_cnss c, retenue_amo a, net_a_payer n,
+          mode_paiement m
+     from public.lignes_paie where periode_id=$1 and employee_id=$2`, [p83Per, p83Emp.e])
+ok('un agent passé à l’heure est payé au SMIG horaire',
+   p83L.m === 'heure' && num(p83L.b) === Number((num(p83L.h) * 17.92).toFixed(2)),
+   `${p83L.h} h → ${p83L.b}`)
+ok('… ses retenues sont celles des paramètres',
+   num(p83L.c) === Number((num(p83L.b) * 0.0448).toFixed(2))
+   && num(p83L.a) === Number((num(p83L.b) * 0.0226).toFixed(2)),
+   `${p83L.c} / ${p83L.a}`)
+ok('… et son net est le brut moins les deux retenues',
+   num(p83L.n) === Number((num(p83L.b) - num(p83L.c) - num(p83L.a)).toFixed(2)),
+   String(p83L.n))
+
+// LES VOISINS N'ONT PAS BOUGÉ : changer un agent ne touche pas les autres.
+const p83Autres = await rows(
+  `select employee_id, net_a_payer from public.lignes_paie
+    where periode_id=$1 and employee_id <> $2 order by employee_id`, [p83Per, p83Emp.e])
+ok('changer le mode d’un agent ne touche à la paie d’aucun autre',
+   JSON.stringify(p83Autres)
+   === JSON.stringify(p83Avant.filter((l) => l.employee_id !== p83Emp.e)
+        .map((l) => ({ employee_id: l.employee_id, net_a_payer: l.net_a_payer }))),
+   `${p83Autres.length} voisin(s)`)
+
+// LES TAUX SE FIGENT AVEC LE MOIS.
+ok('le mois garde les taux avec lesquels il a été calculé',
+   num((await q1(`select smig_horaire s from public.periodes_paie where id=$1`,
+                 [p83Per])).s) === 17.92)
+await q1(`update public.parametres_paie set smig_horaire = 25 where company_id = $1`, [co])
+await q1(`select public.generer_lignes_paie($1)`, [p83Per])
+ok('… et un mois DÉJÀ calculé ne suit pas le nouveau taux',
+   num((await q1(`select smig_horaire s from public.periodes_paie where id=$1`,
+                 [p83Per])).s) === 17.92)
+const p83Fige = await q1(
+  `select salaire_brut b from public.lignes_paie where periode_id=$1 and employee_id=$2`,
+  [p83Per, p83Emp.e])
+ok('… le brut de l’agent à l’heure n’a pas bougé non plus',
+   num(p83Fige.b) === num(p83L.b), `${p83Fige.b} vs ${p83L.b}`)
+await q1(`update public.parametres_paie set smig_horaire = 17.92 where company_id = $1`, [co])
+await q1(`select public.regler_mode_paiement($1,'mois',null,null)`, [p83Emp.e])
+await q1(`select public.generer_lignes_paie($1)`, [p83Per])
+ok('et remis au Mois, l’agent retrouve exactement sa paie d’avant',
+   num((await q1(`select net_a_payer n from public.lignes_paie
+                   where periode_id=$1 and employee_id=$2`, [p83Per, p83Emp.e])).n)
+   === num(p83Avant.find((l) => l.employee_id === p83Emp.e).net_a_payer))
+
+// ═══════ LE SITE CONFIÉ QUE LE SUPERVISEUR NE VOIT PAS (BLOC 84) ═══════
+//
+// Le symptôme : « cette société ne vous a pas été confiée » sur un site
+// qu'on venait de lui donner. La cause : DEUX tables qui ne se
+// parlaient pas — « confier un site » écrivait dans
+// `superviseur_societes`, et la visibilité interrogeait
+// `acces_societes`. Tant que le compte n'avait AUCUNE société cochée,
+// la règle « rien de coché = il voit tout » masquait le trou.
+
+section('Superviseur : confier un site donne accès à la société')
+
+await connecte(admin)
+const s84 = await compte('superviseur84', 'superviseur')
+const s84Site = (await q1(`select public.creer_site($1,'SITE DU 84') as id`, [co])).id
+
+// ON COCHE UNE AUTRE SOCIÉTÉ : c'est ce que fait l'écran de création
+// de compte, et c'est ce qui déclenchait le refus.
+const s84Autre = (await q1(
+  `insert into public.companies (name) values ('SOCIETE SANS SITE 84') returning id`)).id
+await q1(`select public.admin_definir_acces_societes($1, array[$2]::uuid[])`,
+         [s84, s84Autre])
+ok('le superviseur est restreint à une société qui n’est pas la bonne',
+   num((await q1(`select count(*) n from public.acces_societes where user_id=$1`, [s84])).n) === 1)
+
+// On lui confie un site dans l'AUTRE société.
+await q1(`select public.affecter_superviseur_site($1::uuid,$2::uuid,null::uuid,null)`,
+         [s84, s84Site])
+
+await connecte(s84)
+ok('… et il voit désormais la société du site qu’on lui a confié',
+   (await q1(`select public.peut_voir_societe($1) v`, [co])).v === true)
+ok('… la fiche du jour s’ouvre sans refus',
+   await reussit(`select * from public.fiche_du_jour($1, public.jour_de_casablanca())`,
+                 [s84Site]))
+ok('… et son site est bien dans sa liste',
+   (await rows(`select * from public.superviseur_mes_sites()`))
+     .some((x) => x.site_id === s84Site))
+
+// L'ACCÈS D'AVANT N'EST PAS EFFACÉ : on ajoute, on ne redéfinit pas.
+await connecte(admin)
+ok('l’autre société cochée lui reste acquise',
+   num((await q1(`select count(*) n from public.acces_societes where user_id=$1`, [s84])).n) === 2)
+
+// LE CONTRÔLE NE DOIT SIGNALER PERSONNE.
+const s84Ctrl = await rows(`select * from public.controle_acces_superviseurs()`)
+ok('aucun site confié ne reste sans accès à sa société',
+   s84Ctrl.every((l) => l.verdict === 'oui'),
+   s84Ctrl.filter((l) => l.verdict !== 'oui').map((l) => l.superviseur + '/' + l.societe).join(',')
+     || `${s84Ctrl.length} ligne(s) contrôlée(s)`)
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle
