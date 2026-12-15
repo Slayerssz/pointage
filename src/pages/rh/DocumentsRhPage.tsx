@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useSociete } from '../../lib/queries'
 import { lireTout } from '../../lib/pagination'
@@ -8,6 +8,9 @@ import { formatDateFr } from '../../lib/dates'
 import { DOCUMENTS_RH, type DocumentRh } from '../../lib/documentsRh'
 import { RedactionDocument } from '../../components/ContratRedaction'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { useAuth } from '../../contexts/AuthContext'
+import { estAdministrateur } from '../../lib/roles'
+import { messageErreur } from '../../lib/erreurBase'
 import type { Employee } from '../../lib/types'
 
 /**
@@ -28,11 +31,16 @@ import type { Employee } from '../../lib/types'
  */
 export default function DocumentsRhPage() {
   const { companyId } = useParams()
+  const qc = useQueryClient()
+  const { profile } = useAuth()
+  const estAdmin = estAdministrateur(profile?.role)
   const { data: company } = useSociete(companyId)
   const [doc, setDoc] = useState<DocumentRh | null>(null)
   // Le choix du document : une recherche et un filtre de langue. Quatre
   // modèles tiennent à l'œil ; vingt, non — et c'est là qu'on va.
   const [rechercheDoc, setRechercheDoc] = useState('')
+  const [dossier, setDossier] = useState('')
+  const [ranger, setRanger] = useState(false)
   const [langue, setLangue] = useState<'' | 'fr' | 'ar'>('')
   const [recherche, setRecherche] = useState('')
   const [avecSortis, setAvecSortis] = useState(true)
@@ -56,12 +64,83 @@ export default function DocumentsRhPage() {
    * ce à quoi il sert — on cherche « démission » aussi bien que
    * « استقالة », et « solde » retrouve le reçu.
    */
+  /* LE RANGEMENT VIENT DE LA BASE, les TEXTES du logiciel. Un papier
+     signé au nom d'une société ne doit pas pouvoir changer sans que
+     personne ne le voie ; son nom d'affichage et son dossier, si. */
+  const rangement = useQuery({
+    queryKey: ['documents-rh-rangement'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('documents_rh_rangement_liste')
+      if (error) throw error
+      const par: Record<string, { libelle: string | null; dossier: string | null;
+                                  ordre: number | null; masque: boolean }> = {}
+      for (const r of (data ?? []) as never[]) {
+        const x = r as { cle: string; libelle: string | null; dossier: string | null;
+                         ordre: number | null; masque: boolean }
+        par[x.cle] = x
+      }
+      return par
+    },
+  })
+
+  const rangerDoc = useMutation({
+    mutationFn: async (v: { cle: string; libelle?: string; dossier?: string;
+                            ordre?: number; masque?: boolean }) => {
+      const { error } = await supabase.rpc('ranger_document_rh', {
+        p_cle: v.cle, p_libelle: v.libelle ?? null, p_dossier: v.dossier ?? null,
+        p_ordre: v.ordre ?? null, p_masque: v.masque ?? null,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['documents-rh-rangement'] }),
+  })
+
+  const reinitialiser = useMutation({
+    mutationFn: async (cle: string) => {
+      const { error } = await supabase.rpc('reinitialiser_document_rh', { p_cle: cle })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['documents-rh-rangement'] }),
+  })
+
   const qd = rechercheDoc.trim().toLowerCase()
-  const documents = useMemo(() => DOCUMENTS_RH.filter((d) =>
-    (!langue || d.langue === langue)
-    && (!qd || d.libelle.toLowerCase().includes(qd)
-      || d.aQuoi.toLowerCase().includes(qd)
-      || d.cle.includes(qd))), [qd, langue])
+
+  /** Chaque document avec le nom et le dossier qui s'appliquent. */
+  const tousRanges = useMemo(() => DOCUMENTS_RH.map((d) => {
+    const r = rangement.data?.[d.cle]
+    return {
+      ...d,
+      libelleAffiche: r?.libelle ?? d.libelle,
+      dossierAffiche: r?.dossier ?? d.dossier ?? 'Autres',
+      ordreAffiche: r?.ordre ?? 0,
+      masque: r?.masque ?? false,
+    }
+  }), [rangement.data])
+
+  const documents = useMemo(() => tousRanges
+    .filter((d) => !d.masque)
+    .filter((d) => (!langue || d.langue === langue)
+      && (!dossier || d.dossierAffiche === dossier)
+      && (!qd || d.libelleAffiche.toLowerCase().includes(qd)
+        || d.aQuoi.toLowerCase().includes(qd)
+        || d.dossierAffiche.toLowerCase().includes(qd)
+        || d.cle.includes(qd)))
+    .sort((a, b) => a.ordreAffiche - b.ordreAffiche
+      || a.dossierAffiche.localeCompare(b.dossierAffiche, 'fr')
+      || a.libelleAffiche.localeCompare(b.libelleAffiche, 'fr')),
+    [tousRanges, qd, langue, dossier])
+
+  /* Les dossiers, et combien chacun contient : une liste vide ne se
+     propose pas, elle ne mènerait nulle part. */
+  const dossiers = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const d of tousRanges) {
+      if (d.masque) continue
+      if (langue && d.langue !== langue) continue
+      c.set(d.dossierAffiche, (c.get(d.dossierAffiche) ?? 0) + 1)
+    }
+    return [...c.entries()].sort((a, b) => a[0].localeCompare(b[0], 'fr'))
+  }, [tousRanges, langue])
 
   const q = recherche.trim().toLowerCase()
   const liste = useMemo(() => (employes.data ?? [])
@@ -86,6 +165,85 @@ export default function DocumentsRhPage() {
         </p>
       </div>
 
+      {/* L'ADMINISTRATEUR RANGE, LES AUTRES SE SERVENT. Le serveur
+          refuse de toute façon : ce bouton n'est qu'une commodité. */}
+      {estAdmin && (
+        <div className="mb-3">
+          <button
+            onClick={() => setRanger((v) => !v)}
+            className="text-sm font-medium text-slate-500 underline decoration-dotted"
+          >
+            {ranger ? 'Terminer le rangement' : 'Ranger les documents'}
+          </button>
+        </div>
+      )}
+
+      {estAdmin && ranger && (
+        <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <p className="mb-3 text-xs text-slate-600">
+            Le nom affiché, le dossier et l’ordre. Les <strong>textes</strong> des
+            documents restent dans le logiciel : un papier signé au nom d’une société
+            ne doit pas pouvoir changer sans que personne ne le voie.
+          </p>
+          {rangerDoc.error && (
+            <div className="mb-3"><ErrorNote>{messageErreur(rangerDoc.error as Error)}</ErrorNote></div>
+          )}
+          <ul className="max-h-96 space-y-2 overflow-auto">
+            {tousRanges.map((d) => (
+              <li key={d.cle} className="rounded-lg bg-white p-2">
+                <form
+                  className="flex flex-wrap items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const f = new FormData(e.currentTarget)
+                    rangerDoc.mutate({
+                      cle: d.cle,
+                      libelle: String(f.get('libelle') ?? ''),
+                      dossier: String(f.get('dossier') ?? ''),
+                      ordre: Number(f.get('ordre')) || 0,
+                    })
+                  }}
+                >
+                  <input
+                    name="libelle" defaultValue={d.libelleAffiche}
+                    className="min-w-0 flex-1 rounded border border-slate-300 px-2 py-1 text-sm"
+                  />
+                  <input
+                    name="dossier" defaultValue={d.dossierAffiche} list="dossiers-rh"
+                    className="w-40 rounded border border-slate-300 px-2 py-1 text-sm"
+                  />
+                  <input
+                    name="ordre" type="number" defaultValue={d.ordreAffiche}
+                    title="Plus petit = plus haut dans la liste"
+                    className="w-16 rounded border border-slate-300 px-2 py-1 text-sm"
+                  />
+                  <button className="rounded bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white">
+                    Enregistrer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rangerDoc.mutate({ cle: d.cle, masque: !d.masque })}
+                    className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700"
+                  >
+                    {d.masque ? 'Remettre' : 'Masquer'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => reinitialiser.mutate(d.cle)}
+                    className="px-1 text-xs text-slate-400 underline decoration-dotted"
+                  >
+                    D’origine
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ul>
+          <datalist id="dossiers-rh">
+            {dossiers.map(([x]) => <option key={x} value={x} />)}
+          </datalist>
+        </div>
+      )}
+
       {/* ── Le document ── */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input
@@ -95,6 +253,18 @@ export default function DocumentsRhPage() {
           placeholder="Chercher un document…"
           className="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
+        {dossiers.length > 1 && (
+          <select
+            value={dossier}
+            onChange={(e) => setDossier(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="">Tous les dossiers</option>
+            {dossiers.map(([d, n]) => (
+              <option key={d} value={d}>{d} ({n})</option>
+            ))}
+          </select>
+        )}
         <div className="flex overflow-hidden rounded-lg border border-slate-300">
           {([['', 'Toutes langues'], ['fr', 'Français'], ['ar', 'العربية']] as const)
             .map(([v, libelle]) => (
@@ -137,7 +307,13 @@ export default function DocumentsRhPage() {
               >
                 <span className="flex items-start gap-2">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold">{d.libelle}</span>
+                    <span className="block text-sm font-semibold">{d.libelleAffiche}</span>
+                    {!dossier && (
+                      <span className={`mt-0.5 block text-[10px] uppercase tracking-wide ${
+                        actif ? 'text-slate-400' : 'text-slate-400'}`}>
+                        {d.dossierAffiche}
+                      </span>
+                    )}
                     <span className={`mt-0.5 block text-xs ${
                       actif ? 'text-slate-300' : 'text-slate-500'
                     }`}>

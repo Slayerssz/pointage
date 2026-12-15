@@ -355,7 +355,10 @@ with attendu (numero, bloc, objet, present) as (
   (88, 'Le repos tenu par un joker', 'la journée retirée à l''agent',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                 where n.nspname = 'public' and p.proname = 'generer_lignes_paie'
-                  and pg_get_functiondef(p.oid) like '%repos_remplaces%'))
+                  and pg_get_functiondef(p.oid) like '%repos_remplaces%')),
+  (89, 'Documents RH : le rangement', 'dossiers, noms et ordre',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'ranger_document_rh'))
 )
 select numero,
        bloc,

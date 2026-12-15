@@ -5682,6 +5682,50 @@ ok('un agent sans journée travaillée ne tombe pas sous zéro',
    num((await q1(`select jours_payes j from public.lignes_paie
                    where periode_id=$1 and employee_id=$2`, [r88Per, r88Vide])).j) === 0)
 
+// ═══════ RANGER LES DOCUMENTS RH (BLOC 89) ═══════
+
+section('Documents RH : seul l’administrateur range')
+
+await connecte(bureau)
+await refuse('le bureau ne renomme pas un document',
+  `select public.ranger_document_rh('demission','Autre nom',null,null,null)`, [],
+  /réservée à|admin/i)
+await refuse('… ni ne le range dans un dossier',
+  `select public.ranger_document_rh('demission',null,'Mon dossier',null,null)`, [],
+  /réservée à|admin/i)
+
+await connecte(admin)
+await q1(`select public.ranger_document_rh('demission','Lettre de départ','Sorties',3,null)`)
+const d89 = await q1(
+  `select libelle l, dossier d, ordre o from public.documents_rh_rangement
+    where cle='demission'`)
+ok('l’administrateur renomme, range et ordonne',
+   d89.l === 'Lettre de départ' && d89.d === 'Sorties' && num(d89.o) === 3)
+
+// RÉGLER UN SEUL RÉGLAGE n'efface pas les autres.
+await q1(`select public.ranger_document_rh('demission',null,null,7,null)`)
+const d89b = await q1(
+  `select libelle l, dossier d, ordre o from public.documents_rh_rangement
+    where cle='demission'`)
+ok('changer l’ordre seul ne perd ni le nom ni le dossier',
+   d89b.l === 'Lettre de départ' && d89b.d === 'Sorties' && num(d89b.o) === 7)
+
+await refuse('un nom vide est refusé : le document deviendrait introuvable',
+  `select public.ranger_document_rh('demission','   ',null,null,null)`, [], /vide/i)
+
+ok('masquer puis remettre',
+   await reussit(`select public.ranger_document_rh('demission',null,null,null,true)`)
+   && (await q1(`select masque m from public.documents_rh_rangement where cle='demission'`)).m === true)
+
+await q1(`select public.reinitialiser_document_rh('demission')`)
+ok('… et « d’origine » efface le rangement',
+   num((await q1(`select count(*) n from public.documents_rh_rangement
+                   where cle='demission'`)).n) === 0)
+
+await connecte(bureau)
+ok('tout le monde LIT le rangement : c’est l’écran de chacun',
+   await reussit(`select * from public.documents_rh_rangement_liste()`))
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle
