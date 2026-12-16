@@ -1,4 +1,5 @@
-import { VILLES_MAROC, refusMineur, telephoneMarocain } from '../../lib/maroc'
+import { refusMineur, telephoneMarocain } from '../../lib/maroc'
+import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
@@ -1046,7 +1047,8 @@ function EmployeeFormModal({
     salaire: employee?.salaire?.toString() ?? '',
     heures_par_jour: employee?.heures_par_jour?.toString() ?? '8',
     mode_paiement: employee?.mode_paiement ?? 'mois',
-    jours_par_mois: employee?.jours_par_mois?.toString() ?? '',
+    jours_par_semaine: employee?.jours_par_semaine?.toString() ?? '',
+    heures_mensuelles_agent: employee?.heures_mensuelles_agent?.toString() ?? '',
     jours_travail: employee?.jours_travail?.toString() ?? '',
     situation_familiale: employee?.situation_familiale ?? '',
     nombre_enfants: employee?.nombre_enfants?.toString() ?? '0',
@@ -1171,7 +1173,8 @@ function EmployeeFormModal({
         salaire: lireNombre(form.salaire),
         heures_par_jour: lireNombre(form.heures_par_jour),
         mode_paiement: form.mode_paiement,
-        jours_par_mois: lireNombre(form.jours_par_mois),
+        jours_par_semaine: lireNombre(form.jours_par_semaine),
+        heures_mensuelles_agent: lireNombre(form.heures_mensuelles_agent),
         situation_familiale: form.situation_familiale || null,
         // Un célibataire n'a pas d'enfants à déclarer ici
         nombre_enfants: SITUATIONS_AVEC_ENFANTS.includes(form.situation_familiale as SituationFamiliale)
@@ -1378,22 +1381,13 @@ function EmployeeFormModal({
           ))}
           
 {field('Ville', (
-            <>
-              {/* Une liste fermée, par ordre alphabétique : la ville
-                  tapée à la main donnait « Tanger », « tanger » et
-                  « TANGER » pour le même endroit, et le filtre par
-                  ville n'en pouvait plus rien faire. */}
-              <input
-                list="villes-maroc" type="text" value={form.ville}
-                onChange={(e) => set('ville')(e.target.value)}
-                className={inputCls} placeholder="Chercher une ville…"
-              />
-              <datalist id="villes-maroc">
-                {[...new Set([...VILLES_MAROC, form.ville].filter(Boolean))].map((v) => (
-                  <option key={v} value={v} />
-                ))}
-              </datalist>
-            </>
+            /* UNE VRAIE LISTE, une ville par ligne. La « datalist »
+               d'avant ne montrait rien tant qu'on ne tapait pas, et
+               plusieurs navigateurs ne l'ouvraient pas du tout : on
+               croyait proposer une liste, le champ restait du texte
+               libre, et la base reprenait ses « Tanger / tanger /
+               TANGER ». */
+            <ChoixVille value={form.ville} onChange={set('ville')} className={inputCls} />
           ))}
           
 <div className="sm:col-span-2">
@@ -1529,8 +1523,7 @@ function EmployeeFormModal({
                 className={`${inputCls} disabled:bg-slate-100`}
               >
                 <option value="mois">Mois — le salaire saisi est le net à payer</option>
-                <option value="heure">Heure — SMIG horaire × heures du pointage</option>
-                <option value="jour">Jour — SMIG journalier × jours du pointage</option>
+                <option value="heure">Heure — taux horaire × heures, plafonnées à 191</option>
               </select>
               {!estAdmin && (
                 <span className="mt-1 block text-xs text-slate-500">
@@ -1550,10 +1543,15 @@ function EmployeeFormModal({
             <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')} className={inputCls} placeholder="ex. 8" />
           ))}
           
-{form.mode_paiement === 'jour' && field('Nombre de jours', (
-            <ChampDecimal value={form.jours_par_mois} onChange={set('jours_par_mois')} className={inputCls} placeholder="ex. 26" />
-          ), 'Les jours attendus dans le mois : pour l’affichage et le simulateur. '
-           + 'La paie suit toujours le pointage.')}
+{form.mode_paiement === 'heure' && field('Jours par semaine', (
+            <ChampDecimal value={form.jours_par_semaine} onChange={set('jours_par_semaine')} className={inputCls} placeholder="ex. 5,5" />
+          ), 'Fractionnaire : 5,5 pour un samedi en demi-journée. '
+           + '8 h × 5,5 × 52 ÷ 12 donne les 191 heures du mois légal.')}
+          
+{form.mode_paiement === 'heure' && field('Total d’heures mensuelles', (
+            <ChampDecimal value={form.heures_mensuelles_agent} onChange={set('heures_mensuelles_agent')} className={inputCls} placeholder="facultatif" />
+          ), 'Un forfait convenu. Laissé vide, les heures viennent du pointage, '
+           + 'puis du rythme ci-dessus. Jamais au-delà du plafond.')}
           
 {form.mode_paiement === 'mois' && field('Heures par jour', (
             <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')} className={inputCls} placeholder="ex. 8" />
@@ -1561,9 +1559,9 @@ function EmployeeFormModal({
           
 <div className="sm:col-span-2">
             <SimulateurPaie
-              mode={form.mode_paiement as 'mois' | 'heure' | 'jour'}
+              mode={form.mode_paiement === 'heure' ? 'heure' : 'mois'}
               heuresParJour={form.heures_par_jour}
-              jours={form.jours_par_mois || '26'}
+              jours={form.jours_par_semaine || '5,5'}
               companyId={companyId}
             />
           </div>

@@ -5291,9 +5291,10 @@ ok('… 77,35 d’A.M.O.', num(p83.amo) === 77.35, String(p83.amo))
 // Le net n'est PAS le brut arrondi : 3 192,03 et non 3 192.
 ok('… et 3 192,03 net — pas 3 192', num(p83.net) === 3192.03, String(p83.net))
 
-const p83j = await q1(`select * from public.paie_depuis_brut(26 * 143.36, 4.48, 2.26)`)
-ok('26 jours au SMIG journalier donnent 3 727,36 de brut',
-   num(p83j.brut) === 3727.36, String(p83j.brut))
+// LE PLAFOND : 208 heures saisies n'en paient que 191.
+const p83p = await q1(
+  `select public.heures_payees(208, null, null, null, null, 191) as h`)
+ok('208 heures n’en paient que 191', num(p83p.h) === 191, String(p83p.h))
 
 // LES TAUX PAR DÉFAUT.
 const p83t = await q1(
@@ -5315,9 +5316,11 @@ const p83s = await q1(
   `select * from public.simuler_paie('heure', 8, 23.875, 17.92, null, null)`)
 ok('le simulateur retrouve le même net sur 191 heures',
    num(p83s.net) === 3192.03, String(p83s.net))
-const p83sj = await q1(`select * from public.simuler_paie('jour', null, 26, null, 143.36, null)`)
-ok('… et le même brut sur 26 journées',
-   num(p83sj.brut) === 3727.36, String(p83sj.brut))
+// LE MODE JOUR N'EXISTE PLUS (BLOC 92) : il ne reste que l'heure et
+// le mois. Un mode inconnu ne simule rien — il ne s'invente pas un
+// brut au passage.
+const p83sj = await q1(`select * from public.simuler_paie('jour', null, 26, null, null, null)`)
+ok('le mode Jour ne calcule plus rien', p83sj.brut === null, String(p83sj.brut))
 const p83sm = await q1(`select * from public.simuler_paie('mois', null, 5200, null, null, null)`)
 ok('au mois, le simulateur ne retient rien et ne montre aucun brut',
    p83sm.brut === null && num(p83sm.net) === 5200)
@@ -5327,13 +5330,13 @@ const p83Agent = (await q1(
   `select id from public.employees where company_id=$1 limit 1`, [co])).id
 await connecte(bureau)
 await refuse('le bureau ne change pas le mode de paiement',
-  `select public.regler_mode_paiement($1,'heure',8,null)`, [p83Agent], /réservée à|admin/i)
+  `select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [p83Agent], /réservée à|admin/i)
 await connecte(admin)
 await refuse('… et le mode Heure réclame des heures',
-  `select public.regler_mode_paiement($1,'heure',null,null)`, [p83Agent],
+  `select public.regler_mode_paiement($1,'heure',null,null,null)`, [p83Agent],
   /combien d'heures/i)
 await refuse('… un mode inventé est refusé',
-  `select public.regler_mode_paiement($1,'semaine',8,null)`, [p83Agent], /inconnu/i)
+  `select public.regler_mode_paiement($1,'jour',8,5.5,null)`, [p83Agent], /inconnu/i)
 
 section('Paie : la paie d’un mois ne change pas, et les taux se figent')
 
@@ -5364,7 +5367,7 @@ const p83H = (await q1(
 const p83Emp = (await q1(
   `select employee_id e, jours_payes j from public.lignes_paie
     where periode_id=$1 and jours_payes > 0 limit 1`, [p83Per]))
-await q1(`select public.regler_mode_paiement($1,'heure',8,null)`, [p83Emp.e])
+await q1(`select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [p83Emp.e])
 await q1(`select public.generer_lignes_paie($1)`, [p83Per])
 const p83L = await q1(
   `select heures_effectuees h, salaire_brut b, retenue_cnss c, retenue_amo a, net_a_payer n,
@@ -5406,7 +5409,7 @@ const p83Fige = await q1(
 ok('… le brut de l’agent à l’heure n’a pas bougé non plus',
    num(p83Fige.b) === num(p83L.b), `${p83Fige.b} vs ${p83L.b}`)
 await q1(`update public.parametres_paie set smig_horaire = 17.92 where company_id = $1`, [co])
-await q1(`select public.regler_mode_paiement($1,'mois',null,null)`, [p83Emp.e])
+await q1(`select public.regler_mode_paiement($1,'mois',null,null,null)`, [p83Emp.e])
 await q1(`select public.generer_lignes_paie($1)`, [p83Per])
 ok('et remis au Mois, l’agent retrouve exactement sa paie d’avant',
    num((await q1(`select net_a_payer n from public.lignes_paie
@@ -5655,14 +5658,17 @@ ok('le joker est payé son tarif, en espèces',
 
 // EN HEURE ET EN JOUR, RIEN DE PLUS N'EST RETIRÉ : le repos n'est pas
 // une journée comptée, et le retirer amputerait d'un jour jamais touché.
-await q1(`select public.regler_mode_paiement($1,'jour',null,26)`, [r88Agent])
+// À L'HEURE, rien de plus n'est retiré : le repos n'est pas une
+// journée comptée, et le retirer amputerait d'un jour jamais touché.
+// (Le mode Jour n'existe plus depuis le BLOC 92.)
+await q1(`select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [r88Agent])
 await q1(`select public.generer_lignes_paie($1)`, [r88Per])
-const r88Jourm = await q1(
+const r88Heure = await q1(
   `select jours_payes j from public.lignes_paie where periode_id=$1 and employee_id=$2`,
   [r88Per, r88Agent])
-ok('en mode Jour, aucune journée n’est retirée en plus',
-   num(r88Jourm.j) === num(r88Avant.j), `${r88Avant.j} vs ${r88Jourm.j}`)
-await q1(`select public.regler_mode_paiement($1,'mois',null,null)`, [r88Agent])
+ok('à l’heure, aucune journée n’est retirée en plus',
+   num(r88Heure.j) === num(r88Avant.j), `${r88Avant.j} vs ${r88Heure.j}`)
+await q1(`select public.regler_mode_paiement($1,'mois',null,null,null)`, [r88Agent])
 
 // LE PLANCHER : un agent remplacé plus de jours qu'il n'en a travaillés
 // ne doit pas d'argent à la société.
@@ -5789,6 +5795,229 @@ ok('… et le bureau garde la sienne',
 
 await connecte(supId)
 await q1(`select public.choisir_ma_langue('fr')`)
+
+// ═══════ LES HEURES PLAFONNÉES À 191 (BLOC 92) ═══════
+//
+// L'article 184 fixe la durée normale à 2 288 heures par an — 44 par
+// semaine, samedi en demi-journée. 2 288 ÷ 12 = 190,67, donc 191 par
+// mois. Ce qui dépasse est de l'heure supplémentaire : elle ne se paie
+// pas ici, et elle ne s'affiche pas non plus.
+
+section('Paie : les trois façons de compter les heures')
+
+await connecte(admin)
+
+// 1. LE TOTAL SAISI À LA MAIN passe avant tout le reste.
+ok('les heures saisies l’emportent sur le calcul',
+   num((await q1(`select public.heures_payees(120, 26, 8, 5.5, 200, 191) h`)).h) === 120)
+
+// 2. LE POINTAGE : jours payés × heures par jour, sans arrondi — ces
+//    heures sont mesurées, pas déduites d'un rythme.
+ok('le pointage donne les heures au centième',
+   num((await q1(`select public.heures_payees(null, 20, 7.35, null, null, 191) h`)).h) === 147)
+ok('… et ses décimales sont gardées',
+   num((await q1(`select public.heures_payees(null, 10, 7.33, null, null, 191) h`)).h) === 73.3,
+   String((await q1(`select public.heures_payees(null, 10, 7.33, null, null, 191) h`)).h))
+
+// 3. LE RYTHME DE LA FICHE : heures/jour × jours/semaine × 52 ÷ 12,
+//    arrondi à l'heure ENTIÈRE. C'est l'exemple du cahier des charges.
+ok('8 h × 5,5 jours donnent bien 191 heures, et non 190',
+   num((await q1(`select public.heures_payees(null, null, 8, 5.5, null, 191) h`)).h) === 191)
+ok('… 12 h × 7 jours sont ramenées au plafond',
+   num((await q1(`select public.heures_payees(null, null, 12, 7, null, 191) h`)).h) === 191)
+ok('un forfait mensuel passe avant le rythme',
+   num((await q1(`select public.heures_payees(null, null, 8, 5.5, 160, 191) h`)).h) === 160)
+
+// LE PLAFOND, en toutes circonstances.
+ok('208 heures saisies n’en paient que 191',
+   num((await q1(`select public.heures_payees(208, null, null, null, null, 191) h`)).h) === 191)
+ok('… et le plafond se règle : à 180, on paie 180',
+   num((await q1(`select public.heures_payees(208, null, null, null, null, 180) h`)).h) === 180)
+ok('sans rien du tout, zéro heure — jamais une erreur',
+   num((await q1(`select public.heures_payees(null,null,null,null,null,191) h`)).h) === 0)
+
+section('Paie : le mode Jour n’existe plus')
+
+await refuse('on ne met plus personne au mode Jour',
+  `select public.regler_mode_paiement($1,'jour',8,5.5,null)`,
+  [(await q1(`select id from public.employees where company_id=$1 limit 1`, [co])).id],
+  /n'y a que « mois » et « heure »/i)
+ok('aucun agent n’est resté au mode Jour',
+   num((await q1(`select count(*) n from public.employees
+                   where mode_paiement::text = 'jour'`)).n) === 0)
+ok('… et la table de sauvegarde existe pour ceux qui l’auraient été',
+   await reussit(`select * from public.agents_mode_jour_avant_92`))
+
+section('Paie : un agent à l’heure, plafonné')
+
+const h92Site = (await q1(`select public.creer_site($1,'SITE DU 92') as id`, [co])).id
+const h92 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT A L HEURE',2600,'2024-01-01') returning id`, [co, h92Site])).id
+await q1(`select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [h92])
+
+const h92Per = (await q1(`select public.periode_du_mois($1,$2,$3) as id`, [co, AN, MS])).id
+// Il travaille tout le mois : largement de quoi dépasser 191 heures.
+await q1(
+  `select public.marquer_present($1, d::date, 'X')
+     from generate_series(make_date($2,$3,1),
+                          (make_date($2,$3,1) + interval '27 days')::date,
+                          interval '1 day') d`, [h92, AN, MS])
+await q1(`select public.generer_lignes_paie($1)`, [h92Per])
+const l92 = await q1(
+  `select heures_effectuees h, salaire_brut b, retenue_cnss c, retenue_amo a, net_a_payer n
+     from public.lignes_paie where periode_id=$1 and employee_id=$2`, [h92Per, h92])
+ok('ses heures ne dépassent pas le plafond', num(l92.h) <= 191, String(l92.h))
+ok('… et son brut suit les heures affichées, au centime',
+   num(l92.b) === Number((num(l92.h) * 17.92).toFixed(2)), `${l92.h} h → ${l92.b}`)
+ok('… son net est le brut moins les deux retenues',
+   num(l92.n) === Number((num(l92.b) - num(l92.c) - num(l92.a)).toFixed(2)))
+
+// LES HEURES CORRIGÉES À LA MAIN, pour ce mois-là seulement.
+await q1(`select public.saisir_heures_du_mois($1,$2,150)`, [h92Per, h92])
+await q1(`select public.generer_lignes_paie($1)`, [h92Per])
+const l92b = await q1(
+  `select heures_effectuees h, salaire_brut b from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [h92Per, h92])
+ok('une main qui corrige passe avant le calcul',
+   num(l92b.h) === 150 && num(l92b.b) === Number((150 * 17.92).toFixed(2)),
+   `${l92b.h} h → ${l92b.b}`)
+ok('… et la correction laisse une trace au journal',
+   (await rows(`select resume from public.journal
+                 where resume like '%a fixé les heures%' order by id desc limit 1`))
+     .some((x) => /AGENT A L HEURE/.test(x.resume)))
+
+await q1(`select public.saisir_heures_du_mois($1,$2,500)`, [h92Per, h92])
+ok('… une correction au-delà du plafond est ramenée au plafond',
+   num((await q1(`select heures_saisies h from public.lignes_paie
+                   where periode_id=$1 and employee_id=$2`, [h92Per, h92])).h) === 191)
+await refuse('… et un nombre négatif est refusé',
+  `select public.saisir_heures_du_mois($1,$2,-5)`, [h92Per, h92], /négatif/i)
+
+// LE PLAFOND SE FIGE AVEC LE MOIS, comme les taux.
+ok('le mois garde le plafond avec lequel il a été calculé',
+   num((await q1(`select plafond_heures p from public.periodes_paie where id=$1`,
+                 [h92Per])).p) === 191)
+
+await q1(`select public.saisir_heures_du_mois($1,$2,null)`, [h92Per, h92])
+await q1(`select public.regler_mode_paiement($1,'mois',null,null,null)`, [h92])
+
+// ═══════ CONNEXIONS, POSTES, ET LA RÈGLE DE VISIBILITÉ (BLOC 93) ═══════
+
+section('Connexions : le registre et les postes')
+
+await connecte(admin)
+const omar = await compte('omar', 'validator')
+const sara = await compte('sara', 'admin')
+const autreAdmin = await compte('admin.tiers', 'admin')
+
+// Deux postes, et des connexions depuis chacun.
+await connecte(omar)
+await q1(`select public.enregistrer_connexion('poste-A','Bureau 1','Chrome / Windows','10.0.0.1')`)
+await q1(`select public.enregistrer_connexion('poste-B','Accueil','Safari / iPhone','10.0.0.2')`)
+await connecte(sara)
+await q1(`select public.enregistrer_connexion('poste-A',null,'Chrome / Windows','10.0.0.1')`)
+
+await connecte(admin)
+// Les postes vivent dans « postes_connexion », la table du BLOC 65 :
+// une par compte ET par poste, puisque c'est le compte PRÊTÉ qu'on
+// cherche à remarquer.
+ok('les postes sont inscrits',
+   num((await q1(`select count(*) n from public.postes_connexion
+                   where empreinte in ('poste-A','poste-B')`)).n) >= 2)
+ok('… avec le nom qu’on leur a donné',
+   (await q1(`select nom from public.postes_connexion
+               where empreinte='poste-A' and user_id=$1`, [omar])).nom === 'Bureau 1')
+ok('les connexions sont inscrites',
+   num((await q1(`select count(*) n from public.connexions`)).n) >= 3)
+
+// LE NOM POSÉ PAR UN ADMINISTRATEUR NE SE FAIT PAS ÉCRASER.
+await connecte(admin)
+await q1(`select public.nommer_poste('poste-B','Poste de l’accueil')`)
+await connecte(omar)
+await q1(`select public.enregistrer_connexion('poste-B',null,'Safari / iPhone','10.0.0.9')`)
+await connecte(admin)
+ok('le nom d’un poste survit aux connexions suivantes',
+   (await q1(`select nom from public.postes_connexion
+               where empreinte='poste-B' and user_id=$1`, [omar])).nom === 'Poste de l’accueil')
+
+// LE DRAPEAU « PLUSIEURS POSTES » — information, pas sanction.
+const multi = await rows(`select * from public.comptes_plusieurs_postes(30)`)
+ok('un compte vu sur deux postes est signalé',
+   multi.some((x) => x.user_id === omar && num(x.postes) === 2),
+   JSON.stringify(multi.map((x) => x.postes)))
+ok('… et un compte vu sur un seul ne l’est pas',
+   !multi.some((x) => x.user_id === sara))
+
+// RIEN N'EMPÊCHE D'ENTRER : le registre n'est pas une serrure.
+await connecte(omar)
+ok('s’inscrire au registre ne refuse jamais',
+   await reussit(`select public.enregistrer_connexion('poste-C',null,null,null)`))
+ok('… même sans numéro de poste', await reussit(`select public.enregistrer_connexion('',null,null,null)`))
+
+section('Connexions : masquer celles d’Omar pour Sara')
+
+await connecte(admin)
+const regle = (await q1(
+  `select public.masquer_connexions($1, null, $2, 'essai') as id`, [omar, sara])).id
+ok('la règle se pose', Boolean(regle))
+
+// SARA NE LES VOIT PLUS, PAR AUCUN CHEMIN.
+await connecte(sara)
+const vuesParSara = await rows(`select * from public.liste_connexions(30)`)
+ok('Sara ne voit aucune connexion d’Omar',
+   !vuesParSara.some((x) => x.user_id === omar),
+   `${vuesParSara.length} ligne(s) vues`)
+ok('… elle voit toujours les siennes', vuesParSara.some((x) => x.user_id === sara))
+ok('… et le drapeau « plusieurs postes » d’Omar lui échappe aussi',
+   !(await rows(`select * from public.comptes_plusieurs_postes(30)`))
+     .some((x) => x.user_id === omar))
+/* LA TABLE EN DIRECT NE REND RIEN À PERSONNE. Les politiques de ligne
+   ne se JOUENT pas dans ce banc d'essai — « connecte » ne change que
+   « test.uid », jamais le rôle PostgreSQL, et le propriétaire d'une
+   table passe au travers des siennes. On vérifie donc que la garde est
+   POSÉE : aucune politique de lecture sur « connexions » ni sur
+   « postes », donc aucun appel direct ne les rend. C'est ce qui
+   empêche de contourner le masquage en interrogeant la table. */
+await connecte(admin)
+const pol93 = await rows(
+  `select tablename, policyname, cmd, qual::text as q from pg_policies
+    where tablename in ('connexions','connexions_masquees')`)
+ok('aucune politique n’ouvre la lecture directe des connexions',
+   !pol93.some((x) => x.tablename === 'connexions' && x.cmd === 'SELECT'),
+   pol93.filter((x) => x.tablename === 'connexions').map((x) => x.policyname).join(','))
+ok('… et le registre des passages n’a aucune politique de lecture',
+   !pol93.some((x) => x.tablename === 'connexions' && x.cmd === 'ALL'))
+ok('la règle se cache de celui à qui elle cache quelque chose',
+   pol93.some((x) => x.tablename === 'connexions_masquees'
+     && /pour_user <> auth\.uid\(\)/.test(x.q ?? '')),
+   pol93.filter((x) => x.tablename === 'connexions_masquees').map((x) => x.q).join(' | '))
+await connecte(sara)
+await refuse('… elle ne peut pas la retirer',
+  `select public.retirer_masque_connexions($1)`, [regle], /ne vous appartient pas/i)
+
+// LES AUTRES ADMINISTRATEURS, EUX, VOIENT TOUT.
+await connecte(autreAdmin)
+ok('un autre administrateur voit bien les connexions d’Omar',
+   (await rows(`select * from public.liste_connexions(30)`)).some((x) => x.user_id === omar))
+ok('… et il lit la règle', (await rows(`select * from public.connexions_masquees`)).length >= 1)
+ok('… et peut la retirer',
+   await reussit(`select public.retirer_masque_connexions($1)`, [regle]))
+
+await connecte(sara)
+ok('la règle retirée, Sara revoit les connexions d’Omar',
+   (await rows(`select * from public.liste_connexions(30)`)).some((x) => x.user_id === omar))
+
+await connecte(admin)
+await refuse('on ne pose pas une règle sur soi-même',
+  `select public.masquer_connexions($1, null, $2, null)`, [omar, admin], /sur soi-même/i)
+await refuse('… ni une règle qui ne cache rien',
+  `select public.masquer_connexions(null, null, $1, null)`, [sara], /QUOI cacher/i)
+await connecte(bureau)
+await refuse('le bureau ne pose aucune règle',
+  `select public.masquer_connexions($1, null, $2, null)`, [omar, sara], /réservée à|admin/i)
+ok('… et ne lit pas le registre',
+   (await rows(`select * from public.liste_connexions(30)`)).length === 0)
 
 section('Le contrôle des blocs dit-il vrai ?')
 

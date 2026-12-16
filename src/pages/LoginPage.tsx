@@ -1,3 +1,4 @@
+import { inscrireConnexion } from '../lib/poste'
 import { useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import { supabase, supabaseConfigured, usernameToEmail } from '../lib/supabase'
@@ -22,6 +23,10 @@ export default function LoginPage() {
       password,
     })
     setSubmitting(false)
+    // LE REGISTRE S'ÉCRIT APRÈS COUP, et son échec n'empêche rien :
+    // une panne d'écriture ne doit jamais barrer la porte à quelqu'un
+    // qui a donné le bon mot de passe.
+    if (!error) void inscrireConnexion()
     if (error) {
       setError(
         error.message === 'Invalid login credentials'

@@ -1434,6 +1434,29 @@ function useSaisieLigne(ligne: LignePaie, modifiable: boolean, onSaved: () => vo
 
   // Du texte, pas un champ « number » : celui-ci escamotait la virgule
   // et transformait 100,50 en 10050.
+  /* LES HEURES DU MOIS, pour un agent à l'heure. Le serveur les
+     ramène au plafond et garde une trace : corriger une paie est un
+     geste, pas une rature. */
+  const [heures, setHeures] = useState(
+    ligne.heures_saisies != null ? String(ligne.heures_saisies)
+      : ligne.heures_effectuees != null ? String(ligne.heures_effectuees) : '')
+  const heuresDepart = ligne.heures_saisies != null ? String(ligne.heures_saisies)
+    : ligne.heures_effectuees != null ? String(ligne.heures_effectuees) : ''
+  const heuresModifiees = heures !== heuresDepart
+  const enregistrerHeures = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('saisir_heures_du_mois', {
+        p_periode: ligne.periode_id, p_employee: ligne.employee_id,
+        p_heures: heures.trim() === '' ? null : lireNombre(heures),
+      })
+      if (error) throw error
+      const { error: e2 } = await supabase.rpc('generer_lignes_paie',
+        { p_periode: ligne.periode_id })
+      if (e2) throw e2
+    },
+    onSuccess: onSaved,
+  })
+
   const champ = (v: string, set: (s: string) => void, max?: number) => (
     <ChampDecimal
       value={v}
@@ -1454,6 +1477,7 @@ function useSaisieLigne(ligne: LignePaie, modifiable: boolean, onSaved: () => vo
     prime, setPrime, dette, setDette, autres, setAutres,
     transport, setTransport, panier, setPanier,
     champ, enregistrer,
+    heures, setHeures, heuresModifiees, enregistrerHeures,
     complet: Number(ligne.jours_payes) >= Number(ligne.jours_base),
   }
 }
@@ -1493,6 +1517,7 @@ function LigneRow({
   const {
     prime, setPrime, dette, setDette, autres, setAutres,
     transport, setTransport, panier, setPanier, champ, enregistrer, complet,
+    heures, setHeures, heuresModifiees, enregistrerHeures,
   } = useSaisieLigne(ligne, modifiable, onSaved)
 
   return (
@@ -1541,8 +1566,21 @@ function LigneRow({
           {formatNombre(ligne.jours_payes)}
         </span>
       </td>
+      {/* LES HEURES, CORRIGEABLES POUR CE MOIS. Pour un agent à
+          l'heure, c'est ce chiffre qui fait sa paie : il doit pouvoir
+          se reprendre sans qu'on retouche le pointage du mois. Au
+          mois, il n'y a rien à corriger — on affiche seulement. */}
       <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-        {ligne.heures_effectuees == null ? '—' : `${formatNombre(ligne.heures_effectuees)} h`}
+        {ligne.mode_paiement === 'heure' ? (
+          <ChampDecimal
+            value={heures}
+            disabled={!modifiable}
+            onChange={setHeures}
+            onBlur={() => { if (heuresModifiees) enregistrerHeures.mutate() }}
+            className="w-full rounded border border-slate-300 px-2 py-1 text-right text-sm tabular-nums disabled:border-transparent disabled:bg-transparent md:w-20"
+          />
+        ) : ligne.heures_effectuees == null ? '—'
+          : `${formatNombre(ligne.heures_effectuees)} h`}
       </td>
       <td className="px-3 py-2 text-right tabular-nums text-slate-700">
         {ligne.mode_paiement === 'mois' || !ligne.mode_paiement

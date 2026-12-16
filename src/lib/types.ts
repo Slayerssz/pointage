@@ -73,9 +73,12 @@ export interface Employee {
   /** Durée d'une garde normale, en heures (ex. 8). */
   heures_par_jour: number | null
   /** « mois » (le calcul d'origine), « heure » ou « jour » — BLOC 83. */
-  mode_paiement?: 'mois' | 'heure' | 'jour' | null
-  /** Mode Jour : les jours attendus par mois, pour l'affichage. */
-  jours_par_mois?: number | null
+  /** « mois » ou « heure ». Le mode « jour » a été retiré au BLOC 92. */
+  mode_paiement?: 'mois' | 'heure' | null
+  /** Fractionnaire : 5,5 pour un samedi en demi-journée. */
+  jours_par_semaine?: number | null
+  /** Forfait mensuel convenu, s'il y en a un. */
+  heures_mensuelles_agent?: number | null
   /** Ce que l'employé doit encore. La paie le fait baisser à la validation. */
   dette: number
   /** Matin, nuit ou journée. Null quand l'horaire n'est pas fixe. */
@@ -259,6 +262,7 @@ export interface LignePaie {
   rib: string | null
   salaire_base: number
   mode_paiement?: string | null
+  heures_saisies?: number | null
   retenue_cnss?: number | null
   retenue_amo?: number | null
   jours_base: number

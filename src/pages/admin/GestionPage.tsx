@@ -4,6 +4,7 @@ import VerrouMotDePasse from '../../components/VerrouMotDePasse'
 import UsersPage from './UsersPage'
 import OrganisationsPage from './OrganisationsPage'
 import AnalyticsPage from './AnalyticsPage'
+import ConnexionsPage from './ConnexionsPage'
 
 /**
  * GESTION — CE QUI RÈGLE LE LOGICIEL LUI-MÊME.
@@ -31,6 +32,8 @@ const VUES = [
     aide: 'Les sociétés du groupe, leurs papiers et leurs réglages.' },
   { cle: 'analytics', titre: 'Analytics',
     aide: 'Les effectifs et les chiffres de l’ensemble.' },
+  { cle: 'connexions', titre: 'Connexions',
+    aide: 'Qui est entré, depuis quel poste et quand.' },
 ] as const
 
 type Vue = (typeof VUES)[number]['cle']
@@ -38,7 +41,8 @@ type Vue = (typeof VUES)[number]['cle']
 export default function GestionPage() {
   const [vue, setVue] = useParamUrl('vue', 'utilisateurs')
   const courante: Vue = vue === 'entreprises' ? 'entreprises'
-    : vue === 'analytics' ? 'analytics' : 'utilisateurs'
+    : vue === 'analytics' ? 'analytics'
+    : vue === 'connexions' ? 'connexions' : 'utilisateurs'
 
   const titre = VUES.find((v) => v.cle === courante)!.titre
 
@@ -52,7 +56,7 @@ export default function GestionPage() {
         </p>
       </div>
 
-      <div className="mb-5 grid gap-2 sm:grid-cols-3">
+      <div className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {VUES.map((v) => {
           const actif = courante === v.cle
           return (
@@ -81,6 +85,7 @@ export default function GestionPage() {
       <GardeFou nom={titre} key={courante}>
         {courante === 'utilisateurs' && <UsersPage />}
         {courante === 'entreprises' && <OrganisationsPage />}
+        {courante === 'connexions' && <ConnexionsPage />}
         {courante === 'analytics' && (
           <VerrouMotDePasse
             titre="Analytics"

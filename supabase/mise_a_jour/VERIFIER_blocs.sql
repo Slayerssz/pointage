@@ -364,7 +364,13 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'sites_tableau')),
   (91, 'La langue du superviseur', 'français ou arabe, son choix',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'choisir_ma_langue'))
+                where n.nspname = 'public' and p.proname = 'choisir_ma_langue')),
+  (92, 'Les heures plafonnées à 191', 'et le mode Jour retiré',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'heures_payees')),
+  (93, 'Connexions et postes', 'le registre, et la règle de visibilité',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'liste_connexions'))
 )
 select numero,
        bloc,

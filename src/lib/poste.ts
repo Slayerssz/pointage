@@ -49,3 +49,28 @@ export function descriptionNavigateur(): string {
     : 'système inconnu'
   return `${nav} / ${systeme}`
 }
+
+/**
+ * Inscrire le PASSAGE au registre des connexions.
+ *
+ * « annoncer_poste » tient déjà le poste à jour — une ligne par compte
+ * et par poste. Ceci ajoute la ligne d'HEURE : sans elle on sait d'où
+ * quelqu'un se connecte, mais pas quand, et « hier soir à 23 h » reste
+ * sans réponse.
+ *
+ * ELLE NE REFUSE JAMAIS. Une panne ici n'empêche personne d'entrer :
+ * un registre qui barre la porte n'est plus un registre.
+ */
+export async function inscrireConnexion(): Promise<void> {
+  try {
+    const { supabase } = await import('./supabase')
+    await supabase.rpc('enregistrer_connexion', {
+      p_poste: empreintePoste(),
+      p_nom_poste: null,
+      p_navigateur: descriptionNavigateur(),
+      p_ip: null,
+    })
+  } catch {
+    // Tant pis : on entre quand même.
+  }
+}

@@ -1,3 +1,5 @@
+import { messageErreur } from '../../lib/erreurBase'
+import { useParams } from 'react-router-dom'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
@@ -362,14 +364,121 @@ function Postes() {
 
 // ════════════════════════════════════════ 13e. PARAMÈTRES DE PAIE ═══
 
+/**
+ * LES PARAMÈTRES DE PAIE.
+ *
+ * Le taux horaire et les deux retenues, pour chaque société. Ils se
+ * changent à tout moment — un SMIG, un taux de cotisation, cela bouge
+ * par décret et personne ne doit attendre un déploiement.
+ *
+ * CE QUI EST VALIDÉ NE BOUGE PLUS. Un mois clos garde les taux avec
+ * lesquels il a été calculé : changer le SMIG en mars ne réécrit pas
+ * janvier. Les mois ouverts, eux, suivent au prochain calcul.
+ *
+ * LE PLAFOND D'HEURES est ici aussi, et non dans le code : 191 heures
+ * est une loi (2 288 ÷ 12), et les lois changent.
+ */
 function ParametresPaie() {
+  const { companyId } = useParams()
+  const qc = useQueryClient()
+
+  const p = useQuery({
+    queryKey: ['parametres-paie-taux', companyId],
+    enabled: Boolean(companyId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from('parametres_paie')
+        .select('smig_horaire, taux_cnss, taux_amo, plafond_heures, heures_mensuelles')
+        .eq('company_id', companyId).maybeSingle()
+      if (error) throw error
+      return data
+    },
+  })
+
+  const enregistrer = useMutation({
+    mutationFn: async (v: Record<string, number>) => {
+      const { error } = await supabase.from('parametres_paie')
+        .update(v).eq('company_id', companyId)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['parametres-paie-taux', companyId] })
+      qc.invalidateQueries({ queryKey: ['lignes-paie'] })
+    },
+  })
+
+  const CHAMPS = [
+    { cle: 'smig_horaire', titre: 'Taux horaire SMIG (brut)', unite: 'DH',
+      aide: 'Le brut de chaque heure payée, pour les agents au mode Heure.' },
+    { cle: 'taux_cnss', titre: 'Part salariale C.N.S.S.', unite: '%',
+      aide: 'Retenue sur le brut. Ne concerne pas les agents au mois.' },
+    { cle: 'taux_amo', titre: 'Part salariale A.M.O.', unite: '%',
+      aide: 'Retenue sur le brut, après la C.N.S.S.' },
+    { cle: 'plafond_heures', titre: 'Plafond d’heures mensuelles', unite: 'h',
+      aide: '2 288 heures par an ÷ 12 = 191. Au-delà, c’est de l’heure '
+          + 'supplémentaire : elle n’est ni affichée, ni calculée, ni payée ici.' },
+  ]
+
   return (
-    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-6 py-12 text-center">
-      <p className="text-sm font-medium text-slate-700">Bientôt disponible</p>
-      <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-        Les réglages de paie viendront ici. Rien n’y est encore réglable, et aucun
-        calcul de paie ne dépend de cet onglet.
+    <div className="max-w-2xl">
+      <p className="mb-4 text-sm text-slate-500">
+        Les taux de cette société. Un changement recalcule les mois encore
+        <strong> ouverts</strong> ; un mois validé garde ceux avec lesquels il a
+        été calculé.
       </p>
+
+      {p.isLoading && <Spinner label="Chargement…" />}
+      {p.error && <ErrorNote>{messageErreur(p.error as Error)}</ErrorNote>}
+      {enregistrer.error && (
+        <div className="mb-3"><ErrorNote>{messageErreur(enregistrer.error as Error)}</ErrorNote></div>
+      )}
+
+      {p.data && (
+        <ul className="space-y-4">
+          {CHAMPS.map((c) => (
+            <li key={c.cle} className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-800">{c.titre}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{c.aide}</p>
+              </div>
+              <form
+                className="flex items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const v = Number(String(new FormData(e.currentTarget).get('v'))
+                    .replace(',', '.'))
+                  if (Number.isFinite(v) && v > 0) enregistrer.mutate({ [c.cle]: v })
+                }}
+              >
+                <input
+                  name="v"
+                  defaultValue={String((p.data as Record<string, number>)[c.cle] ?? '')}
+                  className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm tabular-nums"
+                />
+                <span className="w-6 text-xs text-slate-500">{c.unite}</span>
+                <button className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">
+                  Enregistrer
+                </button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {p.data && (
+        <p className="mt-5 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          Avec ces taux, {Number(p.data.plafond_heures ?? 191)} heures donnent un brut
+          de {(Number(p.data.plafond_heures ?? 191) * Number(p.data.smig_horaire ?? 17.92))
+            .toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} DH
+          et un net de {(() => {
+            const b = Math.round(Number(p.data.plafond_heures ?? 191)
+              * Number(p.data.smig_horaire ?? 17.92) * 100) / 100
+            const c = Math.round(b * Number(p.data.taux_cnss ?? 4.48)) / 100
+            const a = Math.round(b * Number(p.data.taux_amo ?? 2.26)) / 100
+            return (b - c - a).toLocaleString('fr-FR',
+              { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          })()} DH.
+        </p>
+      )}
     </div>
   )
 }

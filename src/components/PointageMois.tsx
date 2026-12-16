@@ -155,6 +155,20 @@ export default function PointageMois({
   })
   const ferieDe = (d: string) => feries.data?.[d]
 
+  /* Le plafond vient des paramètres, pas du code : « 191 » est une loi
+     (2 288 heures ÷ 12), et les lois changent. */
+  const plafond = useQuery({
+    queryKey: ['plafond-heures', annexes[0]?.company_id],
+    enabled: Boolean(annexes[0]?.company_id),
+    queryFn: async () => {
+      const { data, error } = await supabase.from('parametres_paie')
+        .select('plafond_heures').eq('company_id', annexes[0]!.company_id).maybeSingle()
+      if (error) throw error
+      return Number(data?.plafond_heures ?? 191)
+    },
+  })
+  const plafondHeures = plafond.data ?? 191
+
   const jours = useMemo(() => {
     const n = new Date(annee, mois, 0).getDate()
     return Array.from({ length: n }, (_, i) =>
@@ -469,6 +483,19 @@ export default function PointageMois({
                         <span className="block truncate text-xs text-slate-400">
                           {(() => {
                             const j = joursTravailles(empDays)
+                            /* POUR UN AGENT À L'HEURE, ce sont ses HEURES
+                               qui font sa paie, pas ses journées : c'est
+                               donc elles qu'on lit sous son nom. Et
+                               jamais au-delà du plafond, pour qu'on ne
+                               croie pas les heures supplémentaires
+                               comptées. */
+                            if (emp.mode_paiement === 'heure') {
+                              const parJour = Number(emp.heures_par_jour ?? 8)
+                              const h = Math.min(j * parJour, plafondHeures)
+                              return `${h.toLocaleString('fr-FR', {
+                                maximumFractionDigits: 2 })} h`
+                                + (j * parJour > plafondHeures ? ' (plafond)' : '')
+                            }
                             return `${j} jour${j > 1 ? 's' : ''} travaillé${j > 1 ? 's' : ''}`
                           })()}
                           {emp.qualification ? ` · ${emp.qualification}` : ''}
