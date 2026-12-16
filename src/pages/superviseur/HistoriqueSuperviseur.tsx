@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
-import { COULEUR_STATUT, LIBELLE_STATUT, useMesPermissions } from '../../lib/superviseur'
+import { COULEUR_STATUT, useMesPermissions } from '../../lib/superviseur'
 import { ErrorNote, Spinner } from '../../components/ui'
 import type { StatutFiche } from '../../lib/superviseur'
 
@@ -84,7 +84,7 @@ export default function HistoriqueSuperviseur() {
               </span>
               <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                 COULEUR_STATUT[f.statut] ?? 'bg-slate-100 text-slate-700'}`}>
-                {LIBELLE_STATUT[f.statut] ?? f.statut}
+                {t(f.statut)}
               </span>
             </button>
             {f.motif_retour && f.statut === 'retournee' && (

@@ -43,9 +43,9 @@ export default function CompteSuperviseur() {
         <p className="text-base font-medium text-slate-900">
           {profile?.full_name || profile?.username}
         </p>
-        <p className="text-sm text-slate-500">Superviseur</p>
+        <p className="text-sm text-slate-500">{t('roleSuperviseur')}</p>
         <p className="mt-2 text-sm text-slate-600">
-          {(sites.data ?? []).length} site(s) confié(s)
+          {(sites.data ?? []).length} {t('sitesConfies')}
           {(sites.data ?? []).length > 0 && (
             <span className="mt-1 block text-xs text-slate-400">
               {[...new Set((sites.data ?? []).map((s) => s.societe))].join(' · ')}
@@ -79,7 +79,7 @@ export default function CompteSuperviseur() {
       <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-4">
         <p className="mb-2 text-sm font-semibold text-slate-900">{t('affichage')}</p>
         <div className="mb-3 flex gap-2">
-          {([['clair', 'Clair'], ['sombre', 'Sombre']] as const).map(([v, l]) => (
+          {([['clair', t('clair')], ['sombre', t('sombre')]] as const).map(([v, l]) => (
             <button
               key={v}
               onClick={() => poser({ theme: v })}
@@ -92,7 +92,7 @@ export default function CompteSuperviseur() {
           ))}
         </div>
         <div className="flex gap-2">
-          {([['petit', 'Petit'], ['moyen', 'Moyen'], ['grand', 'Grand']] as const)
+          {([['petit', t('petit')], ['moyen', t('moyen')], ['grand', t('grand')]] as const)
             .map(([v, l]) => (
             <button
               key={v}

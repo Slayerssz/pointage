@@ -75,6 +75,27 @@ for (const f of ecrans) {
 ok('aucune phrase française n’est restée en dur', oublis.length === 0,
    oublis.slice(0, 4).join(' | '))
 
+// ET LES MOTS SEULS. « Plus » et « Annuler » étaient passés au travers
+// du contrôle précédent, qui ne cherchait que les phrases : un bouton
+// se dit en un mot, et c'est justement lui qu'on lit vingt fois par
+// jour.
+const MOTS_SEULS = [
+  'Annuler', 'Plus', 'Valider', 'Enregistrer', 'Envoyer', 'Retour', 'Fermer',
+  'Supprimer', 'Modifier', 'Ajouter', 'Chargement…', 'Présent', 'Absent',
+  'Repos', 'Malade', 'Congé', 'Clair', 'Sombre', 'Petit', 'Moyen', 'Grand',
+  'Non commencée', 'Brouillon', 'Soumise', 'Vérifiée', 'Retournée',
+]
+const seuls = []
+for (const f of ecrans) {
+  const code = fs.readFileSync(`src/pages/superviseur/${f}`, 'utf8')
+  for (const m of code.matchAll(/>\s*([^<>{}\n]{2,40}?)\s*</g)) {
+    const t = m[1].trim()
+    if (MOTS_SEULS.includes(t)) seuls.push(`${f}: « ${t} »`)
+  }
+}
+ok('aucun bouton ne garde son mot français', seuls.length === 0,
+   seuls.slice(0, 5).join(' | '))
+
 console.log('\n' + '═'.repeat(68))
 console.log(echecs === 0
   ? `  ✅  ${total} vérifications, toutes réussies`

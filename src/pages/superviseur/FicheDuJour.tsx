@@ -6,7 +6,7 @@ import { supabase } from '../../lib/supabase'
 import { formatDateFr } from '../../lib/dates'
 import { messageErreur } from '../../lib/erreurBase'
 import {
-  COULEUR_STATUT, LIBELLE_STATUT, useAujourdhui, useMesPermissions,
+  COULEUR_STATUT, useAujourdhui, useMesPermissions,
   type StatutFiche,
 } from '../../lib/superviseur'
 import { ErrorNote, Spinner } from '../../components/ui'
@@ -274,7 +274,7 @@ export default function FicheDuJour() {
           <span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-semibold ${
             COULEUR_STATUT[statut]
           }`}>
-            {LIBELLE_STATUT[statut]}
+            {t(statut)}
           </span>
         </div>
       </header>
@@ -383,7 +383,7 @@ export default function FicheDuJour() {
                   onClick={() => setPlus(plus === l.employee_id ? null : l.employee_id)}
                   className="min-h-11 rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-700"
                 >
-                  Plus
+                  {t('plus')}
                 </button>
                 {/* EFFACER CE QU'ON VIENT DE POSER. Se tromper de bouton
                     sur un téléphone arrive ; sans ce geste il fallait
@@ -396,7 +396,7 @@ export default function FicheDuJour() {
                     disabled={annuler.isPending}
                     className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-600 disabled:opacity-50"
                   >
-                    Annuler
+                    {t('annuler')}
                   </button>
                 )}
               </div>
@@ -525,7 +525,7 @@ export default function FicheDuJour() {
                   type="button" onClick={() => setRemplaceDe(null)}
                   className="min-h-11 px-2 text-sm font-medium text-slate-600"
                 >
-                  Annuler
+                  {t('annuler')}
                 </button>
               </div>
             )}
@@ -576,7 +576,7 @@ export default function FicheDuJour() {
                     type="button" onClick={() => setDemandeDe(null)}
                     className="min-h-11 rounded-xl px-4 text-sm font-medium text-slate-600"
                   >
-                    Annuler
+                    {t('annuler')}
                   </button>
                 </div>
               </form>
@@ -622,7 +622,7 @@ export default function FicheDuJour() {
                     type="button" onClick={() => setSalaireDe(null)}
                     className="min-h-11 rounded-xl px-4 text-sm font-medium text-slate-600"
                   >
-                    Annuler
+                    {t('annuler')}
                   </button>
                 </div>
               </form>

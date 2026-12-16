@@ -122,6 +122,8 @@ const MOTS: Record<string, [string, string]> = {
   moyen: ['Moyen', 'متوسط'],
   grand: ['Grand', 'كبير'],
   langue: ['Langue', 'اللغة'],
+  roleSuperviseur: ['Superviseur', 'مشرف'],
+  sitesConfies: ['site(s) confié(s)', 'موقع مُسنَد'],
   francais: ['Français', 'الفرنسية'],
   arabe: ['العربية', 'العربية'],
   deconnexion: ['Déconnexion', 'تسجيل الخروج'],
