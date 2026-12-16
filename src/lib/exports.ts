@@ -1,3 +1,4 @@
+import { heuresAffichees } from './paie'
 /** Exports de la paie : Excel (.xlsx) et PDF.
  *
  *  Les bibliothèques sont chargées à la demande (import dynamique) :
@@ -80,7 +81,7 @@ export async function exporterPaieExcel(opts: {
       { type: Number, value: Number(l.jours_maladie) },
       { type: Number, value: Number(l.jours_payes), fontWeight: 'bold' },
       { type: Number, value: Number(l.jours_feries_travailles) },
-      { type: Number, value: l.heures_effectuees == null ? undefined : Number(l.heures_effectuees) },
+      { type: Number, value: heuresAffichees(l.heures_effectuees) ?? undefined },
       { ...money, value: Number(l.salaire_brut) },
       { ...money, value: Number(l.frais_transport) },
       { ...money, value: Number(l.frais_panier) },
@@ -227,7 +228,8 @@ export async function exporterPaiePdf(opts: {
       formatNombre(Number(l.jours_conge)),
       formatNombre(Number(l.jours_maladie)),
       formatNombre(Number(l.jours_payes)),
-      l.heures_effectuees == null ? '' : formatNombre(Number(l.heures_effectuees)),
+      heuresAffichees(l.heures_effectuees) == null
+        ? '' : formatNombre(heuresAffichees(l.heures_effectuees)!),
       n2(l.salaire_brut),
       n2(l.frais_transport),
       n2(l.frais_panier),

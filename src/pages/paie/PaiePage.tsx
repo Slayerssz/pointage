@@ -17,6 +17,7 @@ import {
   usePeriodes,
   usePeriodeDuMois,
   useTotauxPeriode,
+  heuresAffichees,
 } from '../../lib/paie'
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
@@ -1439,9 +1440,11 @@ function useSaisieLigne(ligne: LignePaie, modifiable: boolean, onSaved: () => vo
      geste, pas une rature. */
   const [heures, setHeures] = useState(
     ligne.heures_saisies != null ? String(ligne.heures_saisies)
-      : ligne.heures_effectuees != null ? String(ligne.heures_effectuees) : '')
+      : ligne.heures_effectuees != null
+        ? String(heuresAffichees(ligne.heures_effectuees)) : '')
   const heuresDepart = ligne.heures_saisies != null ? String(ligne.heures_saisies)
-    : ligne.heures_effectuees != null ? String(ligne.heures_effectuees) : ''
+    : ligne.heures_effectuees != null
+      ? String(heuresAffichees(ligne.heures_effectuees)) : ''
   const heuresModifiees = heures !== heuresDepart
   const enregistrerHeures = useMutation({
     mutationFn: async () => {
@@ -1579,8 +1582,8 @@ function LigneRow({
             onBlur={() => { if (heuresModifiees) enregistrerHeures.mutate() }}
             className="w-full rounded border border-slate-300 px-2 py-1 text-right text-sm tabular-nums disabled:border-transparent disabled:bg-transparent md:w-20"
           />
-        ) : ligne.heures_effectuees == null ? '—'
-          : `${formatNombre(ligne.heures_effectuees)} h`}
+        ) : heuresAffichees(ligne.heures_effectuees) == null ? '—'
+          : `${formatNombre(heuresAffichees(ligne.heures_effectuees)!)} h`}
       </td>
       <td className="px-3 py-2 text-right tabular-nums text-slate-700">
         {ligne.mode_paiement === 'mois' || !ligne.mode_paiement

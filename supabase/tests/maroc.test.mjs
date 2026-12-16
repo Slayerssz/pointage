@@ -60,6 +60,20 @@ ok('… et le message dit son âge', /ans/.test(refusMineur('2015-06-01') ?? '')
 ok('un majeur passe', refusMineur('1990-06-01') === null)
 ok('une date vide ne bloque pas une fiche ancienne', refusMineur('') === null)
 
+section('Les heures affichées ne dépassent jamais le plafond')
+{
+  const { heuresAffichees, PLAFOND_HEURES_DEFAUT } = await import('../../src/lib/heures.ts')
+  ok('le plafond par défaut est 191', PLAFOND_HEURES_DEFAUT === 191)
+  // Les mois clos d'avant la règle gardent 248 heures en base : on ne
+  // les réécrit pas — un mois validé est signé — mais on ne les montre
+  // pas davantage, car les voir c'est les croire comptées.
+  ok('248 heures s’affichent 191', heuresAffichees(248) === 191, String(heuresAffichees(248)))
+  ok('… 150 restent 150', heuresAffichees(150) === 150)
+  ok('… 191 restent 191', heuresAffichees(191) === 191)
+  ok('rien ne reste rien', heuresAffichees(null) === null)
+  ok('un plafond réglé autrement est suivi', heuresAffichees(200, 180) === 180)
+}
+
 console.log('\n' + '═'.repeat(68))
 console.log(echecs === 0
   ? `  ✅  ${total} vérifications, toutes réussies`

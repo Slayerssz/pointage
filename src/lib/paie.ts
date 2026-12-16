@@ -361,3 +361,4 @@ export function useSortiesDuMois(
 
 // --- Bulletin journalier ------------------------------------------------------
 
+export { heuresAffichees, PLAFOND_HEURES_DEFAUT } from './heures'
