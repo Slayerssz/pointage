@@ -8,7 +8,8 @@ import { usePeriodeDuMois } from '../../lib/paie'
 import { moisLabel } from '../../lib/paie'
 import { formatDH } from '../../lib/montants'
 import { formatDateFr } from '../../lib/dates'
-import { useDrapeauUrl, useParamUrl, useRetourAuMemeEndroit } from '../../lib/urlEtat'
+import { avecRetour, useDrapeauUrl, useParamUrl, useRetourAuMemeEndroit }
+  from '../../lib/urlEtat'
 import { categorieDe } from '../../lib/repartitionPaie'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 
@@ -378,7 +379,7 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
               {/* Son pointage du mois, et le retour ramène ICI : le mois
                   et les filtres sont dans l'adresse. */}
               <Link
-                to={`../validation?agent=${encodeURIComponent(l.nom_prenom)}`}
+                to={avecRetour(`../validation?agent=${encodeURIComponent(l.nom_prenom)}`)}
                 className="shrink-0 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 Son pointage

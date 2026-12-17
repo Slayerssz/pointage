@@ -27,6 +27,15 @@ export interface Reglages {
   ecranDepart: string
   /** L'ordre des entrées du menu, par leur dernier segment d'adresse. */
   ordreMenu: string[]
+  /**
+   * LES EXPLICATIONS SOUS LES CHAMPS.
+   *
+   * Elles aident celui qui découvre un écran et encombrent celui qui
+   * le connaît par cœur. C'est donc un réglage de POSTE, comme la
+   * taille du texte : la secrétaire qui saisit deux cents fiches les
+   * coupe, le nouveau les garde.
+   */
+  explications: boolean
 }
 
 export const DEFAUTS: Reglages = {
@@ -36,6 +45,7 @@ export const DEFAUTS: Reglages = {
   langue: 'fr',
   ecranDepart: '',
   ordreMenu: [],
+  explications: true,
 }
 
 export const CLE = 'reglages-poste'

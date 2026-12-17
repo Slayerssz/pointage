@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { messageErreur } from '../lib/erreurBase'
 
 /**
  * LE SIMULATEUR DE PAIE.
@@ -23,6 +24,10 @@ interface Props {
   heuresParJour: string
   jours: string
   companyId?: string
+  /** L'agent dont on pose les champs. Absent à la création : on ne
+      valide que sur une fiche qui existe déjà. */
+  employeeId?: string
+  onValide?: () => void
 }
 
 interface Taux {
@@ -35,7 +40,10 @@ interface Taux {
 const dh = (n: number) =>
   n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export default function SimulateurPaie({ mode, heuresParJour, jours, companyId }: Props) {
+export default function SimulateurPaie({
+  mode, heuresParJour, jours, companyId, employeeId, onValide,
+}: Props) {
+  const [confirme, setConfirme] = useState(false)
   const parametres = useQuery({
     queryKey: ['taux-paie', companyId],
     enabled: Boolean(companyId),
@@ -84,8 +92,24 @@ export default function SimulateurPaie({ mode, heuresParJour, jours, companyId }
     const cnss = Math.round(brut * Number(t.taux_cnss)) / 100
     const amo = Math.round(brut * Number(t.taux_amo)) / 100
     return { brut, cnss, amo, net: Math.round((brut - cnss - amo) * 100) / 100,
-             heures, smigH, plafond, plafonne: (saisi ?? parRythme) > plafond }
+             heures, smigH, plafond, nbH, nbJ,
+             plafonne: (saisi ?? parRythme) > plafond }
   }, [t, mode, sh, h, j, total, heuresParJour, jours])
+
+  const valider = useMutation({
+    mutationFn: async () => {
+      if (!employeeId || !calcul) return
+      const { error } = await supabase.rpc('valider_simulation', {
+        p_employee: employeeId,
+        p_heures_par_jour: calcul.nbH,
+        p_jours_par_semaine: calcul.nbJ,
+        p_heures_mensuelles: calcul.heures,
+        p_salaire_brut: calcul.brut,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => { setConfirme(true); onValide?.() },
+  })
 
   if (mode === 'mois') {
     return (
@@ -136,6 +160,35 @@ export default function SimulateurPaie({ mode, heuresParJour, jours, companyId }
           />
         </label>
       </div>
+
+      {/* VALIDER : le simulateur pose les quatre champs de la fiche.
+          Ils ne se tapent plus — quatre nombres qui doivent s'accorder
+          entre eux, et taper le brut sans retoucher les heures donnait
+          un bulletin où le brut ne correspondait à rien. */}
+      {calcul && employeeId && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!calcul.heures || calcul.heures <= 0 || valider.isPending}
+            onClick={() => valider.mutate()}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300"
+          >
+            Valider
+          </button>
+          <span className="text-xs text-slate-500">
+            Écrit le salaire brut, les heures par jour, les heures mensuelles et les
+            jours par semaine sur la fiche.
+          </span>
+          {confirme && (
+            <span className="text-xs font-medium text-emerald-700">Enregistré.</span>
+          )}
+          {valider.error && (
+            <span className="text-xs text-red-700">
+              {messageErreur(valider.error as Error)}
+            </span>
+          )}
+        </div>
+      )}
 
       {calcul && (
         <>

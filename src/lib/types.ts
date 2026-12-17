@@ -263,6 +263,9 @@ export interface LignePaie {
   salaire_base: number
   mode_paiement?: string | null
   heures_saisies?: number | null
+  /** Les heures au-delà du service normal : seules XX et RT en donnent. */
+  heures_sup?: number | null
+  montant_heures_sup?: number | null
   retenue_cnss?: number | null
   retenue_amo?: number | null
   jours_base: number

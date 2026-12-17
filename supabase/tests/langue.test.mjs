@@ -96,6 +96,21 @@ for (const f of ecrans) {
 ok('aucun bouton ne garde son mot français', seuls.length === 0,
    seuls.slice(0, 5).join(' | '))
 
+section('Les modèles de documents ne gardent rien de daté')
+{
+  const src = fs.readFileSync('src/lib/documentsRh.ts', 'utf8')
+  // Un modèle daté du 16/11/2026 se ressortirait tel quel en mars, et
+  // un nom d'agent gravé dedans se collerait à tous les suivants.
+  const dates = [...src.matchAll(/texte: `[^`]*?(\d{2}\/\d{2}\/\d{4}|\d{4}\/\d{2}\/\d{2})[^`]*`/g)]
+  ok('aucune date écrite en dur', dates.length === 0,
+     dates.slice(0, 2).map((m) => m[1]).join(', '))
+  const soc = [...src.matchAll(/texte: `[^`]*?(GROUPE TRIPLE A+|TRIMAX SURVEILLANCE)[^`]*`/g)]
+  ok('aucun nom de société gravé : il vient de celle où l’on travaille',
+     soc.length === 0, soc.slice(0, 2).map((m) => m[1]).join(', '))
+  const n = (src.match(/^ {4}cle: /gm) ?? []).length
+  ok('les trente-sept documents sont là', n >= 37, String(n))
+}
+
 console.log('\n' + '═'.repeat(68))
 console.log(echecs === 0
   ? `  ✅  ${total} vérifications, toutes réussies`

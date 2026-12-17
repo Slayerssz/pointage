@@ -113,3 +113,32 @@ export function useRetourAuMemeEndroit(cle: string) {
     }
   }, [cle])
 }
+
+
+/**
+ * REVENIR EXACTEMENT D'OÙ L'ON VIENT.
+ *
+ * On ouvre le pointage d'un agent depuis la Paie, on regarde, on
+ * revient — et l'on retombait sur une Paie remise à zéro : autre mois,
+ * filtres perdus, à refaire. Vingt fois par après-midi.
+ *
+ * L'adresse de départ voyage donc AVEC le lien, dans « retour ».
+ * Elle porte déjà tout : le mois, la fenêtre, les filtres, la
+ * recherche. Le bouton « retour » y ramène au caractère près, et la
+ * flèche du navigateur marche de son côté puisque c'est une
+ * navigation ordinaire.
+ */
+export function avecRetour(cible: string): string {
+  const ici = window.location.pathname + window.location.search
+  const sep = cible.includes('?') ? '&' : '?'
+  return `${cible}${sep}retour=${encodeURIComponent(ici)}`
+}
+
+/** L'adresse de départ, si le lien en portait une. */
+export function adresseDeRetour(): string | null {
+  const v = new URLSearchParams(window.location.search).get('retour')
+  if (!v) return null
+  // On n'accepte qu'un chemin de CE logiciel : une adresse complète
+  // venue d'ailleurs ferait du bouton « retour » une porte de sortie.
+  return v.startsWith('/') && !v.startsWith('//') ? v : null
+}

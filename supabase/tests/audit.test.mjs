@@ -6019,6 +6019,142 @@ await refuse('le bureau ne pose aucune règle',
 ok('… et ne lit pas le registre',
    (await rows(`select * from public.liste_connexions(30)`)).length === 0)
 
+// ═══════ LES HEURES SUPPLÉMENTAIRES (BLOC 94) ═══════
+//
+// Le plafond de 191 tient pour les heures NORMALES. Deux journées
+// seulement le dépassent : « XX » (deux gardes) et « RT » (repos
+// travaillé). Elles comptaient déjà double en journées ; on ne fait
+// que séparer ce qui était confondu.
+
+section('Paie : les heures supplémentaires')
+
+await connecte(admin)
+
+// L'EXEMPLE DU CAHIER DES CHARGES : 191 normales + 8 d'une garde
+// double = 199 heures payées.
+const s94 = await q1(`select * from public.paie_depuis_brut(199 * 17.92, 4.48, 2.26)`)
+ok('199 heures donnent 3 566,08 de brut', num(s94.brut) === 3566.08, String(s94.brut))
+ok('… 159,76 de C.N.S.S.', num(s94.cnss) === 159.76, String(s94.cnss))
+ok('… 80,59 d’A.M.O.', num(s94.amo) === 80.59, String(s94.amo))
+ok('… et 3 325,73 net', num(s94.net) === 3325.73, String(s94.net))
+
+// LE COMPTE DES HEURES SUPPLÉMENTAIRES.
+ok('une garde double donne une garde de plus',
+   num((await q1(`select public.heures_sup_du_mois(1, 0, 8, true) h`)).h) === 8)
+ok('un repos travaillé aussi',
+   num((await q1(`select public.heures_sup_du_mois(0, 1, 8, true) h`)).h) === 8)
+ok('… et elles s’additionnent sur le mois',
+   num((await q1(`select public.heures_sup_du_mois(3, 2, 8, true) h`)).h) === 40)
+ok('coupées, elles ne comptent plus',
+   num((await q1(`select public.heures_sup_du_mois(3, 2, 8, false) h`)).h) === 0)
+
+// LA MAJORATION, à 0 % par défaut : payée au taux normal.
+ok('sans majoration, l’heure supplémentaire vaut le taux normal',
+   num((await q1(`select public.montant_heures_sup(1, 0, 8, 17.92, 0, 0, true) m`)).m)
+     === Number((8 * 17.92).toFixed(2)))
+ok('… à 25 %, elle vaut un quart de plus',
+   num((await q1(`select public.montant_heures_sup(1, 0, 8, 17.92, 25, 0, true) m`)).m)
+     === Number((8 * 17.92 * 1.25).toFixed(2)))
+ok('… et chaque source a la sienne',
+   num((await q1(`select public.montant_heures_sup(0, 1, 8, 17.92, 25, 50, true) m`)).m)
+     === Number((8 * 17.92 * 1.5).toFixed(2)))
+
+section('Paie : un mois avec des gardes doubles')
+
+const x94Site = (await q1(`select public.creer_site($1,'SITE DU 94') as id`, [co])).id
+const x94 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT HEURES SUP',2600,'2024-01-01') returning id`, [co, x94Site])).id
+await q1(`select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [x94])
+
+const x94Per = (await q1(`select public.periode_du_mois($1,$2,$3) as id`, [co, AN, MS])).id
+// Un mois plein, puis UNE garde double.
+await q1(
+  `select public.marquer_present($1, d::date, 'X')
+     from generate_series(make_date($2,$3,1),
+                          (make_date($2,$3,1) + interval '20 days')::date,
+                          interval '1 day') d`, [x94, AN, MS])
+await q1(`select public.generer_lignes_paie($1)`, [x94Per])
+const avant94 = await q1(
+  `select heures_effectuees h, heures_sup hs, salaire_brut b, net_a_payer n
+     from public.lignes_paie where periode_id=$1 and employee_id=$2`, [x94Per, x94])
+ok('sans garde double, aucune heure supplémentaire', num(avant94.hs) === 0)
+
+// « marquer_present » repose la journée avec la lettre voulue.
+await q1(`select public.marquer_present($1, (make_date($2,$3,1) + 5)::date, 'XX')`,
+         [x94, AN, MS])
+await q1(`select public.generer_lignes_paie($1)`, [x94Per])
+const apres94 = await q1(
+  `select heures_effectuees h, heures_sup hs, montant_heures_sup m,
+          salaire_brut b, retenue_cnss c, retenue_amo a, net_a_payer n
+     from public.lignes_paie where periode_id=$1 and employee_id=$2`, [x94Per, x94])
+ok('une garde double ajoute huit heures supplémentaires',
+   num(apres94.hs) === 8, String(apres94.hs))
+ok('… elles sont comptées À PART des heures normales',
+   num(apres94.h) <= 191, `${apres94.h} normales, ${apres94.hs} sup.`)
+ok('… le brut est la somme des deux',
+   num(apres94.b) === Number((num(apres94.h) * 17.92 + num(apres94.m)).toFixed(2)),
+   `${apres94.h} h + ${apres94.m} DH`)
+ok('… les retenues portent sur le brut TOTAL',
+   num(apres94.c) === Number((num(apres94.b) * 0.0448).toFixed(2))
+   && num(apres94.a) === Number((num(apres94.b) * 0.0226).toFixed(2)))
+ok('… et le net suit',
+   num(apres94.n) === Number((num(apres94.b) - num(apres94.c) - num(apres94.a)).toFixed(2)))
+
+// TOUT AUTRE DÉPASSEMENT RESTE IGNORÉ.
+ok('les heures normales n’ont pas dépassé le plafond pour autant',
+   num(apres94.h) <= 191)
+
+section('Paie : le simulateur pose les champs, la main ne les touche plus')
+
+// QUATRE NOMBRES QUI DOIVENT S'ACCORDER : taper le brut sans retoucher
+// les heures donnerait un bulletin où le brut ne correspond à rien.
+await connecte(admin)
+await q1(`select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [x94])
+
+await refuse('on ne retouche plus les heures à la main',
+  `update public.employees set heures_par_jour = 10 where id = $1`, [x94],
+  /sortent du simulateur/i)
+await refuse('… ni le salaire brut',
+  `update public.employees set salaire = 9999 where id = $1`, [x94],
+  /sortent du simulateur/i)
+await refuse('… ni les jours par semaine',
+  `update public.employees set jours_par_semaine = 6 where id = $1`, [x94],
+  /sortent du simulateur/i)
+ok('… mais le reste de la fiche se modifie comme avant',
+   await reussit(`update public.employees set ville = 'Tanger' where id = $1`, [x94]))
+
+ok('le simulateur, lui, les pose',
+   await reussit(`select public.valider_simulation($1, 8, 5.5, 191, 3422.72)`, [x94]))
+const v94 = await q1(
+  `select heures_par_jour h, jours_par_semaine j, heures_mensuelles_agent m, salaire s
+     from public.employees where id=$1`, [x94])
+ok('… les quatre d’un coup',
+   num(v94.h) === 8 && num(v94.j) === 5.5 && num(v94.m) === 191 && num(v94.s) === 3422.72,
+   JSON.stringify(v94))
+ok('… et la trace dit ce qui a changé',
+   (await rows(`select resume from public.journal
+                 where resume like '%a validé la simulation%' order by id desc limit 1`))
+     .some((x) => /AGENT HEURES SUP/.test(x.resume)))
+
+await connecte(bureau)
+await refuse('le bureau ne valide aucune simulation',
+  `select public.valider_simulation($1, 8, 5.5, 191, 3422.72)`, [x94], /réservée à|admin/i)
+
+// UN AGENT AU MOIS N'EST PAS CONCERNÉ : son salaire se saisit, c'est
+// tout le principe de son mode.
+await connecte(admin)
+await q1(`select public.regler_mode_paiement($1,'mois',null,null,null)`, [x94])
+ok('au mois, le salaire se saisit toujours à la main',
+   await reussit(`update public.employees set salaire = 2700 where id = $1`, [x94]))
+
+// AU MOIS, RIEN DE TOUT CELA.
+await q1(`select public.regler_mode_paiement($1,'mois',null,null,null)`, [x94])
+await q1(`select public.generer_lignes_paie($1)`, [x94Per])
+ok('un agent au mois n’a jamais d’heures supplémentaires',
+   num((await q1(`select heures_sup hs from public.lignes_paie
+                   where periode_id=$1 and employee_id=$2`, [x94Per, x94])).hs) === 0)
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle

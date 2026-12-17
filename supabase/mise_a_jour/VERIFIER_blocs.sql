@@ -370,7 +370,10 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'heures_payees')),
   (93, 'Connexions et postes', 'le registre, et la règle de visibilité',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'liste_connexions'))
+                where n.nspname = 'public' and p.proname = 'liste_connexions')),
+  (94, 'Les heures supplémentaires', 'XX et RT, à part et majorables',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'heures_sup_du_mois'))
 )
 select numero,
        bloc,

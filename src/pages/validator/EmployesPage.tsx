@@ -1,3 +1,4 @@
+import Explication from '../../components/Explication'
 import { refusMineur, telephoneMarocain } from '../../lib/maroc'
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
@@ -1236,7 +1237,9 @@ function EmployeeFormModal({
         {toutObligatoire && <span className="ml-0.5 text-red-600">*</span>}
       </span>
       {input}
-      {aide && <span className="mt-1 block text-xs text-amber-700">{aide}</span>}
+      {/* Toutes les explications passent par ce composant : sans cela
+          l'interrupteur des Réglages n'en éteindrait que la moitié. */}
+      <Explication ton="attention">{aide}</Explication>
     </label>
   )
 
@@ -1534,24 +1537,32 @@ function EmployeeFormModal({
           ))}
           
 {field(form.mode_paiement === 'mois' ? 'Salaire mensuel (DH)' : 'Salaire Brut (DH)', (
-            <ChampDecimal value={form.salaire} onChange={set('salaire')} className={inputCls} placeholder="ex. 3000,50" />
-          ), form.mode_paiement !== 'mois'
-            ? 'En mode Heure ou Jour, la paie vient du SMIG et du pointage : ce montant ne sert plus au calcul.'
-            : undefined)}
-          
-{form.mode_paiement === 'heure' && field('Nombre d’heures par jour', (
-            <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')} className={inputCls} placeholder="ex. 8" />
+            <ChampDecimal
+              value={form.salaire} onChange={set('salaire')}
+              disabled={form.mode_paiement === 'heure'}
+              className={`${inputCls} disabled:bg-slate-100`}
+              placeholder="ex. 3000,50"
+            />
           ))}
           
-{form.mode_paiement === 'heure' && field('Jours par semaine', (
-            <ChampDecimal value={form.jours_par_semaine} onChange={set('jours_par_semaine')} className={inputCls} placeholder="ex. 5,5" />
+{form.mode_paiement === 'heure' && field('Nombre d’heures par jour', (
+            <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')}
+                          disabled className={`${inputCls} disabled:bg-slate-100`} />
+          ))}
+          
+{/* LA SEULE EXPLICATION QUI RESTE ICI. Les autres ont été
+     retirées : celle-ci porte sur un nombre qui n'est pas entier,
+     et qu'on écrirait « 5 » sans elle. */}
+          {form.mode_paiement === 'heure' && field('Jours par semaine', (
+            <ChampDecimal value={form.jours_par_semaine} onChange={set('jours_par_semaine')}
+                          disabled className={`${inputCls} disabled:bg-slate-100`} />
           ), 'Fractionnaire : 5,5 pour un samedi en demi-journée. '
            + '8 h × 5,5 × 52 ÷ 12 donne les 191 heures du mois légal.')}
           
 {form.mode_paiement === 'heure' && field('Total d’heures mensuelles', (
-            <ChampDecimal value={form.heures_mensuelles_agent} onChange={set('heures_mensuelles_agent')} className={inputCls} placeholder="facultatif" />
-          ), 'Un forfait convenu. Laissé vide, les heures viennent du pointage, '
-           + 'puis du rythme ci-dessus. Jamais au-delà du plafond.')}
+            <ChampDecimal value={form.heures_mensuelles_agent} onChange={set('heures_mensuelles_agent')}
+                          disabled className={`${inputCls} disabled:bg-slate-100`} />
+          ))}
           
 {form.mode_paiement === 'mois' && field('Heures par jour', (
             <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')} className={inputCls} placeholder="ex. 8" />
@@ -1563,6 +1574,8 @@ function EmployeeFormModal({
               heuresParJour={form.heures_par_jour}
               jours={form.jours_par_semaine || '5,5'}
               companyId={companyId}
+              employeeId={employee?.id}
+              onValide={() => { queryClient.invalidateQueries({ queryKey: ["employees"] }); onClose() }}
             />
           </div>
           

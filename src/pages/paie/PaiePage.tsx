@@ -22,7 +22,7 @@ import {
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
 import {
-  useDrapeauUrl, useParamUrl, usePoserParams, useRetourAuMemeEndroit,
+  avecRetour, useDrapeauUrl, useParamUrl, usePoserParams, useRetourAuMemeEndroit,
 } from '../../lib/urlEtat'
 import OrdreVirementPrint, { type OrdreDeSite } from '../../components/OrdreVirementPrint'
 import ChoixDansLaPaie from '../../components/ChoixDansLaPaie'
@@ -1102,6 +1102,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
               <th className="px-3 py-3 text-center font-medium">C / M</th>
               <th className="px-3 py-3 text-center font-medium">J. payés</th>
               <th className="px-3 py-3 text-right font-medium">Heures</th>
+              {/* À PART des heures normales : mêlées, on ne saurait
+                  plus lesquelles sont plafonnées. */}
+              <th className="px-3 py-3 text-right font-medium">Heures supplémentaires</th>
               <th className="px-3 py-3 text-right font-medium">Brut du mois</th>
               <th className="px-3 py-3 text-right font-medium">Transport</th>
               <th className="px-3 py-3 text-right font-medium">Panier</th>
@@ -1494,8 +1497,10 @@ function useSaisieLigne(ligne: LignePaie, modifiable: boolean, onSaved: () => vo
  * seul, au lieu de rouvrir le pointage et d'y retrouver le lieu à la main.
  */
 function NomVersPointage({ ligne }: { ligne: LignePaie }) {
-  const cible = `../validation?agent=${encodeURIComponent(ligne.nom_prenom)}${
-    ligne.site_id ? `&site=${encodeURIComponent(ligne.site_id)}` : ''}`
+  /* L'ADRESSE DE DÉPART VOYAGE AVEC LE LIEN : on revient sur le mois
+     et les filtres qu'on avait, pas sur une Paie remise à zéro. */
+  const cible = avecRetour(`../validation?agent=${encodeURIComponent(ligne.nom_prenom)}${
+    ligne.site_id ? `&site=${encodeURIComponent(ligne.site_id)}` : ''}`)
   return (
     <Link
       to={cible}
@@ -1584,6 +1589,18 @@ function LigneRow({
           />
         ) : heuresAffichees(ligne.heures_effectuees) == null ? '—'
           : `${formatNombre(heuresAffichees(ligne.heures_effectuees)!)} h`}
+      </td>
+      <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+        {Number(ligne.heures_sup ?? 0) === 0 ? (
+          <span className="text-slate-300">—</span>
+        ) : (
+          <span title="Gardes doubles et repos travaillés">
+            {formatNombre(Number(ligne.heures_sup))} h
+            <span className="ml-1 text-xs text-slate-500">
+              ({formatDH(Number(ligne.montant_heures_sup ?? 0))})
+            </span>
+          </span>
+        )}
       </td>
       <td className="px-3 py-2 text-right tabular-nums text-slate-700">
         {ligne.mode_paiement === 'mois' || !ligne.mode_paiement

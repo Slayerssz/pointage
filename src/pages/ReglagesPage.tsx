@@ -124,6 +124,21 @@ export default function ReglagesPage({ dansParametres }: { dansParametres?: bool
           ],
           (v) => poser({ densite: v }))}
 
+        {/* LES EXPLICATIONS SOUS LES CHAMPS. Elles aident celui qui
+            découvre un écran et encombrent celui qui le connaît par
+            cœur : c'est donc un réglage de poste, comme la taille du
+            texte. La secrétaire qui saisit deux cents fiches les
+            coupe, le nouveau les garde. */}
+        {choix<'oui' | 'non'>('Explications sous les champs',
+          'Les petites phrases qui disent à quoi sert un champ. Elles '
+          + 'valent pour tout le logiciel, et ce réglage ne regarde que ce poste.',
+          reglages.explications === false ? 'non' : 'oui',
+          [
+            { v: 'oui', libelle: 'Afficher', sous: 'par défaut' },
+            { v: 'non', libelle: 'Masquer', sous: 'écran plus net' },
+          ],
+          (v) => poser({ explications: v === 'oui' }))}
+
         {choix<Langue>('Langue', 'L’arabe retourne la mise en page de droite à '
           + 'gauche et met les intitulés des documents en arabe. Les textes de '
           + 'l’interface restent en français : leur traduction n’est pas faite.',

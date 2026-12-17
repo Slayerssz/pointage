@@ -1,8 +1,10 @@
+import { useNavigate } from 'react-router-dom'
 import VuesSites, { VUES, useSitesTableau, type LigneSite, type Vue }
   from '../../components/VuesSites'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
+import { adresseDeRetour } from '../../lib/urlEtat'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePeutPointer } from '../../lib/queries'
@@ -119,6 +121,8 @@ export default function ValidationPage() {
   // Le paramètre est donc consommé : lu, honoré, retiré. Le « replace »
   // évite en outre qu'un Retour ne ramène dans la grille.
   const siteDemande = parametres.get('site')
+  const retour = adresseDeRetour()
+  const naviguer = useNavigate()
   const dejaOuvert = useRef(false)
   useEffect(() => {
     if (!siteDemande || dejaOuvert.current || ouvrables.length === 0) return
@@ -151,6 +155,17 @@ export default function ValidationPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
+      {/* LE RETOUR, QUAND ON VIENT DE LA PAIE. Il ramène au mois et aux
+          filtres qu'on avait, et non sur une Paie remise à zéro. */}
+      {retour && (
+        <button
+          onClick={() => naviguer(retour)}
+          className="mb-3 text-sm font-medium text-slate-500 underline decoration-dotted"
+        >
+          ← Retour à la Paie
+        </button>
+      )}
+
       <div className="mb-4">
         <h1 className="mb-1 text-xl font-semibold text-slate-900">Pointage</h1>
         <p className="text-sm text-slate-500">
