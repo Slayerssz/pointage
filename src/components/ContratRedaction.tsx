@@ -1,3 +1,4 @@
+import { telechargerDocx } from '../lib/ecrireDocx'
 import { useEffect, useRef, useState } from 'react'
 import { formatDateFr } from '../lib/dates'
 import { modeleContrat, type ChampContrat, type ModeleContrat } from '../lib/contratsModeles'
@@ -158,6 +159,20 @@ export function RedactionDocument({
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             Fermer
+          </button>
+          {/* LE WORD, PARCE QU'UN PDF NE SE CORRIGE PAS. Une formule
+              à changer, un article de loi qui bouge, un nom de société
+              qui évolue : avec un PDF il faut tout retaper. Le Word se
+              rouvre, se corrige, et se réimporte ici par « Importer un
+              document ». Les champs restés vides gardent leurs
+              accolades : le fichier sert alors de modèle. */}
+          <button
+            onClick={() => void telechargerDocx(
+              modele, `${intitule} — ${employee.nom_prenom}`, valeurs)}
+            title="Le fichier se rouvre dans Word, se corrige, et se réimporte ici."
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Word
           </button>
           <button
             onClick={() => setImprime(true)}

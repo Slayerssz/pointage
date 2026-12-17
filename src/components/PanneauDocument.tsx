@@ -1,3 +1,4 @@
+import { telechargerDocx } from '../lib/ecrireDocx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ModeleContrat } from '../lib/contratsModeles'
 import ContratDocument from './ContratDocument'
@@ -44,12 +45,27 @@ export default function PanneauDocument({
             Aperçu du document
           </p>
           {modele && (
+            <div className="flex items-center gap-2">
+              {/* LE WORD, PARCE QU'UN PDF NE SE CORRIGE PAS. Une
+                  formule à changer, un article de loi qui bouge, un
+                  nom de société qui évolue : avec un PDF il faut tout
+                  retaper. Le Word se rouvre, se corrige, et se
+                  réimporte ici. */}
+              <button
+                onClick={() => void telechargerDocx(
+                  modele, modele.titre || 'document', valeurs)}
+                title="Le fichier se rouvre dans Word, se corrige, et se réimporte ici."
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Word
+              </button>
             <button
               onClick={() => setTailleReelle((x) => !x)}
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
             >
               {tailleReelle ? 'Ajuster à la largeur' : 'Taille réelle'}
             </button>
+            </div>
           )}
         </div>
         {modele ? (

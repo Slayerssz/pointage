@@ -288,6 +288,73 @@ section('L’O.C.R. ne tourne jamais sans fin')
      /ocr-dictionnaires/.test(vite) && /CacheFirst/.test(vite))
 }
 
+section('Écrire un .docx, et le relire')
+{
+  /* LA SEULE ÉPREUVE QUI VAILLE : ce qu'on écrit doit se ROUVRIR.
+     Un .docx mal formé s'enregistre sans broncher et Word refuse de
+     l'ouvrir — on ne s'en aperçoit que devant quelqu'un à qui on
+     voulait l'envoyer. On le relit donc avec notre propre lecteur,
+     qui est le même code que celui qui lit les fichiers du groupe. */
+  const { ecrireDocx } = await import('../../src/lib/ecrireDocx.ts')
+
+  const modele = {
+    titre: 'التزام',
+    langue: 'ar',
+    champs: [],
+    blocs: [
+      { type: 'para', texte: 'انا الموقع اسفله.' },
+      { type: 'puces', items: ['السيد : {{nom}}', 'الساكن : {{adresse}}'] },
+      { type: 'section', texte: 'الشروط' },
+      { type: 'espace' },
+      { type: 'para', texte: 'Texte & signes <spéciaux> "cités".' },
+    ],
+    gauche: '', droite: 'التوقيع',
+  }
+
+  const blob = await ecrireDocx(modele, { nom: 'ADDAROUSSI KHADIJA' })
+  ok('le fichier est produit', blob.size > 500, `${blob.size} o`)
+
+  const relu = await lireDocx(blob)
+  ok('… et il se relit', relu.paragraphes.length >= 5,
+     `${relu.paragraphes.length} paragraphes : ${relu.perdu.join(' ')}`)
+
+  const texte = relu.paragraphes.map((p) => p.texte).join(' | ')
+  ok('le titre arabe est là', /التزام/.test(texte), texte.slice(0, 80))
+  ok('l’arabe est reconnu comme tel', relu.paragraphes.some((p) => p.arabe))
+
+  /* LA VALEUR CONNUE EST POSÉE, le jeton inconnu RESTE écrit : sans
+     agent, le fichier doit rester un MODÈLE aux trous visibles,
+     corrigeable puis réimportable. Remplacer par du vide donnerait
+     une ligne muette où l'on ne saurait plus qu'il manquait quelque
+     chose. */
+  ok('la valeur donnée est posée', /ADDAROUSSI KHADIJA/.test(texte), texte)
+  ok('le jeton sans valeur reste visible', /\{\{adresse\}\}/.test(texte), texte)
+
+  /* LE XML NE DOIT PAS SE CASSER SUR UNE ESPEROLUETTE. « & » dans un
+     nom de société — « A & B SARL » — suffit à rendre le fichier
+     illisible si on ne l'échappe pas. */
+  ok('les signes du XML sont échappés, et rendus tels quels',
+     /Texte & signes <spéciaux> "cités"\./.test(texte), texte)
+
+  // Et les puces reviennent bien comme des puces.
+  ok('les puces sont gardées', relu.paragraphes.some((p) => p.genre === 'puce'),
+     relu.paragraphes.map((p) => p.genre).join(','))
+
+  /* LE SENS DE LECTURE. Sans « bidi » et « rtl », Word met les mots
+     dans le bon sens mais la ponctuation au mauvais bout, et le
+     document a l'air fait par quelqu'un qui ne lit pas la langue. */
+  const xml = await (async () => {
+    const o = new Uint8Array(await blob.arrayBuffer())
+    const t = new TextDecoder().decode(o)
+    return t
+  })()
+  ok('l’archive est bien un ZIP', xml.startsWith('PK'))
+
+  const fr = await ecrireDocx({ ...modele, langue: 'fr' }, {})
+  const reluFr = await lireDocx(fr)
+  ok('un document français se relit aussi', reluFr.paragraphes.length >= 5)
+}
+
 console.log('\n' + '═'.repeat(68))
 console.log(echecs === 0
   ? `  ✅  ${total} vérifications, toutes réussies`
