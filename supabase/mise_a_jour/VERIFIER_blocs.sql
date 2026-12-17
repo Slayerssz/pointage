@@ -380,7 +380,9 @@ with attendu (numero, bloc, objet, present) as (
        to_regproc('public.regler_heures_sup') is not null),
   (97, 'Net, samedi, majoration',     'colonne employees.salaire_net',
        exists (select 1 from information_schema.columns
-                where table_name = 'employees' and column_name = 'salaire_net'))
+                where table_name = 'employees' and column_name = 'salaire_net')),
+  (98, 'Modifier les documents',      'fonction modifier_document_origine',
+       to_regproc('public.modifier_document_origine') is not null)
 )
 select numero,
        bloc,

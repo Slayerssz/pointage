@@ -81,6 +81,13 @@ const BLOC_DE: Record<string, string> = {
   retirer_document_importe: 'BLOC 95',
   documents_importes_liste: 'BLOC 95',
   document_importe_versions: 'BLOC 95',
+  modifier_document_origine: 'BLOC 98',
+  retablir_document_origine: 'BLOC 98',
+  // Le net, le samedi, la majoration au-delà du plafond
+  heures_du_rythme: 'BLOC 97',
+  paie_depuis_heures: 'BLOC 97',
+  // Le réglage des heures supplémentaires
+  regler_heures_sup: 'BLOC 96',
   // Les heures supplémentaires et le simulateur
   heures_sup_du_mois: 'BLOC 94',
   montant_heures_sup: 'BLOC 94',

@@ -160,19 +160,18 @@ export function RedactionDocument({
           >
             Fermer
           </button>
-          {/* LE WORD, PARCE QU'UN PDF NE SE CORRIGE PAS. Une formule
-              à changer, un article de loi qui bouge, un nom de société
-              qui évolue : avec un PDF il faut tout retaper. Le Word se
-              rouvre, se corrige, et se réimporte ici par « Importer un
-              document ». Les champs restés vides gardent leurs
-              accolades : le fichier sert alors de modèle. */}
+          {/* LE .DOCX RESTE DISPONIBLE, mais en second : on corrige
+              maintenant DANS le logiciel, et non en passant par Word.
+              Il sert à envoyer le document à quelqu'un d'autre, ou à
+              le garder hors du logiciel. Les champs restés vides
+              gardent leurs accolades : le fichier sert de modèle. */}
           <button
             onClick={() => void telechargerDocx(
               modele, `${intitule} — ${employee.nom_prenom}`, valeurs)}
-            title="Le fichier se rouvre dans Word, se corrige, et se réimporte ici."
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            title="Télécharger le document au format Word, pour l’envoyer ou le garder."
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
-            Word
+            .docx
           </button>
           <button
             onClick={() => setImprime(true)}

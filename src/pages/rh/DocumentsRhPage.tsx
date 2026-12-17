@@ -7,6 +7,7 @@ import { lireTout } from '../../lib/pagination'
 import { formatDateFr } from '../../lib/dates'
 import { DOCUMENTS_RH, type DocumentRh } from '../../lib/documentsRh'
 import ImporterDocument from '../../components/ImporterDocument'
+import EditeurDocument, { type ADEditer } from '../../components/EditeurDocument'
 import type { ModeleContrat } from '../../lib/contratsModeles'
 import { RedactionDocument } from '../../components/ContratRedaction'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
@@ -48,6 +49,42 @@ export default function DocumentsRhPage() {
   const [avecSortis, setAvecSortis] = useState(true)
   const [choisi, setChoisi] = useState<Employee | null>(null)
   const [importer, setImporter] = useState(false)
+  const [aEditer, setAEditer] = useState<ADEditer | null>(null)
+
+  /**
+   * RETIRER UN DOCUMENT — SANS RIEN SUPPRIMER.
+   *
+   * Un document d'origine se MASQUE : il sort des listes et se
+   * retrouve. Un document importé se DÉSACTIVE : ses versions
+   * restent. Et une correction se DÉFAIT : on revient au texte relu.
+   *
+   * Rien de ce qui a pu être imprimé au nom d'une société ne
+   * disparaît jamais tout à fait — six mois plus tard, il faut
+   * pouvoir dire ce qui a été signé.
+   */
+  const retirer = async (d: { cle: string; libelleAffiche: string;
+                              remplaceId?: string }) => {
+    const importe = d.cle.startsWith('importe:')
+    const corrige = Boolean(d.remplaceId) && !importe
+    const quoi = importe
+      ? 'Le document sortira de la liste. Ses versions sont gardées.'
+      : corrige
+        ? 'La correction sera défaite : on revient au texte d’origine.'
+        : 'Le document sera masqué. Il se retrouve en le réaffichant.'
+    if (!window.confirm(`« ${d.libelleAffiche} »\n\n${quoi}\n\nContinuer ?`)) return
+
+    const appel = importe
+      ? supabase.rpc('retirer_document_importe', { p_id: d.cle.slice('importe:'.length) })
+      : corrige
+        ? supabase.rpc('retablir_document_origine',
+            { p_cle: d.cle, p_societe: companyId ?? null })
+        : supabase.rpc('ranger_document_rh', { p_cle: d.cle, p_masque: true })
+    const { error } = await appel
+    if (error) { window.alert(messageErreur(error as Error)); return }
+    qc.invalidateQueries({ queryKey: ['documents-importes'] })
+    qc.invalidateQueries({ queryKey: ['documents-rh-rangement'] })
+    if (doc?.cle === d.cle) setDoc(null)
+  }
 
   /* LES DOCUMENTS DÉPOSÉS DEPUIS L'ÉCRAN. Ils viennent de la base,
      quand les vingt-huit autres viennent du code — et c'est tout le
@@ -62,9 +99,13 @@ export default function DocumentsRhPage() {
       if (error) throw error
       return ((data ?? []) as {
         id: string; libelle: string; a_quoi: string; dossier: string
-        langue: 'fr' | 'ar'; modele: ModeleContrat
+        langue: 'fr' | 'ar'; modele: ModeleContrat; remplace_cle?: string | null
       }[]).map((d) => ({
-        cle: `importe:${d.id}`,
+        /* UN DOCUMENT QUI EN RECOUVRE UN AUTRE GARDE SA CLÉ : sinon
+           les deux paraîtraient dans la liste, l'original et sa
+           correction, et l'on imprimerait l'un pour l'autre. */
+        cle: d.remplace_cle ?? `importe:${d.id}`,
+        remplaceId: d.id,
         libelle: d.libelle,
         aQuoi: d.a_quoi,
         langue: d.langue,
@@ -134,7 +175,13 @@ export default function DocumentsRhPage() {
   const qd = rechercheDoc.trim().toLowerCase()
 
   /** Chaque document avec le nom et le dossier qui s'appliquent. */
-  const tousRanges = useMemo(() => [...DOCUMENTS_RH, ...(importes.data ?? [])].map((d) => {
+  const tousRanges = useMemo(() => {
+    /* LA CORRECTION RECOUVRE L'ORIGINAL, elle ne s'ajoute pas à lui :
+       deux documents du même nom dans la liste, et l'on imprime un
+       jour l'ancien en croyant prendre le neuf. */
+    const recouverts = new Set((importes.data ?? []).map((d) => d.cle))
+    return [...DOCUMENTS_RH.filter((d) => !recouverts.has(d.cle)),
+            ...(importes.data ?? [])].map((d) => {
     const r = rangement.data?.[d.cle]
     return {
       ...d,
@@ -143,7 +190,8 @@ export default function DocumentsRhPage() {
       ordreAffiche: r?.ordre ?? 0,
       masque: r?.masque ?? false,
     }
-  }), [rangement.data, importes.data])
+  })
+  }, [rangement.data, importes.data])
 
   const documents = useMemo(() => tousRanges
     .filter((d) => !d.masque)
@@ -380,10 +428,45 @@ export default function DocumentsRhPage() {
                   </span>
                 </span>
               </button>
+
+              {/* MODIFIER ET RETIRER, SOUS CHAQUE DOCUMENT. Réservés à
+                  l'administrateur : le serveur refuse de toute façon,
+                  ces boutons ne sont qu'une commodité. */}
+              {estAdmin && (
+                <span className="mt-1 flex gap-3 px-1">
+                  <button
+                    onClick={() => setAEditer({
+                      cle: d.cle.startsWith('importe:') ? undefined : d.cle,
+                      id: (d as { remplaceId?: string }).remplaceId,
+                      libelle: d.libelleAffiche,
+                      aQuoi: d.aQuoi,
+                      dossier: d.dossierAffiche,
+                      modele: d.modele(company?.name ?? ''),
+                    })}
+                    className="text-xs font-medium text-slate-500 underline decoration-dotted hover:text-emerald-700"
+                  >
+                    Modifier
+                  </button>
+                  <button
+                    onClick={() => void retirer(d)}
+                    className="text-xs font-medium text-slate-400 underline decoration-dotted hover:text-red-700"
+                  >
+                    Supprimer
+                  </button>
+                </span>
+              )}
             </li>
           )
         })}
       </ul>
+
+      {aEditer && (
+        <EditeurDocument
+          doc={aEditer}
+          companyId={companyId}
+          onClose={() => setAEditer(null)}
+        />
+      )}
 
       {!doc && (
         <EmptyState>Choisissez d’abord le document à établir.</EmptyState>
