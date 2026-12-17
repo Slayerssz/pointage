@@ -375,7 +375,9 @@ with attendu (numero, bloc, objet, present) as (
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                 where n.nspname = 'public' and p.proname = 'heures_sup_du_mois')),
   (95, 'Documents importés',           'table documents_importes',
-       to_regclass('public.documents_importes') is not null)
+       to_regclass('public.documents_importes') is not null),
+  (96, 'Réglage des heures sup.',     'fonction regler_heures_sup',
+       to_regproc('public.regler_heures_sup') is not null)
 )
 select numero,
        bloc,

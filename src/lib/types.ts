@@ -149,6 +149,12 @@ export interface ParametresPaie {
   conge_paye: boolean
   heures_par_jour_defaut: number | null
   devise: string
+  /** Les heures supplémentaires sont-elles payées à part ? */
+  heures_sup_actives?: boolean
+  /** La majoration d'une garde double, en pour-cent. 0 = taux normal. */
+  majoration_double?: number
+  /** Celle d'un repos travaillé. */
+  majoration_repos_travaille?: number
 }
 
 // --- Contrats ---------------------------------------------------------------

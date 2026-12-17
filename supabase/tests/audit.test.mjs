@@ -6236,6 +6236,54 @@ await refuse('un superviseur ne retire rien non plus',
   `select public.retirer_document_importe($1)`, [docId], /réservée|rôle|droit/i)
 await connecte(admin)
 
+section('Régler les heures supplémentaires à la main')
+
+/* LE BLOC 94 AVAIT POSÉ LES COLONNES SANS MOYEN DE LES CHANGER :
+   il aurait fallu un bloc SQL de plus chaque fois que le
+   propriétaire fixe un taux. C'est un réglage ordinaire maintenant. */
+await connecte(admin)
+const socHS = (await q1(`select id from public.companies limit 1`)).id
+
+ok('on règle les heures supplémentaires',
+   await reussit(`select public.regler_heures_sup($1, true, 25, 50)`, [socHS]))
+const hs = await q1(`select heures_sup_actives a, majoration_double d,
+                            majoration_repos_travaille r
+                       from public.parametres_paie where company_id = $1`, [socHS])
+ok('… les trois valeurs sont posées',
+   hs.a === true && num(hs.d) === 25 && num(hs.r) === 50, JSON.stringify(hs))
+
+ok('on peut les éteindre sans les perdre',
+   await reussit(`select public.regler_heures_sup($1, false, 25, 50)`, [socHS]))
+ok('… le taux reste écrit pour le jour où on rallume',
+   num((await q1(`select majoration_double d from public.parametres_paie
+                   where company_id = $1`, [socHS])).d) === 25)
+
+/* UNE MAJORATION NÉGATIVE RETIRERAIT DE L'ARGENT à quelqu'un qui a
+   travaillé une garde de plus. */
+await refuse('une majoration négative est refusée',
+  `select public.regler_heures_sup($1, true, -5, 0)`, [socHS], /négative/i)
+
+/* « 2500 » AU LIEU DE « 25 » multiplierait la paie par vingt-six, et
+   le bulletin sortirait sans que personne ne regarde le réglage. */
+await refuse('un taux énorme est traité comme une faute de frappe',
+  `select public.regler_heures_sup($1, true, 2500, 0)`, [socHS], /faute de frappe/i)
+
+ok('… mais un taux fort et plausible passe',
+   await reussit(`select public.regler_heures_sup($1, true, 100, 0)`, [socHS]))
+
+/* C'EST DE L'ARGENT : il faut pouvoir dire six mois plus tard qui a
+   décidé quoi, et quand. */
+ok('le changement est au journal, avec l’ancien taux',
+   (await rows(`select resume from public.journal
+                 where objet = 'parametres_paie'
+                 order by id desc limit 1`))[0]?.resume?.includes('avant'))
+
+await connecte(bureau)
+await refuse('le bureau ne touche pas aux taux de paie',
+  `select public.regler_heures_sup($1, true, 25, 25)`, [socHS], /réservée|rôle|droit/i)
+await connecte(admin)
+await reussit(`select public.regler_heures_sup($1, true, 0, 0)`, [socHS])
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle

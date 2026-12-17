@@ -177,6 +177,13 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
   const [maladiePayee, setMaladiePayee] = useState(true)
   const [congePaye, setCongePaye] = useState(true)
   const [heuresDefaut, setHeuresDefaut] = useState('')
+  /* LES HEURES SUPPLÉMENTAIRES. Le taux légal n'a pas été fixé : on
+     ne l'invente pas, on laisse 0 % et le propriétaire le tape ici
+     le jour où il tranche. À 0 %, l'heure supplémentaire est payée au
+     taux normal — ce qui se défend — et rien ne se décide à sa place. */
+  const [heuresSup, setHeuresSup] = useState(true)
+  const [majDouble, setMajDouble] = useState('0')
+  const [majRepos, setMajRepos] = useState('0')
   const [initialise, setInitialise] = useState(false)
 
   if (p && !initialise) {
@@ -184,6 +191,9 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
     setMaladiePayee(p.maladie_payee)
     setCongePaye(p.conge_paye)
     setHeuresDefaut(p.heures_par_jour_defaut != null ? String(p.heures_par_jour_defaut) : '8')
+    setHeuresSup(p.heures_sup_actives !== false)
+    setMajDouble(String(p.majoration_double ?? 0))
+    setMajRepos(String(p.majoration_repos_travaille ?? 0))
     setInitialise(true)
   }
 
@@ -199,6 +209,22 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
         p_heures_defaut: heuresDefaut ? Number(heuresDefaut) : null,
       })
       if (error) throw error
+
+      /* LES HEURES SUPPLÉMENTAIRES ONT LEUR PROPRE FONCTION : toucher
+         à « maj_parametres_paie » aurait effacé les gardes que le
+         BLOC 65 y a greffées. On les pose à part. */
+      const d = majDouble.replace(',', '.')
+      const r = majRepos.replace(',', '.')
+      if (Number(d) < 0 || Number(r) < 0) {
+        throw new Error('Une majoration ne peut pas être négative.')
+      }
+      const { error: e2 } = await supabase.rpc('regler_heures_sup', {
+        p_company: company.id,
+        p_actives: heuresSup,
+        p_majoration_double: Number(d) || 0,
+        p_majoration_repos: Number(r) || 0,
+      })
+      if (e2) throw e2
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametres-paie', company.id] })
@@ -231,6 +257,60 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
           </label>
           <input type="number" min="0" step="0.5" value={heuresDefaut}
                  onChange={(e) => setHeuresDefaut(e.target.value)} className={`${inputCls} mb-4`} />
+
+          {/* ──────────────────────────────────────────────────────
+              LES HEURES SUPPLÉMENTAIRES
+              Le taux légal n'a été fixé par personne. On ne l'invente
+              pas : à 0 %, l'heure supplémentaire est payée au taux
+              normal, et le jour où le propriétaire tranche, il se
+              tape ici. Un mois déjà validé ne bouge pas : les taux
+              sont recopiés sur la période au moment du calcul.
+              ────────────────────────────────────────────────────── */}
+          <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={heuresSup}
+                     onChange={(e) => setHeuresSup(e.target.checked)}
+                     className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+              <span>
+                Payer les heures supplémentaires à part
+                <span className="block text-xs text-slate-500">
+                  Une journée « XX » (deux gardes) ou « RT » (repos travaillé)
+                  compte une garde normale <strong>plus</strong> une garde
+                  supplémentaire. Ne concerne que les agents payés à l’heure.
+                </span>
+              </span>
+            </label>
+
+            {heuresSup && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium text-slate-700">
+                    Majoration — garde double (%)
+                  </span>
+                  <input type="number" min="0" max="300" step="5" value={majDouble}
+                         onChange={(e) => setMajDouble(e.target.value)}
+                         className={inputCls} />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium text-slate-700">
+                    Majoration — repos travaillé (%)
+                  </span>
+                  <input type="number" min="0" max="300" step="5" value={majRepos}
+                         onChange={(e) => setMajRepos(e.target.value)}
+                         className={inputCls} />
+                </label>
+              </div>
+            )}
+
+            {heuresSup && Number(majDouble.replace(',', '.')) === 0
+              && Number(majRepos.replace(',', '.')) === 0 && (
+              <p className="mt-2 text-xs text-amber-700">
+                À 0 %, l’heure supplémentaire est payée au <strong>taux normal</strong>.
+                Tapez ici le taux légal quand il sera arrêté — rien n’est décidé
+                à votre place.
+              </p>
+            )}
+          </div>
 
           <label className="mb-2 flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={maladiePayee} onChange={(e) => setMaladiePayee(e.target.checked)}
