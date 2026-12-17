@@ -140,6 +140,67 @@ section('Un fichier qui n’est pas un .docx')
   ok('et l’on dit pourquoi', faux.perdu.some((p) => /docx/i.test(p)), faux.perdu.join(' '))
 }
 
+section('Le lecteur de PDF')
+{
+  /* TROIS PDF, FAITS AVEC LA BIBLIOTHÈQUE QUE LE LOGICIEL EMPLOIE
+     DÉJÀ : de vrais fichiers, pas des imitations écrites à la main
+     pour que l'essai passe. */
+  const dossierPdf = 'supabase/tests/fichiers'
+  if (!fs.existsSync(`${dossierPdf}/texte.pdf`)) {
+    console.log('    — sauté : les PDF d’essai sont absents —')
+  } else {
+    const { lirePdf } = await import('../../src/lib/lirePdf.ts')
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+      '../../node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',
+      import.meta.url).href
+
+    const lire = async (nom) =>
+      await lirePdf(new Blob([fs.readFileSync(`${dossierPdf}/${nom}.pdf`)]))
+
+    const t = await lire('texte')
+    ok('un PDF ordinaire se lit', t.paragraphes.length >= 6,
+       `${t.paragraphes.length} paragraphes`)
+    ok('le titre est reconnu à sa taille, que le PDF ne nomme pas',
+       t.paragraphes[0]?.genre === 'titre' && /Attestation/.test(t.paragraphes[0].texte),
+       JSON.stringify(t.paragraphes[0]))
+    ok('on prévient que la mise en page est reconstituée',
+       t.perdu.some((p) => /reconstitu/i.test(p)))
+
+    const d = detecterChamps(t, 'Sans titre')
+    const ids = d.modele.champs.map((c) => c.id)
+    for (const attendu of ['nom', 'cin', 'adresse', 'fait_le']) {
+      ok(`« ${attendu} » est trouvé dans le PDF`, ids.includes(attendu), ids.join(', '))
+    }
+    /* « Carte identite » SANS ACCENT : on tape vite, et un PDF fait
+       avec une police pauvre les perd tout seul. Rater le champ pour
+       cela, c'est laisser un travail qu'on pouvait faire. */
+    ok('… l’accent manquant ne fait pas rater le champ', d.inconnus === 0, String(d.inconnus))
+    ok('la date écrite ne survit pas non plus au PDF',
+       !d.modele.blocs.some((b) => /\b\d{2}\/\d{2}\/\d{4}\b/.test(b.texte ?? '')))
+
+    /* LE CAS QUI COMPTE VRAIMENT. Beaucoup de documents marocains
+       n'ont jamais existé qu'en papier : leur PDF est une PHOTO, sans
+       un seul caractère. Rendre une page vide en silence enverrait
+       chercher l'erreur du mauvais côté pendant une heure. */
+    const scan = await lire('scan')
+    ok('un PDF scanné ne rend rien — et c’est normal', scan.paragraphes.length === 0)
+    ok('… on dit que c’est une image, et quoi faire',
+       scan.perdu.some((p) => /image|scann/i.test(p) && /Word|retape/i.test(p)),
+       scan.perdu.join(' '))
+
+    const deux = await lire('deux-pages')
+    ok('les pages restent dans l’ordre',
+       /Page une/.test(deux.paragraphes[0]?.texte ?? '')
+       && /Page deux/.test(deux.paragraphes[1]?.texte ?? ''),
+       deux.paragraphes.map((p) => p.texte).join(' | '))
+
+    const faux = await lirePdf(new Blob([new TextEncoder().encode('bonjour')]))
+    ok('ce qui n’est pas un PDF est refusé', faux.paragraphes.length === 0
+       && faux.perdu.some((p) => /PDF/.test(p)), faux.perdu.join(' '))
+  }
+}
+
 console.log('\n' + '═'.repeat(68))
 console.log(echecs === 0
   ? `  ✅  ${total} vérifications, toutes réussies`

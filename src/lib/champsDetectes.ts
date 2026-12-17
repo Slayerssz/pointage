@@ -18,6 +18,17 @@ import type { DocxLu, ParagrapheLu } from './lireDocx'
  * imprimerait un document amputé d'une phrase.
  */
 
+/**
+ * SANS LES ACCENTS. « Carte identite » s'écrit aussi souvent que
+ * « Carte d'identité » : on tape vite, et un PDF fait avec une police
+ * pauvre les perd tout seul. Chercher « identité » et rater
+ * « identite », c'est rendre un champ « à nommer » pour une broutille
+ * d'orthographe — et laisser à quelqu'un un travail qu'on pouvait
+ * faire pour lui.
+ */
+const sansAccents = (v: string) =>
+  v.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+
 /** Les pointillés de remplissage, sous toutes leurs formes. */
 const TROU = /(\.{3,}|…+|_{3,}|…{1,}|-{5,})/
 
@@ -63,9 +74,9 @@ export interface Detection {
 function champPour(avant: string): ChampContrat | null {
   // On lit la fin du texte qui précède : « ... le nom : ..... » tient
   // au dernier libellé, pas au premier de la phrase.
-  const queue = avant.slice(-60)
+  const queue = sansAccents(avant.slice(-60))
   for (const { motif, champ } of LIBELLES) {
-    if (motif.test(queue)) return champ
+    if (new RegExp(sansAccents(motif.source), motif.flags).test(queue)) return champ
   }
   return null
 }
@@ -143,8 +154,9 @@ export function detecterChamps(lu: DocxLu, titreParDefaut: string): Detection {
        AUCUNE valeur — un chiffre sur la ligne veut dire qu'elle est
        déjà remplie, et une ligne remplie n'est pas un trou. */
     if (/[.؟?!،;]$/.test(nu) || /\d/.test(nu)) return null
+    const net = sansAccents(nu)
     for (const { motif, champ } of LIBELLES) {
-      if (motif.test(nu)) return champ
+      if (new RegExp(sansAccents(motif.source), motif.flags).test(net)) return champ
     }
     return null
   }

@@ -41,7 +41,14 @@ export default function ImporterDocument({ companyId, onClose }: {
     setOccupe(true)
     setLecture(null)
     try {
-      const resultat = await lireDocx(f)
+      /* LE PDF N'EST LU QU'À LA DEMANDE. Sa bibliothèque pèse plus
+         d'un mégaoctet : la faire descendre à chaque ouverture, pour
+         une fonction dont on se sert trois fois l'an, punirait le
+         superviseur qui n'importe jamais rien. */
+      const estPdf = /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
+      const resultat = estPdf
+        ? await (await import('../lib/lirePdf')).lirePdf(f)
+        : await lireDocx(f)
       setNomFichier(f.name)
       setLu(resultat)
       if (resultat.paragraphes.length === 0) {
@@ -89,8 +96,12 @@ export default function ImporterDocument({ companyId, onClose }: {
           <div>
             <h2 className="text-lg font-semibold text-slate-900">Importer un document</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Un fichier Word (.docx). Son texte est repris mot pour mot ; les
-              endroits à remplir deviennent des champs.
+              Un fichier Word (.docx) ou un PDF. Son texte est repris mot pour
+              mot ; les endroits à remplir deviennent des champs.
+              {' '}<span className="text-slate-400">
+                Quand les deux existent, le Word revient mieux rangé : un PDF
+                ne garde pas ses paragraphes.
+              </span>
             </p>
           </div>
           <button onClick={onClose} className="shrink-0 text-sm text-slate-500">Fermer</button>
@@ -100,7 +111,7 @@ export default function ImporterDocument({ companyId, onClose }: {
         <input
           ref={fichierRef}
           type="file"
-          accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           className="hidden"
           onChange={(e) => void choisir(e.target.files?.[0])}
         />
