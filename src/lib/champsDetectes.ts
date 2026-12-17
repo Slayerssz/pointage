@@ -30,7 +30,25 @@ const sansAccents = (v: string) =>
   v.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
 /** Les pointillés de remplissage, sous toutes leurs formes. */
-const TROU = /(\.{3,}|…+|_{3,}|…{1,}|-{5,})/
+const TROU = /(\.{2,}|…+|_{3,}|-{5,})/
+
+/**
+ * LE TROU D'UN DOCUMENT SCANNÉ.
+ *
+ * Une ligne de pointillés n'en est plus une après la reconnaissance :
+ * « السيد : ............ » revient « السيد : .سي ». Les points, pris
+ * un à un, ressemblent à des lettres, et la machine en fabrique.
+ *
+ * Sans cette règle, un document scanné rendait son texte mais AUCUN
+ * champ — autrement dit, on avait attendu trente secondes pour rien.
+ *
+ * Elle ne joue qu'après un libellé reconnu et son deux-points, et
+ * seulement sur un résidu de quatre caractères au plus CONTENANT un
+ * point. Ce qui suit « السيد : » est un nom de personne, jamais deux
+ * caractères et un point : le risque d'avaler une vraie valeur est
+ * nul, et le gain est tout le document.
+ */
+const RESIDU_SCAN = /^.{0,4}$/
 
 /**
  * CE QU'UN LIBELLÉ ANNONCE. La clé est ce qu'on lit juste avant le
@@ -85,7 +103,13 @@ function champPour(avant: string): ChampContrat | null {
  * Transforme un document lu en modèle : les trous deviennent des
  * jetons « {{id}} », le reste ne bouge pas d'un caractère.
  */
-export function detecterChamps(lu: DocxLu, titreParDefaut: string): Detection {
+export function detecterChamps(
+  lu: DocxLu,
+  titreParDefaut: string,
+  /** Vrai si le texte vient d'une reconnaissance d'image : ses trous
+      ne sont plus des pointillés, mais ce qu'il en reste. */
+  scanne = false,
+): Detection {
   const champs = new Map<string, ChampContrat>()
   const trouves: Detection['trouves'] = []
   let inconnus = 0
@@ -99,8 +123,30 @@ export function detecterChamps(lu: DocxLu, titreParDefaut: string): Detection {
     return c.id
   }
 
+  /**
+   * ÔTER CE QUE LA RECONNAISSANCE A FAIT DES POINTILLÉS.
+   *
+   * « السيد : ............ » revient « السيد : .سي » : les points,
+   * pris un à un, ressemblent à des lettres et la machine en
+   * fabrique. Laisser ce résidu, c'est imprimer « السيد : .سي Ahmed »
+   * sur le papier qu'un agent va signer.
+   *
+   * On ne touche qu'à un résidu de quatre caractères au plus
+   * CONTENANT un point, après un deux-points. Ce qui suit « السيد : »
+   * est un nom de personne, jamais deux caractères et un point : le
+   * risque d'effacer une vraie valeur est nul.
+   */
+  const sansResidu = (texte: string): string => {
+    if (!scanne) return texte
+    const m = /^(.{3,60}?)\s*[:：]\s*(\S{1,4})\s*$/.exec(texte)
+    if (m && /[.·،…]/.test(m[2]) && RESIDU_SCAN.test(m[2])) return m[1]
+    return texte
+  }
+
   const transformer = (texte: string): string => {
     let out = texte
+
+
 
     // 1. Les pointillés : le libellé qui précède dit de quoi il s'agit.
     let garde = 0
@@ -165,10 +211,11 @@ export function detecterChamps(lu: DocxLu, titreParDefaut: string): Detection {
   let titre = titreParDefaut
   let premier = true
   for (const p of lu.paragraphes) {
-    const seul = ligneLibelle(p.texte)
+    const brut = sansResidu(p.texte)
+    const seul = ligneLibelle(brut)
     if (seul) {
-      const id = poser(seul, p.texte)
-      const ligne = `${p.texte.replace(/[\s:：]+$/, '')} : {{${id}}}`
+      const id = poser(seul, brut)
+      const ligne = `${brut.replace(/[\s:：]+$/, '')} : {{${id}}}`
       if (p.genre === 'puce') {
         const d = blocs[blocs.length - 1]
         if (d && d.type === 'puces') d.items.push(ligne)
@@ -177,7 +224,7 @@ export function detecterChamps(lu: DocxLu, titreParDefaut: string): Detection {
       premier = false
       continue
     }
-    const texte = transformer(p.texte)
+    const texte = transformer(brut)
     if (premier && p.genre === 'titre') { titre = p.texte; premier = false; continue }
     premier = false
     if (p.genre === 'puce') {

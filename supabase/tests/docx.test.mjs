@@ -201,6 +201,93 @@ section('Le lecteur de PDF')
   }
 }
 
+section('Ce qu’un scan fait des pointillés')
+{
+  /* L'O.C.R. LUI-MÊME NE S'ÉPROUVE PAS ICI : il lui faut une toile et
+     un navigateur. Mais la RÈGLE qui rattrape ses dégâts, si — et
+     c'est elle qui décide si un document scanné rend des champs ou
+     rien du tout.
+
+     Le texte ci-dessous est celui qu'a VRAIMENT rendu la
+     reconnaissance sur l'engagement de congé, relevé à l'écran :
+     « السيد : ............ » revient « السيد : .سي ». */
+  const commeUnScan = {
+    paragraphes: [
+      { texte: 'التزام', genre: 'titre', arabe: true },
+      { texte: 'انا الموقع اسفله.', genre: 'para', arabe: true },
+      { texte: 'السيد : .سي', genre: 'para', arabe: true },
+      { texte: 'رقم البطاقة التعريف الوطنية : ................', genre: 'para', arabe: true },
+      { texte: 'الساكن : .يي', genre: 'para', arabe: true },
+    ],
+    perdu: [],
+  }
+
+  const d = detecterChamps(commeUnScan, 'Essai', true)
+  const ids = d.modele.champs.map((c) => c.id)
+  for (const attendu of ['nom', 'cin', 'adresse']) {
+    ok(`« ${attendu} » survit au scan`, ids.includes(attendu), ids.join(', '))
+  }
+  /* LE RÉSIDU NE DOIT PAS RESTER SUR LE PAPIER. « السيد : .سي Ahmed »
+     s'imprimerait tel quel sur ce qu'un agent va signer. */
+  const texte = d.modele.blocs.map((b) => b.texte ?? '').join(' ')
+  ok('le résidu de la reconnaissance est ôté', !/[.]سي|[.]يي/.test(texte), texte)
+  ok('rien ne reste à nommer à la main', d.inconnus === 0, String(d.inconnus))
+
+  /* ET LA RÈGLE NE DOIT PAS AVALER DE VRAIES VALEURS. Sans ce
+     garde-fou, un document DÉJÀ REMPLI verrait son contenu effacé. */
+  const rempli = {
+    paragraphes: [
+      { texte: 'السيد : ADDAROUSSI KHADIJA', genre: 'para', arabe: true },
+      { texte: 'Nom et prenom : M. Ali', genre: 'para', arabe: false },
+    ],
+    perdu: [],
+  }
+  const r2 = detecterChamps(rempli, 'Essai', true)
+  const t2 = r2.modele.blocs.map((b) => b.texte ?? '').join(' ')
+  ok('une valeur déjà écrite n’est pas effacée',
+     /ADDAROUSSI KHADIJA/.test(t2) && /M\. Ali/.test(t2), t2)
+
+  // Hors scan, la règle ne joue pas du tout.
+  const r3 = detecterChamps(
+    { paragraphes: [{ texte: 'السيد : .سي', genre: 'para', arabe: true }], perdu: [] },
+    'Essai', false)
+  ok('sur un Word, le texte n’est pas retouché',
+     /[.]سي/.test(r3.modele.blocs.map((b) => b.texte ?? '').join(' ')))
+}
+
+section('L’O.C.R. ne tourne jamais sans fin')
+{
+  /* VÉRIFIÉ À L'ÉCRAN : cache vidé et dictionnaires introuvables, la
+     bibliothèque n'échoue pas — elle ATTEND, pour toujours. L'écran
+     reste sur « Préparation… » et l'on finit par recharger la page en
+     se demandant ce qu'on a cassé. On relit donc le code pour que le
+     garde-fou ne disparaisse pas d'une refonte à l'autre. */
+  const src = fs.readFileSync('src/lib/ocr.ts', 'utf8')
+  ok('un délai borne le chargement des dictionnaires',
+     /avecDelai\([\s\S]{0,200}createWorker/.test(src))
+  ok('… et la lecture de chaque page',
+     /avecDelai\(\s*\n?\s*ouvrier\.recognize/.test(src))
+  ok('le dépassement est dit en clair, pas avalé',
+     /trop de temps/.test(src))
+  /* ET LES DICTIONNAIRES VIENNENT DE NOUS. Par défaut la
+     bibliothèque va les chercher chez un hébergeur tiers : le bureau
+     dépendrait d'une ligne qui tombe, et un inconnu saurait qu'on lit
+     de l'arabe ici. */
+  ok('les dictionnaires sont servis par notre serveur',
+     /langPath:\s*'\/ocr'/.test(src))
+  ok('ils existent bien dans le dossier public',
+     fs.existsSync('public/ocr/ara.traineddata.gz')
+     && fs.existsSync('public/ocr/fra.traineddata.gz'))
+  /* ILS NE SONT PAS PRÉCHARGÉS : 2,3 Mo imposés à l'ouverture
+     puniraient le superviseur qui ne lira jamais un scan, sur un
+     téléphone et en 3G. */
+  const vite = fs.readFileSync('vite.config.ts', 'utf8')
+  const glob = /globPatterns:\s*\[([^\]]*)\]/.exec(vite)?.[1] ?? ''
+  ok('ils ne sont pas dans le préchargement', !/traineddata/.test(glob), glob)
+  ok('mais ils sont gardés après le premier usage',
+     /ocr-dictionnaires/.test(vite) && /CacheFirst/.test(vite))
+}
+
 console.log('\n' + '═'.repeat(68))
 console.log(echecs === 0
   ? `  ✅  ${total} vérifications, toutes réussies`

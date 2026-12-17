@@ -8,7 +8,7 @@
 -- logiciel y repère les trous, et le document est prêt.
 --
 -- ILS NE VIVENT PAS AU MÊME ENDROIT QUE LES AUTRES, ET C'EST VOULU.
--- Les vingt-huit documents d'origine sont dans le code : un papier
+-- Les vingt-huit documents d'origine sont dans le code : un papierdkne 
 -- signé au nom d'une société ne doit pas pouvoir changer sans que
 -- personne ne le voie. Un document importé, lui, se modifie depuis
 -- l'écran — c'est tout son intérêt, et c'est aussi son risque.

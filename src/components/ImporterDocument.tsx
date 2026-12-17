@@ -35,6 +35,13 @@ export default function ImporterDocument({ companyId, onClose }: {
   const [champs, setChamps] = useState<ChampContrat[]>([])
   const [lecture, setLecture] = useState<string | null>(null)
   const [occupe, setOccupe] = useState(false)
+  /* L'O.C.R. NE PART PAS TOUT SEUL. Il prend dix à trente secondes
+     par page et rend un texte parfois fautif : le lancer sans rien
+     demander, c'est immobiliser quelqu'un devant un écran qui tourne
+     pour un résultat qu'il n'a pas voulu. On le propose, il décide. */
+  const [scan, setScan] = useState<File | null>(null)
+  const [avancee, setAvancee] = useState<string | null>(null)
+  const [confiance, setConfiance] = useState<number | null>(null)
 
   const choisir = async (f: File | undefined) => {
     if (!f) return
@@ -46,13 +53,31 @@ export default function ImporterDocument({ companyId, onClose }: {
          une fonction dont on se sert trois fois l'an, punirait le
          superviseur qui n'importe jamais rien. */
       const estPdf = /\.pdf$/i.test(f.name) || f.type === 'application/pdf'
+      const estImage = /^image\//.test(f.type) || /\.(jpe?g|png|webp|tiff?)$/i.test(f.name)
+      setNomFichier(f.name)
+      setScan(null)
+      setConfiance(null)
+
+      /* UNE PHOTO DE DOCUMENT : il n'y a rien à extraire, il faut
+         RECONNAÎTRE. On le propose sans le lancer. */
+      if (estImage) {
+        setLu(null)
+        setDet(null)
+        setScan(f)
+        setLecture(null)
+        return
+      }
+
       const resultat = estPdf
         ? await (await import('../lib/lirePdf')).lirePdf(f)
         : await lireDocx(f)
-      setNomFichier(f.name)
       setLu(resultat)
       if (resultat.paragraphes.length === 0) {
         setDet(null)
+        // Un PDF qui n'est qu'une image : on sait quoi faire de plus.
+        if (estPdf && resultat.perdu.some((m) => /image|scann/i.test(m))) {
+          setScan(f)
+        }
         setLecture(resultat.perdu.join(' '))
         return
       }
@@ -64,6 +89,39 @@ export default function ImporterDocument({ companyId, onClose }: {
       setLecture(messageErreur(e as Error))
     } finally {
       setOccupe(false)
+    }
+  }
+
+  const reconnaitre = async () => {
+    if (!scan) return
+    setOccupe(true)
+    setLecture(null)
+    setAvancee('Préparation…')
+    try {
+      const { lireParOcr } = await import('../lib/ocr')
+      const r = await lireParOcr(scan, (a) => {
+        setAvancee(a.pages > 1
+          ? `${a.quoi} page ${a.page} sur ${a.pages} (${Math.round(a.part * 100)} %)`
+          : `${a.quoi} ${Math.round(a.part * 100)} %`)
+      })
+      if (r.paragraphes.length === 0) {
+        setLecture(r.perdu.join(' '))
+        return
+      }
+      setLu(r)
+      setConfiance(r.confiance)
+      // « scanné » : ses trous ne sont plus des pointillés mais ce
+      // que la reconnaissance en a fait.
+      const d = detecterChamps(r, scan.name.replace(/\.[a-z]+$/i, ''), true)
+      setDet(d)
+      setChamps(d.modele.champs)
+      setLibelle(d.modele.titre || scan.name.replace(/\.[a-z]+$/i, ''))
+      setScan(null)
+    } catch {
+      setLecture('La reconnaissance a échoué.')
+    } finally {
+      setOccupe(false)
+      setAvancee(null)
     }
   }
 
@@ -111,7 +169,7 @@ export default function ImporterDocument({ companyId, onClose }: {
         <input
           ref={fichierRef}
           type="file"
-          accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          accept=".docx,.pdf,.jpg,.jpeg,.png,.webp,.tif,.tiff,image/*,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           className="hidden"
           onChange={(e) => void choisir(e.target.files?.[0])}
         />
@@ -121,7 +179,7 @@ export default function ImporterDocument({ companyId, onClose }: {
           onClick={() => fichierRef.current?.click()}
           className="w-full rounded-xl border-2 border-dashed border-slate-300 px-4 py-6 text-sm font-medium text-slate-600 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50"
         >
-          {occupe ? 'Lecture…' : nomFichier || 'Parcourir les fichiers'}
+          {occupe ? (avancee ?? 'Lecture…') : nomFichier || 'Parcourir les fichiers'}
         </button>
 
         {/* CE QU'ON N'A PAS SU LIRE SE DIT EN FACE. Une page blanche
@@ -131,6 +189,42 @@ export default function ImporterDocument({ companyId, onClose }: {
           <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{lecture}</p>
         )}
 
+        {/* UN SCAN : ON PROPOSE DE LE RECONNAÎTRE, ON NE LE FAIT PAS
+            D'OFFICE. Dix à trente secondes par page, et un résultat
+            parfois fautif : c'est à celui qui importe de décider s'il
+            préfère attendre, ou retaper vingt lignes lui-même. */}
+        {scan && !occupe && (
+          <div className="mt-3 rounded-lg bg-sky-50 px-3 py-3">
+            <p className="text-sm text-sky-900">
+              Ce document est une <strong>image</strong> : il n’y a pas de texte à
+              reprendre. On peut essayer de <strong>reconnaître les lettres</strong>,
+              en français et en arabe.
+            </p>
+            <p className="mt-1 text-xs text-sky-800">
+              Tout se passe sur cet ordinateur — le document ne sort pas du bureau.
+              Comptez une demi-minute par page. Un scan net donne un texte propre ;
+              une photocopie pâle ou une écriture à la main, beaucoup moins.
+            </p>
+            <button
+              type="button"
+              onClick={() => void reconnaitre()}
+              className="mt-2 rounded-lg bg-sky-700 px-3 py-1.5 text-sm font-semibold text-white"
+            >
+              Reconnaître le texte
+            </button>
+          </div>
+        )}
+
+        {occupe && avancee && (
+          <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
+            {avancee}
+            {' — '}
+            <span className="text-slate-500">
+              la première fois, les dictionnaires descendent (2,3 Mo).
+            </span>
+          </p>
+        )}
+
         {det && (
           <>
             {/* 2 — CE QU'ON A COMPRIS */}
@@ -138,6 +232,26 @@ export default function ImporterDocument({ companyId, onClose }: {
               <p className="text-sm font-semibold text-slate-900">
                 {lu?.paragraphes.length} paragraphes lus · {champs.length} champ(s)
               </p>
+
+              {/* LA CONFIANCE, DITE EN FACE. Une reconnaissance tiède
+                  rend un texte qui SEMBLE juste : les fautes sont dans
+                  les chiffres et les noms propres, là où l'on regarde
+                  le moins. Sans ce chiffre, on enregistre un modèle
+                  farci d'erreurs en croyant la machine. */}
+              {confiance !== null && (
+                <p className={`mt-1 text-sm ${
+                  confiance >= 85 ? 'text-emerald-700'
+                    : confiance >= 70 ? 'text-amber-700' : 'text-red-700'}`}>
+                  Reconnaissance : {confiance} % de confiance.{' '}
+                  {confiance >= 85
+                    ? 'Relisez tout de même les chiffres.'
+                    : confiance >= 70
+                      ? 'Relisez le texte mot à mot avant d’enregistrer : les '
+                        + 'fautes se cachent dans les noms et les numéros.'
+                      : 'C’est trop bas pour être repris tel quel. Mieux vaut '
+                        + 'retaper, ou rescanner plus net.'}
+                </p>
+              )}
 
               {det.trouves.length > 0 && (
                 <ul className="mt-2 space-y-1 text-sm text-slate-600">

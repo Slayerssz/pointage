@@ -81,6 +81,35 @@ function genreDe(hauteur: number, courante: number, texte: string, premier: bool
   return 'para'
 }
 
+/**
+ * CHARGER LE LECTEUR DE PDF, UNE SEULE FOIS ET POUR TOUT LE MONDE.
+ *
+ * LA VERSION « LEGACY », ET C'EST VOULU. La version courante emploie
+ * des nouveautés de 2025 — « Uint8Array.toHex », « Promise.try » —
+ * qu'un Chrome d'il y a deux ans n'a pas. Sur le poste du bureau,
+ * elle ne démarrerait pas du tout : aucun message, aucun texte, rien.
+ * La « legacy » lit exactement les mêmes fichiers.
+ *
+ * L'OUVRIER EST UN FIL À PART, ET IL LE FAUT. Analyser un PDF prend
+ * des secondes ; sur le fil principal l'écran se fige — plus un
+ * bouton, plus un menu. Un logiciel figé passe pour cassé : on
+ * recharge, et l'on perd sa saisie.
+ *
+ * L'O.C.R. s'en sert aussi, pour peindre les pages d'un scan avant de
+ * les lire. Deux chargements séparés feraient descendre la même
+ * bibliothèque deux fois.
+ */
+export async function chargerPdfjs(): Promise<typeof PdfJs> {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs') as typeof PdfJs
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+    // L'adresse est résolue par l'empaqueteur, qui copie le fichier à
+    // côté du reste : rien n'est allé chercher au-dehors.
+    pdfjs.GlobalWorkerOptions.workerSrc =
+      new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
+  }
+  return pdfjs
+}
+
 export async function lirePdf(fichier: File | Blob): Promise<DocxLu> {
   let octets: Uint8Array
   try {
@@ -96,24 +125,7 @@ export async function lirePdf(fichier: File | Blob): Promise<DocxLu> {
 
   let pdfjs: typeof PdfJs
   try {
-    /* LA VERSION « LEGACY », ET C'EST VOULU. La version courante
-       emploie des nouveautés de 2025 — « Uint8Array.toHex »,
-       « Promise.try » — qu'un Chrome d'il y a deux ans n'a pas. Sur
-       le poste du bureau, elle ne démarrerait pas du tout : aucun
-       message, aucun texte, rien. La « legacy » est faite pour cela
-       et lit exactement les mêmes fichiers. */
-    pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs') as typeof PdfJs
-    /* L'OUVRIER EST UN FIL À PART, ET IL LE FAUT. Analyser un PDF
-       prend des secondes ; fait sur le fil principal, l'écran se fige
-       — plus un bouton, plus un menu, pendant qu'on attend. Un
-       logiciel qui se fige passe pour cassé, et l'on recharge la
-       page en perdant ce qu'on y avait tapé.
-       L'adresse est résolue par l'empaqueteur, qui copie le fichier
-       à côté du reste : rien n'est allé chercher au-dehors. */
-    if (!pdfjs.GlobalWorkerOptions.workerSrc) {
-      pdfjs.GlobalWorkerOptions.workerSrc =
-        new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString()
-    }
+    pdfjs = await chargerPdfjs()
   } catch {
     return { paragraphes: [], perdu: ['Le lecteur de PDF n’a pas pu être chargé.'] }
   }

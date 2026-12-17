@@ -30,7 +30,24 @@ export default defineConfig({
         // App shell only — data (Supabase) always goes to the network.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: '/index.html',
-        runtimeCaching: [],
+        runtimeCaching: [
+          /* LES DICTIONNAIRES DE L'O.C.R. — 2,3 Mo. Ils ne sont PAS
+             dans le préchargement : les faire descendre à l'ouverture
+             punirait le superviseur qui ne lira jamais un scan, sur un
+             téléphone et en 3G. Ils descendent la première fois qu'on
+             s'en sert, et restent ensuite — l'O.C.R. marche alors sans
+             réseau, ce qui compte dans un bureau dont la ligne tombe.
+             Ces fichiers ne changent jamais : on les garde un an. */
+          {
+            urlPattern: /\/ocr\/.*\.traineddata\.gz$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ocr-dictionnaires',
+              expiration: { maxEntries: 8, maxAgeSeconds: 365 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
     }),
   ],
