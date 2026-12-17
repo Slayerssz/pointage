@@ -145,8 +145,68 @@ const MOTS: Record<string, [string, string]> = {
   regleParAdmin: ['Réglé par l’administrateur. Ce qui est fermé l’est aussi dans la base : l’écran ne fait que vous éviter des portes closes.',
                   'يحدده المدير. ما هو مغلق مغلق أيضًا في القاعدة: الشاشة تجنّبك أبوابًا موصدة فحسب.'],
 
+  // ── La page de connexion ──
+  // Elle paraît AVANT qu'on sache qui entre : sa langue ne peut pas
+  // venir du compte. Elle vient donc du poste, et le choix fait ici
+  // est gardé pour la fois suivante.
+  titreConnexion: ['Pointage', 'التسجيل'],
+  sousTitreConnexion: ['Système de pointage du personnel', 'نظام تسجيل حضور الموظفين'],
+  nomUtilisateur: ['Nom d’utilisateur', 'اسم المستخدم'],
+  motDePasse: ['Mot de passe', 'كلمة المرور'],
+  seConnecter: ['Se connecter', 'تسجيل الدخول'],
+  connexionEnCours: ['Connexion…', 'جارٍ الدخول…'],
+  identifiantsFaux: ['Nom d’utilisateur ou mot de passe incorrect.',
+                     'اسم المستخدم أو كلمة المرور غير صحيحة.'],
+  erreurConnexion: ['Erreur de connexion', 'خطأ في الاتصال'],
+
+  // ── Les notes ──
+  chercherNotes: ['Chercher dans les notes…', 'ابحث في الملاحظات…'],
+  tousLesTypes: ['Tous les types', 'كل الأنواع'],
+  tousLesAuteurs: ['Tous les auteurs', 'كل الكُتّاب'],
+  noteLibre: ['Note libre (sans type)', 'ملاحظة حرة (بدون نوع)'],
+  facultatif: ['facultatif', 'اختياري'],
+  personnel: ['Personnel', 'الموظفون'],
+  remplacants: ['Remplaçants', 'النواب'],
+  aucuneNote: ['Aucune note pour le moment.', 'لا توجد ملاحظة حتى الآن.'],
+  aucuneNoteTrouvee: ['Aucune note ne contient cela.', 'لا توجد ملاحظة تحتوي على ذلك.'],
+  titre: ['Titre', 'العنوان'],
+  noteEcrite: ['Note écrite', 'نص الملاحظة'],
+
+  // ── Les pannes, et ce qu'on en dit ──
+  pannePartie: ['Cette partie n’a pas pu s’afficher.', 'تعذّر عرض هذا الجزء.'],
+  panneReste: ['Le reste du logiciel fonctionne : vous pouvez changer de section sans fermer l’application.',
+               'بقية البرنامج تعمل: يمكنك تغيير القسم دون إغلاق التطبيق.'],
+  reessayer: ['Réessayer', 'إعادة المحاولة'],
+  copierDetail: ['Copier le détail', 'نسخ التفاصيل'],
+  copie: ['Copié', 'تم النسخ'],
+  detailTechnique: ['Détail technique', 'التفاصيل التقنية'],
+  panneDans: ['Panne survenue dans', 'وقع العطل في'],
+  dateInvalide: ['Date invalide — format jj/mm/aaaa', 'تاريخ غير صالح — الصيغة يوم/شهر/سنة'],
+
+  // ── Les refus que la base renvoie ──
+  blocManquant: ['Cet écran appelle une fonction que la base n’a pas encore.',
+                 'هذه الشاشة تستدعي دالة غير موجودة بعد في القاعدة.'],
+  droitRefuse: ['Vous n’avez pas le droit de faire cela.', 'ليس لديك الحق في القيام بذلك.'],
+
   // ── Le reste ──
   chargement: ['Chargement…', 'جارٍ التحميل…'],
+  ajouterNote: ['Ajouter une note', 'إضافة ملاحظة'],
+  voirNoteEcrite: ['Voir la note écrite', 'عرض نص الملاحظة'],
+  agentConcerne: ['Agent concerné', 'العون المعني'],
+  quiTientLePoste: ['Qui tient le poste à sa place', 'مَن يشغل المنصب مكانه'],
+  faitLegaliser: ['Ce que l’agent a fait légaliser', 'ما صادق عليه العون'],
+  soldeLegalise: ['Solde de compte légalisé', 'تصفية الحساب مُصادَق عليها'],
+  demissionLegalisee: ['Démission légalisée', 'الاستقالة مُصادَق عليها'],
+  notesToutes: ['Les vôtres, et celles de tout le monde — avec l’auteur et la date.',
+                'ملاحظاتك وملاحظات الجميع — مع الكاتب والتاريخ.'],
+  notesCarnet: ['Votre carnet. Personne d’autre ne les lit, hormis l’administrateur.',
+                'دفترك. لا يقرؤها أحد غيرك، باستثناء المدير.'],
+  noteCourt: ['Note', 'ملاحظة'],
+  noteLe: ['noté le', 'سُجِّلت في'],
+  modifiee: ['modifiée', 'مُعدَّلة'],
+  par: ['par', 'بواسطة'],
+  compteSupprime: ['un compte supprimé', 'حساب محذوف'],
+  motLe: ['le', 'في'],
   jourFerie: ['jour férié', 'يوم عيد'],
   ferieAide: ['Cela ne change rien au pointage : marquez la journée comme d’habitude.',
               'هذا لا يغير شيئًا في التسجيل: سجّل اليوم كالمعتاد.'],
@@ -161,3 +221,126 @@ export function mot(cle: string, langue: Langue): string {
   return langue === 'ar' ? m[1] : m[0]
 }
 
+/* ────────────────────────────────────────────────────────────────────
+ *  LA LANGUE AVANT D'ÊTRE ENTRÉ
+ *
+ *  La page de connexion paraît AVANT qu'on sache qui entre : sa langue
+ *  ne peut pas venir du compte, puisqu'il n'y a pas encore de compte.
+ *  Elle vient donc du POSTE, et le choix fait là est gardé pour la
+ *  fois suivante.
+ *
+ *  Dès qu'on est entré, la langue du compte reprend la main et se
+ *  recopie ici : le superviseur qui a mis son compte en arabe trouve
+ *  l'écran de connexion déjà en arabe au prochain passage, sans avoir
+ *  rien à redemander.
+ * ──────────────────────────────────────────────────────────────────── */
+const CLE_LANGUE_POSTE = 'langue-poste'
+
+export function langueDuPoste(): Langue {
+  try {
+    const v = localStorage.getItem(CLE_LANGUE_POSTE)
+    if (v === 'ar' || v === 'fr') return v
+    // Rien de noté : on suit le navigateur, qui en sait déjà un peu.
+    return (navigator.language ?? '').startsWith('ar') ? 'ar' : 'fr'
+  } catch { return 'fr' }
+}
+
+export function poserLangueDuPoste(l: Langue) {
+  try { localStorage.setItem(CLE_LANGUE_POSTE, l) } catch { /* navigation privée */ }
+}
+
+/* ────────────────────────────────────────────────────────────────────
+ *  LES REFUS QUE LA BASE RENVOIE
+ *
+ *  Un refus est écrit en français DANS la base, et ressort tel quel à
+ *  l'écran : le superviseur qui ne lit pas le français reçoit une
+ *  phrase qui ne lui dit rien, au moment précis où il a besoin de
+ *  comprendre ce qu'on lui refuse.
+ *
+ *  On les traduit ICI, et non dans le SQL, pour trois raisons : le
+ *  bureau doit garder le français, les mois clôturés ne se touchent
+ *  pas, et un refus mal traduit en base serait un refus mal traduit
+ *  POUR TOUT LE MONDE.
+ *
+ *  Le « % » de Postgres est rempli avant d'arriver : on retrouve donc
+ *  la phrase par son dessin, et l'on reporte la valeur dans l'arabe.
+ *  Une phrase qu'on ne reconnaît pas ressort en français — diminuée,
+ *  jamais perdue.
+ * ──────────────────────────────────────────────────────────────────── */
+const REFUS: [string, string][] = [
+  ['% agent(s) ne sont pas encore pointés.', '% عون(أعوان) لم يُسجَّلوا بعد.'],
+  ['Action réservée au bureau et aux superviseurs.', 'إجراء خاص بالمكتب والمراقبين.'],
+  ['Agent introuvable.', 'العون غير موجود.'],
+  ['Ce poste n’est pas autorisé pour votre compte. Demandez à l’administrateur de l’autoriser.',
+   'هذا الجهاز غير مسموح به لحسابك. اطلب من المدير السماح به.'],
+  ['Ce site ne vous a pas été confié ce jour-là.', 'لم يُسنَد إليك هذا الموقع في ذلك اليوم.'],
+  ['Ce site ne vous a pas été confié.', 'لم يُسنَد إليك هذا الموقع.'],
+  ['Ce site ne vous est pas confié ce jour-là.', 'هذا الموقع ليس مُسنَدًا إليك في ذلك اليوم.'],
+  ['Ce site ne vous est pas confié.', 'هذا الموقع ليس مُسنَدًا إليك.'],
+  ['Cet agent n’appartient pas à la société de la note.', 'هذا العون لا ينتمي إلى شركة الملاحظة.'],
+  ['Cet agent n’est pas sur un site qui vous est confié.', 'هذا العون ليس في موقع مُسنَد إليك.'],
+  ['Cette fiche est déjà soumise.', 'هذه الورقة مُرسَلة من قبل.'],
+  ['Cette fiche est verrouillée par l’administrateur.', 'هذه الورقة مقفلة من طرف المدير.'],
+  ['Cette fiche est verrouillée.', 'هذه الورقة مقفلة.'],
+  ['Cette fiche n’est plus un brouillon.', 'لم تعد هذه الورقة مسودة.'],
+  ['Cette note n’est pas la vôtre.', 'هذه الملاحظة ليست لك.'],
+  ['Cette société ne vous a pas été confiée.', 'لم تُسنَد إليك هذه الشركة.'],
+  ['Connectez-vous pour écrire une note.', 'سجّل الدخول لكتابة ملاحظة.'],
+  ['Dites QUI est remplacé.', 'حدِّد مَن يُعوَّض.'],
+  ['Dites pour quel site : un remplaçant sert toutes les sociétés.',
+   'حدِّد الموقع: النائب يعمل لدى كل الشركات.'],
+  ['Dites quelle ligne annuler.', 'حدِّد السطر المراد إلغاؤه.'],
+  ['Dites qui le remplace : un poste vide est un poste perdu.',
+   'حدِّد مَن يعوّضه: المنصب الفارغ منصب ضائع.'],
+  ['Désactivé par l’administrateur.', 'مُعطَّل من طرف المدير.'],
+  ['Fiche déjà soumise : demandez au bureau de vous la retourner.',
+   'الورقة مُرسَلة: اطلب من المكتب إرجاعها إليك.'],
+  ['Fiche introuvable.', 'الورقة غير موجودة.'],
+  ['Genre de journée inconnu : « % ».', 'نوع اليوم غير معروف: « % ».'],
+  ['La date de sortie est obligatoire.', 'تاريخ المغادرة إلزامي.'],
+  ['La lettre « % » n’est pas un type de garde connu.', 'الحرف « % » ليس نوع حراسة معروفًا.'],
+  ['La section « % » ne vous a pas été confiée.', 'القسم « % » لم يُسنَد إليك.'],
+  ['Le % n’est pas encore arrivé.', 'لم يحِن % بعد.'],
+  ['Le mois de %/% est clôturé : demandez sa réouverture.',
+   'شهر %/% مُقفَل: اطلب إعادة فتحه.'],
+  ['Le montant ne peut pas être négatif.', 'لا يمكن أن يكون المبلغ سالبًا.'],
+  ['Note introuvable.', 'الملاحظة غير موجودة.'],
+  ['Planifiez un agent OU un remplaçant, pas les deux.', 'خطِّط لعون أو لنائب، لا للاثنين.'],
+  ['Proposez pour un agent OU pour un remplaçant, pas les deux.',
+   'اقترح لعون أو لنائب، لا للاثنين.'],
+  ['Remplaçant introuvable.', 'النائب غير موجود.'],
+  ['Site introuvable.', 'الموقع غير موجود.'],
+  ['Une demande est déjà en attente pour %.', 'هناك طلب في الانتظار بخصوص %.'],
+  ['Une note vide ne s’enregistre pas : choisissez un type, ou écrivez.',
+   'الملاحظة الفارغة لا تُحفَظ: اختر نوعًا أو اكتب.'],
+]
+
+/** Les refus de la base, pour l'essai : on vérifie qu'aucun ne manque. */
+export const REFUS_CONNUS = REFUS.map(([fr]) => fr)
+
+/**
+ * Traduit un refus venu de la base. Rend la phrase d'origine quand on
+ * ne la reconnaît pas : diminuée, jamais perdue.
+ */
+export function refusTraduit(message: string, langue: Langue): string {
+  if (langue !== 'ar' || !message) return message
+  // L'apostrophe droite du SQL et la courbe de l'écran sont la même.
+  const net = (v: string) => v.replace(/['’]/g, '’').trim()
+  const m = net(message)
+  for (const [fr, ar] of REFUS) {
+    const dessin = net(fr)
+    if (!dessin.includes('%')) {
+      if (m === dessin) return ar
+      continue
+    }
+    // Un « % » rempli par Postgres : on le retrouve par son dessin et
+    // l'on reporte la valeur dans l'arabe, dans le même ordre.
+    const rx = new RegExp('^' + dessin.split('%')
+      .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+?)') + '$')
+    const trouve = rx.exec(m)
+    if (!trouve) continue
+    let i = 1
+    return ar.replace(/%/g, () => trouve[i++] ?? '%')
+  }
+  return message
+}

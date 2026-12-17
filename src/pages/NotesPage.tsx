@@ -1,3 +1,4 @@
+import { useMots } from '../lib/langue'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -48,6 +49,7 @@ interface Note {
 }
 
 export default function NotesPage() {
+  const mots = useMots()
   const { companyId } = useParams()
   const { profile } = useAuth()
   const estAdmin = estAdministrateur(profile?.role)
@@ -98,11 +100,11 @@ export default function NotesPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <div className="mb-5">
-        <h1 className="mb-1 text-xl font-semibold text-slate-900">Notes</h1>
+        <h1 className="mb-1 text-xl font-semibold text-slate-900">{mots('notes')}</h1>
         <p className="text-sm text-slate-500">
           {estAdmin
-            ? 'Les vôtres, et celles de tout le monde — avec l’auteur et la date.'
-            : 'Votre carnet. Personne d’autre ne les lit, hormis l’administrateur.'}
+            ? mots('notesToutes')
+            : mots('notesCarnet')}
         </p>
       </div>
 
@@ -111,7 +113,7 @@ export default function NotesPage() {
           type="search"
           value={recherche}
           onChange={(e) => setRecherche(e.target.value)}
-          placeholder="Chercher dans les notes…"
+          placeholder={mots('chercherNotes')}
           className="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
         {estAdmin && (
@@ -120,7 +122,7 @@ export default function NotesPage() {
             onChange={(e) => setAuteurFiltre(e.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           >
-            <option value="">Tous les auteurs</option>
+            <option value="">{mots('tousLesAuteurs')}</option>
             {(auteurs.data ?? []).map((a) => (
               <option key={a.auteur} value={a.auteur}>
                 {a.nom ?? 'sans nom'} ({a.combien})
@@ -133,7 +135,7 @@ export default function NotesPage() {
           onChange={(e) => setTypeFiltre(e.target.value)}
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
         >
-          <option value="">Tous les types</option>
+          <option value="">{mots('tousLesTypes')}</option>
           {TYPES_NOTE.map((t) => (
             <option key={t.cle} value={t.cle}>{t.libelle}</option>
           ))}
@@ -141,18 +143,16 @@ export default function NotesPage() {
         <button
           onClick={() => setEnEdition('nouvelle')}
           className="ml-auto rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
-        >
-          Ajouter une note
-        </button>
+        >{mots('ajouterNote')}</button>
       </div>
 
-      {notes.isLoading && <Spinner label="Chargement…" />}
+      {notes.isLoading && <Spinner label={mots('chargement')} />}
       {notes.error && <ErrorNote>{(notes.error as Error).message}</ErrorNote>}
       {supprimer.error && <ErrorNote>{(supprimer.error as Error).message}</ErrorNote>}
 
       {!notes.isLoading && (notes.data ?? []).length === 0 && (
         <EmptyState>
-          {recherche ? 'Aucune note ne contient cela.' : 'Aucune note pour le moment.'}
+          {recherche ? mots('aucuneNoteTrouvee') : mots('aucuneNote')}
         </EmptyState>
       )}
 
@@ -171,7 +171,7 @@ export default function NotesPage() {
               <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${
                 t ? t.couleur : 'bg-slate-100 text-slate-600'
               }`}>
-                {t?.court ?? 'Note'}
+                {t?.court ?? mots('noteCourt')}
               </span>
 
               <span className="min-w-0 flex-1">
@@ -217,16 +217,16 @@ export default function NotesPage() {
               <span className="shrink-0 text-right text-xs text-slate-400">
                 {n.date_effet && (
                   <span className="block font-medium text-slate-600">
-                    {t?.motDate ?? 'le'} {formatDateFr(n.date_effet)}
+                    {t?.motDate ?? mots('motLe')} {formatDateFr(n.date_effet)}
                   </span>
                 )}
                 <span className="block">
-                  noté le {formatDateFr(n.cree_le.slice(0, 10))}
-                  {n.modifie_le && ' · modifiée'}
+                  {mots('noteLe')} {formatDateFr(n.cree_le.slice(0, 10))}
+                  {n.modifie_le && ` · ${mots('modifiee')}`}
                 </span>
                 {estAdmin && !n.est_la_mienne && (
                   <span className="block font-medium text-sky-700">
-                    par {n.auteur_nom ?? 'un compte supprimé'}
+                    {mots('par')} {n.auteur_nom ?? mots('compteSupprime')}
                   </span>
                 )}
               </span>
@@ -242,9 +242,7 @@ export default function NotesPage() {
                 <button
                   onClick={() => setDeplie(n.id)}
                   className="mt-1 text-xs font-medium text-slate-500 underline decoration-dotted hover:text-slate-800"
-                >
-                  Voir la note écrite
-                </button>
+                >{mots('voirNoteEcrite')}</button>
               )
             )}
             {ouvert && (
@@ -261,18 +259,14 @@ export default function NotesPage() {
                 <button
                   onClick={() => setEnEdition(n)}
                   className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  Modifier
-                </button>
+                >{mots('modifier')}</button>
               )}
               {(n.est_la_mienne || estAdmin) && (
                 <button
                   onClick={() => supprimer.mutate(n.id)}
                   disabled={supprimer.isPending}
                   className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
-                >
-                  Supprimer
-                </button>
+                >{mots('supprimer')}</button>
               )}
             </div>
           </li>
@@ -322,6 +316,7 @@ function FormulaireNote({
   onClose: () => void
   onEnregistre: () => void
 }) {
+  const mots = useMots()
   const [titre, setTitre] = useState(note?.titre ?? '')
   const [texte, setTexte] = useState(note?.texte ?? '')
   const [type, setType] = useState(note?.type ?? '')
@@ -428,7 +423,7 @@ function FormulaireNote({
           onChange={(e) => setType(e.target.value)}
           className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
         >
-          <option value="">Note libre (sans type)</option>
+          <option value="">{mots('noteLibre')}</option>
           {TYPES_NOTE.map((x) => (
             <option key={x.cle} value={x.cle}>{x.libelle}</option>
           ))}
@@ -436,9 +431,7 @@ function FormulaireNote({
 
         {t?.agent && (
           <>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              Agent concerné
-            </label>
+            <label className="mb-1 block text-sm font-medium text-slate-700">{mots('agentConcerne')}</label>
             <select
               value={agent}
               onChange={(e) => setAgent(e.target.value)}
@@ -456,21 +449,19 @@ function FormulaireNote({
 
         {t?.remplacant && (
           <>
-            <label className="mb-1 block text-sm font-medium text-slate-700">
-              Qui tient le poste à sa place
-            </label>
+            <label className="mb-1 block text-sm font-medium text-slate-700">{mots('quiTientLePoste')}</label>
             <select
               value={tenuPar}
               onChange={(e) => setTenuPar(e.target.value)}
               className="mb-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               <option value="">— Personne pour l’instant —</option>
-              <optgroup label="Personnel">
+              <optgroup label={mots('personnel')}>
                 {(employes.data ?? []).filter((e) => !e.date_sortie).map((e) => (
                   <option key={e.id} value={`emp:${e.id}`}>{e.nom_prenom}</option>
                 ))}
               </optgroup>
-              <optgroup label="Remplaçants">
+              <optgroup label={mots('remplacants')}>
                 {(remplacants.data ?? []).map((r) => (
                   <option key={r.id} value={`rem:${r.id}`}>{r.nom_prenom}</option>
                 ))}
@@ -485,19 +476,13 @@ function FormulaireNote({
 
         {t?.legalisations && (
           <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <p className="mb-2 text-xs font-medium text-slate-600">
-              Ce que l’agent a fait légaliser
-            </p>
+            <p className="mb-2 text-xs font-medium text-slate-600">{mots('faitLegaliser')}</p>
             <label className="mb-1.5 flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={solde}
-                     onChange={(e) => setSolde(e.target.checked)} className="size-4" />
-              Solde de compte légalisé
-            </label>
+                     onChange={(e) => setSolde(e.target.checked)} className="size-4" />{mots('soldeLegalise')}</label>
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={demissionLeg}
-                     onChange={(e) => setDemissionLeg(e.target.checked)} className="size-4" />
-              Démission légalisée
-            </label>
+                     onChange={(e) => setDemissionLeg(e.target.checked)} className="size-4" />{mots('demissionLegalisee')}</label>
           </div>
         )}
 
@@ -516,17 +501,17 @@ function FormulaireNote({
         )}
 
         <label className="mb-1 block text-sm font-medium text-slate-700">
-          Titre {t ? <span className="text-slate-400">(facultatif)</span> : null}
+          {mots('titre')} {t ? <span className="text-slate-400">({mots('facultatif')})</span> : null}
         </label>
         <input
           value={titre}
           onChange={(e) => setTitre(e.target.value)}
-          placeholder="facultatif"
+          placeholder={mots('facultatif')}
           className="mb-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
 
         <label className="mb-1 block text-sm font-medium text-slate-700">
-          Note écrite {t ? <span className="text-slate-400">(facultatif)</span> : null}
+          {mots('noteEcrite')} {t ? <span className="text-slate-400">({mots('facultatif')})</span> : null}
         </label>
         <textarea
           value={texte}
@@ -546,9 +531,7 @@ function FormulaireNote({
           <button
             onClick={onClose}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Annuler
-          </button>
+          >{mots('annuler')}</button>
           <button
             onClick={() => enregistrer.mutate()}
             disabled={(!texte.trim() && !type) || enregistrer.isPending}

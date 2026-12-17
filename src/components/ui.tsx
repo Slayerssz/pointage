@@ -1,3 +1,4 @@
+import { mot, langueDuPoste } from '../lib/mots'
 import { useEffect, useState, type ReactNode } from 'react'
 import { frappeAcceptable } from '../lib/nombreSaisi'
 
@@ -130,7 +131,9 @@ export function DateInputFr({
         onBlur={handleBlur}
         className={`${className ?? ''} ${invalid ? '!border-red-400' : ''}`}
       />
-      {invalid && <p className="mt-1 text-xs text-red-600">Date invalide — format jj/mm/aaaa</p>}
+      {invalid && (
+        <p className="mt-1 text-xs text-red-600">{mot('dateInvalide', langueDuPoste())}</p>
+      )}
     </div>
   )
 }

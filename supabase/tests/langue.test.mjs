@@ -6,7 +6,7 @@
  * sait plus s'il a mal lu ou si l'écran est cassé. Ces essais
  * cherchent donc les trous.
  */
-import { mot } from '../../src/lib/mots.ts'
+import { mot, REFUS_CONNUS, refusTraduit } from '../../src/lib/mots.ts'
 import fs from 'node:fs'
 
 let total = 0, echecs = 0
@@ -60,11 +60,26 @@ for (const p of ['saisir_presence', 'remarque', 'planifier', 'proposer_salaire',
 section('Les écrans ne gardent pas de français en dur')
 // On ne cherche pas la perfection : on cherche les PHRASES oubliées,
 // celles qu'on lirait en français au milieu d'une page arabe.
-const ecrans = fs.readdirSync('src/pages/superviseur').filter((f) => f.endsWith('.tsx'))
-ok('les écrans du superviseur sont là', ecrans.length >= 6, ecrans.join(', '))
+/* LE SUPERVISEUR NE RESTE PAS DANS SON DOSSIER. Il passe par la page
+   de connexion, les notes, le garde-fou et les champs communs : un
+   contrôle qui ne lit que « pages/superviseur » déclare la traduction
+   finie alors qu'il reste du français sur la moitié de son chemin. */
+const PARTAGES = [
+  'src/pages/LoginPage.tsx',
+  'src/pages/NotesPage.tsx',
+  'src/components/GardeFou.tsx',
+]
+const ecrans = [
+  ...fs.readdirSync('src/pages/superviseur')
+    .filter((f) => f.endsWith('.tsx')).map((f) => `src/pages/superviseur/${f}`),
+  ...PARTAGES.filter((f) => fs.existsSync(f)),
+]
+ok('les écrans du superviseur sont là', ecrans.length >= 6, String(ecrans.length))
+ok('les écrans partagés sont lus aussi : il y passe',
+   PARTAGES.every((f) => ecrans.includes(f)), PARTAGES.join(', '))
 const oublis = []
 for (const f of ecrans) {
-  const code = fs.readFileSync(`src/pages/superviseur/${f}`, 'utf8')
+  const code = fs.readFileSync(f, 'utf8')
   // Du texte entre balises, hors commentaires et hors accolades.
   for (const m of code.matchAll(/>\s*([A-ZÀ-ÿ][a-zà-ÿ’' ]{12,})\s*</g)) {
     const t = m[1].trim()
@@ -87,7 +102,7 @@ const MOTS_SEULS = [
 ]
 const seuls = []
 for (const f of ecrans) {
-  const code = fs.readFileSync(`src/pages/superviseur/${f}`, 'utf8')
+  const code = fs.readFileSync(f, 'utf8')
   for (const m of code.matchAll(/>\s*([^<>{}\n]{2,40}?)\s*</g)) {
     const t = m[1].trim()
     if (MOTS_SEULS.includes(t)) seuls.push(`${f}: « ${t} »`)
@@ -95,6 +110,77 @@ for (const f of ecrans) {
 }
 ok('aucun bouton ne garde son mot français', seuls.length === 0,
    seuls.slice(0, 5).join(' | '))
+
+section('Aucun refus de la base n’arrive au superviseur en français')
+{
+  /* CE QUE LA BASE REFUSE EST ÉCRIT EN FRANÇAIS, et ressort tel quel à
+     l'écran. On relit donc les blocs SQL, on suit ce qu'un superviseur
+     peut appeler, et l'on exige une traduction pour chaque refus qu'il
+     peut déclencher. Un bloc ajouté demain avec un nouveau refus fait
+     rougir cet essai : c'est tout son intérêt. */
+  const blocs = fs.readdirSync('supabase/mise_a_jour')
+    .filter((f) => /^BLOC_\d+.*\.sql$/.test(f))
+    .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]))
+
+  const corps = new Map()
+  for (const f of blocs) {
+    const sql = fs.readFileSync(`supabase/mise_a_jour/${f}`, 'utf8')
+    const rx = /create (?:or replace )?function\s+(?:public\.)?([a-z_]+)\s*\(/gi
+    for (let m; (m = rx.exec(sql)); ) {
+      let fin = sql.indexOf('$$;', m.index + m[0].length)
+      if (fin < 0) fin = m.index + m[0].length + 6000
+      corps.set(m[1], sql.slice(m.index, fin))
+    }
+  }
+
+  // Ce que l'écran du superviseur appelle réellement.
+  const appels = new Set()
+  const fichiers = [
+    ...fs.readdirSync('src/pages/superviseur').map((f) => `src/pages/superviseur/${f}`),
+    'src/lib/superviseur.ts', 'src/pages/NotesPage.tsx',
+  ].filter((f) => fs.existsSync(f) && /\.tsx?$/.test(f))
+  for (const f of fichiers) {
+    const src = fs.readFileSync(f, 'utf8')
+    for (const m of src.matchAll(/rpc\('([a-z_]+)'/g)) appels.add(m[1])
+  }
+  ok('on a bien retrouvé ce que le superviseur appelle', appels.size >= 20,
+     `${appels.size} fonctions`)
+
+  // Les gardes appelées depuis ces fonctions refusent elles aussi.
+  const vus = new Set(), aVoir = [...appels], refus = new Set()
+  while (aVoir.length) {
+    const n = aVoir.pop()
+    if (vus.has(n)) continue
+    vus.add(n)
+    const c = corps.get(n)
+    if (!c) continue
+    for (const m of c.matchAll(/raise exception '((?:[^']|'')+)'/g)) {
+      refus.add(m[1].replace(/''/g, "'"))
+    }
+    for (const m of c.matchAll(/\b(exiger_[a-z_]+|peut_voir_societe|site_confie[a-z_]*)\s*\(/g)) {
+      if (!vus.has(m[1])) aVoir.push(m[1])
+    }
+  }
+  ok('on a bien retrouvé les refus', refus.size >= 30, `${refus.size} refus`)
+
+  const net = (v) => v.replace(/['’]/g, '’').trim()
+  const connus = new Set(REFUS_CONNUS.map(net))
+  const orphelins = [...refus].filter((r) => !connus.has(net(r)))
+  ok('chaque refus atteignable est traduit en arabe', orphelins.length === 0,
+     orphelins.slice(0, 4).join(' | '))
+
+  // Et la traduction REND vraiment de l'arabe, valeurs comprises.
+  ok('un refus simple est rendu en arabe',
+     refusTraduit('Agent introuvable.', 'ar') === 'العون غير موجود.',
+     refusTraduit('Agent introuvable.', 'ar'))
+  const avecValeur = refusTraduit('Le mois de 3/2026 est clôturé : demandez sa réouverture.', 'ar')
+  ok('le refus à trous reporte ses valeurs',
+     avecValeur.includes('3') && avecValeur.includes('2026') && !/[a-z]/i.test(avecValeur),
+     avecValeur)
+  ok('le français reste du français', refusTraduit('Agent introuvable.', 'fr') === 'Agent introuvable.')
+  ok('un refus inconnu ressort au lieu de disparaître',
+     refusTraduit('Panne inédite.', 'ar') === 'Panne inédite.')
+}
 
 section('Les modèles de documents ne gardent rien de daté')
 {

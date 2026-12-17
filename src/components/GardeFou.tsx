@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { messageErreur } from '../lib/erreurBase'
+import { mot, langueDuPoste } from '../lib/mots'
 
 /**
  * LE GARDE-FOU.
@@ -61,13 +62,19 @@ export default class GardeFou extends Component<
 
     const brut = detailBrut(this.state.erreur)
     const lisible = messageErreur(this.state.erreur)
+    /* UNE CLASSE NE PEUT PAS TENIR DE HOOK, et de toute façon on vient
+       de tomber en panne : interroger la base pour savoir dans quelle
+       langue s'excuser serait le plus sûr moyen de ne rien afficher.
+       La langue vient donc du poste, qui la garde en clair. */
+    const l = langueDuPoste()
+    const t = (cle: string) => mot(cle, l)
 
     return (
       <div className="mx-auto max-w-xl rounded-2xl border border-red-200 bg-red-50 p-6">
         <p className="text-sm font-semibold text-red-900">
           {this.props.nom
             ? `« ${this.props.nom} » n’a pas pu s’afficher.`
-            : 'Cette partie n’a pas pu s’afficher.'}
+            : t('pannePartie')}
         </p>
 
         {/* LA CAUSE, en français, à la même enseigne que le reste. */}
@@ -75,18 +82,15 @@ export default class GardeFou extends Component<
 
         {this.state.ou && (
           <p className="mt-1 text-xs text-red-700">
-            Panne survenue dans <span className="font-mono">{this.state.ou}</span>.
+            {t('panneDans')} <span className="font-mono">{this.state.ou}</span>.
           </p>
         )}
 
-        <p className="mt-3 text-sm text-red-800">
-          Le reste du logiciel fonctionne : vous pouvez changer de section sans
-          fermer l’application.
-        </p>
+        <p className="mt-3 text-sm text-red-800">{t('panneReste')}</p>
 
         <details className="mt-3">
           <summary className="cursor-pointer text-xs font-medium text-red-800">
-            Détail technique
+            {t('detailTechnique')}
           </summary>
           <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-white/70 px-3 py-2 text-left font-mono text-[11px] leading-snug break-words whitespace-pre-wrap text-red-900">
             {brut}
@@ -98,7 +102,7 @@ export default class GardeFou extends Component<
             onClick={() => this.setState({ erreur: null, ou: null, copie: false })}
             className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
           >
-            Réessayer
+            {t('reessayer')}
           </button>
           {/* De quoi envoyer la panne à quelqu'un qui peut la réparer. */}
           <button
@@ -109,7 +113,7 @@ export default class GardeFou extends Component<
             }}
             className="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-800"
           >
-            {this.state.copie ? 'Copié' : 'Copier le détail'}
+            {this.state.copie ? t('copie') : t('copierDetail')}
           </button>
         </div>
       </div>

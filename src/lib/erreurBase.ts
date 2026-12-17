@@ -1,3 +1,4 @@
+import { mot, langueDuPoste, refusTraduit } from './mots'
 /**
  * TRADUIRE UN REFUS DE LA BASE EN PHRASE UTILE.
  *
@@ -112,8 +113,12 @@ export function messageErreur(e: ErreurBase | Error | null | undefined): string 
 
   // Un refus de droit : dire que c'est un droit, pas une panne.
   if (code === '42501' || /row-level security|permission denied/i.test(brut)) {
-    return 'Votre compte n’a pas le droit de lire ceci sur cette société.'
+    return mot('droitRefuse', langueDuPoste())
   }
 
-  return brut
+  /* LE REFUS VIENT DE LA BASE, ÉCRIT EN FRANÇAIS, et c'est au moment
+     précis où quelqu'un a besoin de comprendre ce qu'on lui refuse.
+     On le traduit avant de le rendre ; celui qu'on ne reconnaît pas
+     ressort en français — diminué, jamais perdu. */
+  return refusTraduit(brut, langueDuPoste())
 }
