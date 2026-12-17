@@ -1,3 +1,4 @@
+import { poigneeDe } from '../lib/poignee'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -56,7 +57,17 @@ function joursTravailles(jours: Map<string, DayPointage> | undefined): number {
   return total
 }
 
-/** La case d'où part la recopie, et la lettre qu'elle porte. */
+/**
+ * LA CASE D'OÙ PART LA POIGNÉE.
+ *
+ * Elle portait toujours une lettre : on tirait pour la recopier. Mais
+ * une case VIDE a elle aussi quelque chose à dire — « que toutes
+ * celles-là soient vides comme moi ». Effacer trente journées une par
+ * une, menu après menu, prenait dix minutes ; c'est le geste qu'on
+ * fait quand on s'est trompé de ligne, c'est-à-dire au pire moment.
+ *
+ * « type » vide signifie donc : VIDER, et non recopier.
+ */
 interface Source { empId: string; date: string; type: string }
 /** Les quatre coins de ce que la poignée a couvert, en indices. */
 interface Etendue { l0: number; c0: number; l1: number; c1: number }
@@ -293,7 +304,12 @@ export default function PointageMois({
     const l0 = Math.min(zone.l0, zone.l1); const l1 = Math.max(zone.l0, zone.l1)
     const c0 = Math.min(zone.c0, zone.c1); const c1 = Math.max(zone.c0, zone.c1)
 
-    const aFaire: { employee_id: string; date: string }[] = []
+    /* VIDER OU RECOPIER : le même geste, le résultat inverse. On ne
+       vide que ce qui porte quelque chose, et jamais une journée
+       verrouillée — la base refuserait, mais autant ne pas la
+       déranger trente fois pour rien. */
+    const vider = src.type === ''
+    const aFaire: { employee_id: string; date: string; pointageId?: string }[] = []
     for (let l = l0; l <= l1; l++) {
       const emp = lignes[l]
       if (!emp) continue
@@ -304,7 +320,14 @@ export default function PointageMois({
         if (d > today) continue                               // pas l'avenir
         if (emp.date_sortie && d > emp.date_sortie) continue  // plus là
         if (emp.date_embauche && d < emp.date_embauche) continue // pas encore là
-        aFaire.push({ employee_id: emp.id, date: d })
+        if (vider) {
+          // Rien à effacer dans une case déjà vide.
+          const pt = pointages.data?.get(emp.id)?.get(d)
+          if (!pt?.id) continue
+          aFaire.push({ employee_id: emp.id, date: d, pointageId: pt.id })
+        } else {
+          aFaire.push({ employee_id: emp.id, date: d })
+        }
       }
     }
     if (aFaire.length === 0) return
@@ -312,9 +335,11 @@ export default function PointageMois({
     setRecopie({ faits: 0, total: aFaire.length })
     let faits = 0
     for (const cible of aFaire) {
-      const { error } = await supabase.rpc('marquer_present', {
-        p_employee_id: cible.employee_id, p_date: cible.date, p_type: src.type,
-      })
+      const { error } = vider
+        ? await supabase.rpc('supprimer_pointage', { p_pointage_id: cible.pointageId })
+        : await supabase.rpc('marquer_present', {
+            p_employee_id: cible.employee_id, p_date: cible.date, p_type: src.type,
+          })
       // Un refus de la base — mois clôturé, droit manquant — arrête
       // tout : insister trente fois donnerait trente fois la même
       // erreur. Ce qui est déjà posé reste posé.
@@ -534,15 +559,21 @@ export default function PointageMois({
                             setEtendue((e) => (e ? { ...e, l1: iLigne, c1: iJour } : e))
                             return
                           }
-                          // Une case vide, à venir, ou d'après la sortie
-                          // n'a rien à recopier : pas de poignée.
+                          /* UNE CASE VIDE A LA POIGNÉE AUSSI : elle
+                             ne recopie rien, elle VIDE. La règle vit
+                             à part, dans « poignee.ts », pour qu'on
+                             puisse l'éprouver sans navigateur. */
                           const pt = empDays?.get(d)
-                          const recopiable = pt?.status === 'validated'
-                            && Boolean(pt.type_garde)
-                            && d <= today
-                            && !(emp.date_sortie && d > emp.date_sortie)
-                          setSurvol(recopiable
-                            ? { empId: emp.id, date: d, type: String(pt!.type_garde) }
+                          const p = poigneeDe({
+                            jour: d,
+                            typeGarde: pt?.type_garde,
+                            statut: pt?.status,
+                            dateSortie: emp.date_sortie,
+                            dateEmbauche: emp.date_embauche,
+                          }, today)
+                          setSurvol(p
+                            ? { empId: emp.id, date: d,
+                                type: p.quoi === 'recopier' ? p.type : '' }
                             : null)
                         }}
                         title={ferieDe(d)}
@@ -582,8 +613,10 @@ export default function PointageMois({
                           || (source?.empId === emp.id && source.date === d)) && (
                           <span
                             role="presentation"
-                            title={`Tirer pour recopier « ${
-                              (survol ?? source)!.type} » sur les cases voisines`}
+                            title={(survol ?? source)!.type
+                              ? `Tirer pour recopier « ${(survol ?? source)!.type
+                                } » sur les cases voisines`
+                              : 'Tirer pour VIDER les cases voisines'}
                             onMouseDown={(ev) => {
                               ev.preventDefault()
                               ev.stopPropagation()
@@ -593,7 +626,13 @@ export default function PointageMois({
                               tirage.current = true
                               setEtendue({ l0: iLigne, c0: iJour, l1: iLigne, c1: iJour })
                             }}
-                            className="absolute -right-0.5 -bottom-0.5 z-10 h-2.5 w-2.5 cursor-crosshair rounded-[2px] border border-white bg-emerald-600"
+                            /* ROUGE POUR VIDER, VERT POUR RECOPIER.
+                               Le geste est le même et le résultat est
+                               l'inverse : la couleur doit prévenir
+                               AVANT qu'on tire, pas après. */
+                            className={`absolute -right-0.5 -bottom-0.5 z-10 h-2.5 w-2.5 cursor-crosshair rounded-[2px] border border-white ${
+                              (survol ?? source)!.type ? 'bg-emerald-600' : 'bg-red-500'
+                            }`}
                           />
                         )}
                       </td>
