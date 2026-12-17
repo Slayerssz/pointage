@@ -6284,6 +6284,87 @@ await refuse('le bureau ne touche pas aux taux de paie',
 await connecte(admin)
 await reussit(`select public.regler_heures_sup($1, true, 0, 0)`, [socHS])
 
+section('Le net à payer, le samedi, et la majoration au-delà du plafond')
+
+await connecte(admin)
+const soc97 = (await q1(`select id from public.companies limit 1`)).id
+
+/* LA FORMULE DU RYTHME VIT EN BASE, et l'écran l'appelle : deux
+   calculs du même total finissent toujours par diverger, et c'est
+   l'agent qui s'en aperçoit le premier. */
+ok('8 h × 5,5 j donne les 191 heures du mois légal',
+   Math.round(num((await q1(
+     `select public.heures_du_rythme(8, 5.5) h`)).h)) === 191,
+   String((await q1(`select public.heures_du_rythme(8, 5.5) h`)).h))
+
+/* LE SAMEDI COMPTE POUR UN JOUR dans « jours par semaine » : six
+   jours dont un samedi de 6,25 h, c'est cinq jours pleins plus lui. */
+const sam = num((await q1(
+  `select public.heures_du_rythme(8, 6, true, 6.25) h`)).h)
+ok('un samedi à 6,25 h remplace le huitième jour',
+   Math.abs(sam - Math.round((5 * 8 + 6.25) * 52 / 12 * 100) / 100) < 0.01, String(sam))
+ok('… et désactivé, on revient au rythme ordinaire',
+   Math.abs(num((await q1(`select public.heures_du_rythme(8, 6, false, 6.25) h`)).h)
+            - num((await q1(`select public.heures_du_rythme(8, 6) h`)).h)) < 0.01)
+
+/* DU TOTAL AU NET, D'UN SEUL TENANT. Sous le plafond, rien n'est
+   majoré ; au-dessus, seules les heures en trop le sont. */
+const p191 = await q1(`select * from public.paie_depuis_heures(191, 191, 17.92, 4.48, 2.26, 25)`)
+ok('sous le plafond, aucune heure supplémentaire',
+   num(p191.heures_sup) === 0 && Math.abs(num(p191.brut) - 3422.72) < 0.01,
+   JSON.stringify(p191))
+ok('… et le net est le brut moins les deux retenues',
+   Math.abs(num(p191.net) - (num(p191.brut) - num(p191.cnss) - num(p191.amo))) < 0.01)
+
+const p199 = await q1(`select * from public.paie_depuis_heures(199, 191, 17.92, 4.48, 2.26, 25)`)
+ok('au-delà, seules les heures en trop sont majorées',
+   num(p199.heures_normales) === 191 && num(p199.heures_sup) === 8,
+   JSON.stringify(p199))
+ok('… 8 h à +25 % font 179,20 de plus que 191 h seules',
+   Math.abs(num(p199.brut) - (3422.72 + 8 * 17.92 * 1.25)) < 0.01, String(p199.brut))
+ok('… et les retenues portent sur le brut entier',
+   Math.abs(num(p199.cnss) - Math.round(num(p199.brut) * 4.48) / 100) < 0.02,
+   `${p199.cnss} pour ${p199.brut}`)
+
+const p0 = await q1(`select * from public.paie_depuis_heures(199, 191, 17.92, 4.48, 2.26, 0)`)
+ok('à 0 %, l’heure au-delà est payée au taux normal',
+   Math.abs(num(p0.brut) - 199 * 17.92) < 0.01, String(p0.brut))
+
+/* LE SIMULATEUR POSE AUSSI LE NET : ce qu'on annonce à l'embauche,
+   c'est ce qu'il touchera, pas ce qui sera déclaré. */
+const x97 = (await q1(
+  `select id from public.employees where company_id = $1 limit 1`, [soc97])).id
+await q1(`select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [x97])
+ok('le simulateur pose le net avec le reste',
+   await reussit(`select public.valider_simulation($1, 8, 5.5, 191, 3422.72, 3194.95)`, [x97]))
+const n97 = await q1(`select salaire s, salaire_net n from public.employees where id=$1`, [x97])
+ok('… les deux salaires sont là',
+   num(n97.s) === 3422.72 && num(n97.n) === 3194.95, JSON.stringify(n97))
+
+/* LE NET NE PEUT PAS DÉPASSER LE BRUT : si cela arrive, les retenues
+   ont été calculées à l'envers, et le bulletin sortirait faux. */
+await refuse('un net supérieur au brut est refusé',
+  `select public.valider_simulation($1, 8, 5.5, 191, 3000, 3500)`, [x97], /dépasser le brut/i)
+await refuse('… un salaire négatif aussi',
+  `select public.valider_simulation($1, 8, 5.5, 191, -1, 0)`, [x97], /négatif/i)
+
+/* ET LE NET NE SE TAPE PAS À LA MAIN, comme les quatre autres. */
+await refuse('le net sort du simulateur, lui aussi',
+  `update public.employees set salaire_net = 9999 where id = $1`, [x97],
+  /sortent du simulateur/i)
+
+/* LE SAMEDI SE RÈGLE, ET VINGT-QUATRE HEURES SONT UN MAXIMUM : un
+   samedi à 62,5 au lieu de 6,25 gonflerait le mois de deux cents
+   heures sans que personne ne regarde le réglage. */
+ok('on règle le samedi',
+   await reussit(`select public.regler_heures_sup($1, true, 0, 0, 25, true, 6.25)`, [soc97]))
+const r97 = await q1(`select samedi_actif a, samedi_heures h, majoration_heures_sup m
+                        from public.parametres_paie where company_id = $1`, [soc97])
+ok('… la valeur et la majoration sont posées',
+   r97.a === true && num(r97.h) === 6.25 && num(r97.m) === 25, JSON.stringify(r97))
+await refuse('un samedi de plus de 24 h est refusé',
+  `select public.regler_heures_sup($1, true, 0, 0, 0, true, 62.5)`, [soc97], /ne peut pas faire/i)
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle

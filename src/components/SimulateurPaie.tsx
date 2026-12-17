@@ -27,7 +27,11 @@ interface Props {
   /** L'agent dont on pose les champs. Absent à la création : on ne
       valide que sur une fiche qui existe déjà. */
   employeeId?: string
-  onValide?: () => void
+  /** Ce que le simulateur vient de poser : l'écran s'en sert pour
+      remplir les cinq champs sans attendre un aller-retour en base. */
+  onValide?: (pose: {
+    brut: number; net: number; heures: number; nbH: number; nbJ: number
+  }) => void
 }
 
 interface Taux {
@@ -35,6 +39,11 @@ interface Taux {
   taux_cnss: number
   taux_amo: number
   plafond_heures: number
+  /** La majoration des heures AU-DELÀ du plafond, en pour-cent. */
+  majoration_heures_sup: number
+  /** Le samedi suit-il ses propres heures ? */
+  samedi_actif: boolean
+  samedi_heures: number
 }
 
 const dh = (n: number) =>
@@ -50,13 +59,16 @@ export default function SimulateurPaie({
     queryFn: async () => {
       const { data, error } = await supabase
         .from('parametres_paie')
-        .select('smig_horaire, taux_cnss, taux_amo, plafond_heures')
+        .select('smig_horaire, taux_cnss, taux_amo, plafond_heures, '
+              + 'majoration_heures_sup, samedi_actif, samedi_heures')
         .eq('company_id', companyId)
         .maybeSingle()
       if (error) throw error
-      return (data ?? {
+      const defauts: Taux = {
         smig_horaire: 17.92, taux_cnss: 4.48, taux_amo: 2.26, plafond_heures: 191,
-      }) as Taux
+        majoration_heures_sup: 0, samedi_actif: false, samedi_heures: 0,
+      }
+      return data ? { ...defauts, ...(data as Partial<Taux>) } : defauts
     },
   })
 
@@ -64,6 +76,15 @@ export default function SimulateurPaie({
   const [h, setH] = useState('')
   const [j, setJ] = useState('')
   const [total, setTotal] = useState('')
+  /* La majoration se modifie ici sans rien enregistrer, comme le taux
+     horaire : on essaie « et si on payait 25 % de plus ? » sans
+     toucher aux paramètres de la société. */
+  const [mj, setMj] = useState('')
+
+  /** Vider le simulateur : après une validation, il ne doit plus
+      rien proposer — sinon on revalide par mégarde les chiffres
+      d'avant, en croyant poser les nouveaux. */
+  const vider = () => { setSh(''); setH(''); setJ(''); setTotal(''); setMj('') }
 
   const t = parametres.data
   const nombre = (v: string, defaut: number) => {
@@ -76,25 +97,36 @@ export default function SimulateurPaie({
     const smigH = nombre(sh, Number(t.smig_horaire))
     const plafond = Number(t.plafond_heures) || 191
 
-    /* LES TROIS FAÇONS, dans le même ordre qu'à la paie : un total
-       donné à la main, sinon le rythme (heures/jour × jours/semaine
-       × 52 ÷ 12, arrondi à l'heure entière). Et toujours le plafond
-       en dernier. */
+    /* DEUX FAÇONS DE TROUVER LE TOTAL : un total donné à la main, ou
+       le rythme. Le samedi, quand il a ses propres heures, remplace
+       le dernier jour de la semaine. */
     const nbH = nombre(h, Number(heuresParJour.replace(',', '.')) || 8)
     const nbJ = nombre(j, Number(jours.replace(',', '.')) || 5.5)
     const saisi = total.trim() ? nombre(total, 0) : null
-    const parRythme = Math.round(nbH * nbJ * 52 / 12)
-    const heures = Math.min(saisi ?? parRythme, plafond)
+    const semaine = t.samedi_actif && Number(t.samedi_heures) > 0 && nbJ >= 1
+      ? Math.max(nbJ - 1, 0) * nbH + Number(t.samedi_heures)
+      : nbJ * nbH
+    const parRythme = Math.round(semaine * 52 / 12 * 100) / 100
+    const heures = saisi ?? parRythme
 
-    const brut = Math.round(heures * smigH * 100) / 100
+    /* LE PLAFOND NE COUPE PLUS : IL SÉPARE. Les heures jusqu'au
+       plafond sont au taux normal, celles au-delà sont majorées.
+       Avant, tout ce qui dépassait était simplement jeté — et l'agent
+       qui avait fait 199 heures en voyait payer 191. */
+    const maj = nombre(mj, Number(t.majoration_heures_sup) || 0)
+    const hNormales = Math.min(heures, plafond)
+    const hSup = Math.max(heures - plafond, 0)
+    const brut = Math.round(
+      (hNormales * smigH + hSup * smigH * (1 + maj / 100)) * 100) / 100
     // Chaque retenue arrondie AVANT la soustraction : c'est ainsi
     // qu'elles se déclarent, et c'est ce qui donne les centimes justes.
     const cnss = Math.round(brut * Number(t.taux_cnss)) / 100
     const amo = Math.round(brut * Number(t.taux_amo)) / 100
     return { brut, cnss, amo, net: Math.round((brut - cnss - amo) * 100) / 100,
-             heures, smigH, plafond, nbH, nbJ,
-             plafonne: (saisi ?? parRythme) > plafond }
-  }, [t, mode, sh, h, j, total, heuresParJour, jours])
+             heures, smigH, plafond, nbH, nbJ, hNormales, hSup, maj,
+             samedi: t.samedi_actif && Number(t.samedi_heures) > 0
+               ? Number(t.samedi_heures) : null }
+  }, [t, mode, sh, h, j, total, mj, heuresParJour, jours])
 
   const valider = useMutation({
     mutationFn: async () => {
@@ -105,10 +137,21 @@ export default function SimulateurPaie({
         p_jours_par_semaine: calcul.nbJ,
         p_heures_mensuelles: calcul.heures,
         p_salaire_brut: calcul.brut,
+        p_salaire_net: calcul.net,
       })
       if (error) throw error
+      return { brut: calcul.brut, net: calcul.net, heures: calcul.heures,
+               nbH: calcul.nbH, nbJ: calcul.nbJ }
     },
-    onSuccess: () => { setConfirme(true); onValide?.() },
+    /* ON RESTE DANS LA FENÊTRE. Elle se fermait, et l'on ne voyait
+       jamais le résultat de ce qu'on venait de valider : il fallait
+       rouvrir la fiche pour vérifier. Les cinq champs se remplissent
+       sous les yeux, et le simulateur se vide. */
+    onSuccess: (pose) => {
+      setConfirme(true)
+      vider()
+      if (pose) onValide?.(pose)
+    },
   })
 
   if (mode === 'mois') {
@@ -126,7 +169,7 @@ export default function SimulateurPaie({
         Simulateur de paie
       </p>
 
-      <div className="grid gap-2 sm:grid-cols-4">
+      <div className="grid gap-2 sm:grid-cols-5">
         <label className="text-xs text-slate-600">
           Heures / jour
           <input
@@ -159,6 +202,15 @@ export default function SimulateurPaie({
             className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
           />
         </label>
+        <label className="text-xs text-slate-600">
+          Majoration (%)
+          <input
+            value={mj} onChange={(e) => setMj(e.target.value)}
+            placeholder={t ? String(t.majoration_heures_sup) : '0'}
+            title="S'applique aux heures au-delà du plafond. Vient des Paramètres de paie."
+            className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+          />
+        </label>
       </div>
 
       {/* VALIDER : le simulateur pose les quatre champs de la fiche.
@@ -176,8 +228,8 @@ export default function SimulateurPaie({
             Valider
           </button>
           <span className="text-xs text-slate-500">
-            Écrit le salaire brut, les heures par jour, les heures mensuelles et les
-            jours par semaine sur la fiche.
+            Écrit le net, le brut, les heures par jour, les jours par semaine et le
+            total mensuel sur la fiche. Le simulateur se vide ensuite.
           </span>
           {confirme && (
             <span className="text-xs font-medium text-emerald-700">Enregistré.</span>
@@ -213,12 +265,20 @@ export default function SimulateurPaie({
             </div>
           </dl>
           <p className="mt-2 text-[11px] text-slate-500">
-            {dh(calcul.heures)} h × {dh(calcul.smigH)} DH
-            {calcul.plafonne && (
-              <span className="text-amber-700">
-                {' '}· ramené au plafond de {calcul.plafond} h — au-delà, c’est de
-                l’heure supplémentaire, qui ne se paie pas ici
-              </span>
+            {calcul.hSup > 0 ? (
+              <>
+                {dh(calcul.hNormales)} h × {dh(calcul.smigH)} DH
+                {' + '}
+                <span className="font-medium text-amber-700">
+                  {dh(calcul.hSup)} h supplémentaires
+                  {calcul.maj > 0 ? ` majorées de ${dh(calcul.maj)} %` : ' au taux normal'}
+                </span>
+              </>
+            ) : (
+              <>{dh(calcul.heures)} h × {dh(calcul.smigH)} DH</>
+            )}
+            {calcul.samedi != null && (
+              <> · samedi compté {dh(calcul.samedi)} h</>
             )}
             {' '}· les taux modifiés ici ne sont pas enregistrés.
           </p>

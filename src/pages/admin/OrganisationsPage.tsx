@@ -184,6 +184,16 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
   const [heuresSup, setHeuresSup] = useState(true)
   const [majDouble, setMajDouble] = useState('0')
   const [majRepos, setMajRepos] = useState('0')
+  /* LA MAJORATION DES HEURES AU-DELÀ DU PLAFOND. Elle ne se confond
+     pas avec celles des gardes doubles : celle-ci porte sur les
+     HEURES qui dépassent le total mensuel de l'agent, quelle que
+     soit la lettre du jour. */
+  const [majSup, setMajSup] = useState('0')
+  /* LE SAMEDI. Beaucoup de sites ferment tôt ce jour-là : six heures
+     un quart, pas huit. On trichait sur les jours par semaine pour
+     retomber sur le bon total. */
+  const [samediActif, setSamediActif] = useState(false)
+  const [samediHeures, setSamediHeures] = useState('')
   const [initialise, setInitialise] = useState(false)
 
   if (p && !initialise) {
@@ -194,6 +204,9 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
     setHeuresSup(p.heures_sup_actives !== false)
     setMajDouble(String(p.majoration_double ?? 0))
     setMajRepos(String(p.majoration_repos_travaille ?? 0))
+    setMajSup(String(p.majoration_heures_sup ?? 0))
+    setSamediActif(p.samedi_actif === true)
+    setSamediHeures(p.samedi_heures != null ? String(p.samedi_heures) : '')
     setInitialise(true)
   }
 
@@ -218,11 +231,20 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
       if (Number(d) < 0 || Number(r) < 0) {
         throw new Error('Une majoration ne peut pas être négative.')
       }
+      const sup = majSup.replace(',', '.')
+      const sam = samediHeures.replace(',', '.')
+      if (Number(sup) < 0) throw new Error('Une majoration ne peut pas être négative.')
+      if (samediActif && (!sam.trim() || Number(sam) <= 0)) {
+        throw new Error('Dites combien d’heures fait un samedi, ou désactivez l’option.')
+      }
       const { error: e2 } = await supabase.rpc('regler_heures_sup', {
         p_company: company.id,
         p_actives: heuresSup,
         p_majoration_double: Number(d) || 0,
         p_majoration_repos: Number(r) || 0,
+        p_majoration_sup: Number(sup) || 0,
+        p_samedi_actif: samediActif,
+        p_samedi_heures: samediActif ? Number(sam) || 0 : 0,
       })
       if (e2) throw e2
     },
@@ -283,6 +305,23 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
 
             {heuresSup && (
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {/* CELLE-CI EST LA PRINCIPALE : elle porte sur les
+                    HEURES au-delà du total mensuel de l'agent, quelle
+                    que soit la lettre du jour. Les deux suivantes ne
+                    concernent que les journées XX et RT. */}
+                <label className="block sm:col-span-2">
+                  <span className="mb-1 block text-sm font-medium text-slate-700">
+                    Majoration — heures au-delà du plafond (%)
+                  </span>
+                  <input type="number" min="0" max="300" step="5" value={majSup}
+                         onChange={(e) => setMajSup(e.target.value)}
+                         className={inputCls} />
+                  <span className="mt-1 block text-xs text-slate-500">
+                    S’applique à chaque heure travaillée au-delà du total mensuel
+                    fixé pour l’agent. En dessous, tout est au taux normal.
+                  </span>
+                </label>
+
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium text-slate-700">
                     Majoration — garde double (%)
@@ -302,13 +341,55 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
               </div>
             )}
 
-            {heuresSup && Number(majDouble.replace(',', '.')) === 0
+            {heuresSup && Number(majSup.replace(',', '.')) === 0
+              && Number(majDouble.replace(',', '.')) === 0
               && Number(majRepos.replace(',', '.')) === 0 && (
               <p className="mt-2 text-xs text-amber-700">
                 À 0 %, l’heure supplémentaire est payée au <strong>taux normal</strong>.
                 Tapez ici le taux légal quand il sera arrêté — rien n’est décidé
                 à votre place.
               </p>
+            )}
+          </div>
+
+          {/* ──────────────────────────────────────────────────────
+              LES HEURES DU SAMEDI
+              Beaucoup de sites ferment tôt ce jour-là : six heures un
+              quart, pas huit. La formule du rythme ne savait pas le
+              dire, et l'on trichait sur les jours par semaine pour
+              retomber sur le bon total — un chiffre faux qui servait
+              ensuite à tout le reste.
+              ────────────────────────────────────────────────────── */}
+          <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input type="checkbox" checked={samediActif}
+                     onChange={(e) => setSamediActif(e.target.checked)}
+                     className="mt-0.5 h-4 w-4 rounded border-slate-300" />
+              <span>
+                Le samedi a ses propres heures
+                <span className="block text-xs text-slate-500">
+                  Décoché : le samedi suit le rythme ordinaire
+                  (heures par jour × jours par semaine). Ne concerne que
+                  les agents payés à l’heure.
+                </span>
+              </span>
+            </label>
+
+            {samediActif && (
+              <label className="mt-3 block">
+                <span className="mb-1 block text-sm font-medium text-slate-700">
+                  Heures d’un samedi
+                </span>
+                <input type="number" min="0" max="24" step="0.25" value={samediHeures}
+                       onChange={(e) => setSamediHeures(e.target.value)}
+                       placeholder="ex. 6,25" className={inputCls} />
+                {/* RIEN DANS LE NOMBRE NE LE LAISSE VOIR : il faut le dire. */}
+                <span className="mt-1 block text-xs text-amber-700">
+                  Comptez le samedi comme un jour entier dans « jours par semaine ».
+                  Six jours dont un samedi de {samediHeures || '6,25'} h, c’est cinq
+                  jours pleins plus lui.
+                </span>
+              </label>
             )}
           </div>
 

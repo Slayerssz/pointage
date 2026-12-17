@@ -377,7 +377,10 @@ with attendu (numero, bloc, objet, present) as (
   (95, 'Documents importés',           'table documents_importes',
        to_regclass('public.documents_importes') is not null),
   (96, 'Réglage des heures sup.',     'fonction regler_heures_sup',
-       to_regproc('public.regler_heures_sup') is not null)
+       to_regproc('public.regler_heures_sup') is not null),
+  (97, 'Net, samedi, majoration',     'colonne employees.salaire_net',
+       exists (select 1 from information_schema.columns
+                where table_name = 'employees' and column_name = 'salaire_net'))
 )
 select numero,
        bloc,

@@ -88,6 +88,9 @@ export interface Employee {
   /** Photo de profil, chemin dans le bucket « photos ». */
   photo_path: string | null
   date_sortie: string | null
+  /** Le net à payer, posé par le simulateur : ce qu'on annonce à
+      l'embauche, et non ce qui sera déclaré. */
+  salaire_net?: number | null
 }
 
 export type Horaire = 'MATIN' | 'NUIT' | 'JOURNEE'
@@ -155,6 +158,11 @@ export interface ParametresPaie {
   majoration_double?: number
   /** Celle d'un repos travaillé. */
   majoration_repos_travaille?: number
+  /** La majoration des heures AU-DELÀ du total mensuel de l'agent. */
+  majoration_heures_sup?: number
+  /** Le samedi suit-il ses propres heures, au lieu du rythme ? */
+  samedi_actif?: boolean
+  samedi_heures?: number
 }
 
 // --- Contrats ---------------------------------------------------------------

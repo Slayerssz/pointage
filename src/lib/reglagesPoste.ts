@@ -36,6 +36,15 @@ export interface Reglages {
    * coupe, le nouveau les garde.
    */
   explications: boolean
+  /**
+   * LE PANNEAU LATÉRAL, REPLIÉ OU NON.
+   *
+   * Réglage de POSTE, comme la taille du texte : sur un écran de
+   * treize pouces, le tableau du pointage se lit à l'étroit et les
+   * soixante pixels du menu comptent ; sur le grand écran du bureau
+   * on veut les intitulés sous les yeux.
+   */
+  menuReplie: boolean
 }
 
 export const DEFAUTS: Reglages = {
@@ -46,6 +55,7 @@ export const DEFAUTS: Reglages = {
   ecranDepart: '',
   ordreMenu: [],
   explications: true,
+  menuReplie: false,
 }
 
 export const CLE = 'reglages-poste'

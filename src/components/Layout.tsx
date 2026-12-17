@@ -247,7 +247,12 @@ export default function Layout() {
   const { profile, signOut, sessionPerdue, reprendreSession, poste } = useAuth()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
-  const [reglages] = useReglages()
+  const [reglages, poserReglages] = useReglages()
+  /* LE PANNEAU REPLIÉ. Sur un écran de treize pouces, le tableau du
+     pointage se lit à l'étroit et les soixante pixels du menu
+     comptent. Le choix tient au poste, pas au compte : le même
+     utilisateur n'a pas le même écran au bureau et chez lui. */
+  const replie = reglages.menuReplie === true
 
   const { data: company } = useSociete(companyId)
 
@@ -321,8 +326,11 @@ export default function Layout() {
     <NavLink
       key={tab.to}
       to={tab.to}
+      title={replie ? tab.label : undefined}
       className={({ isActive }) =>
-        `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+        `flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition ${
+          replie ? 'justify-center px-2' : 'px-3'
+        } ${
           isActive
             ? 'bg-emerald-600 text-white'
             : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -330,15 +338,19 @@ export default function Layout() {
       }
     >
       {tab.icon}
-      <span>{tab.label}</span>
+      {/* REPLIÉ, IL NE RESTE QUE L'ICÔNE — et l'intitulé passe dans
+          l'infobulle, sinon on cherche la bonne icône au hasard. */}
+      {!replie && <span>{tab.label}</span>}
     </NavLink>
   )
 
   return (
     <div className="flex min-h-screen">
       {/* Sidebar (desktop) */}
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col bg-slate-900 p-4 md:flex">
-        <Link to="/" className="mb-8 flex items-center gap-3 px-1">
+      <aside className={`fixed inset-y-0 left-0 z-20 hidden flex-col bg-slate-900 p-4 transition-[width] duration-200 md:flex ${
+        replie ? 'w-[4.5rem]' : 'w-60'
+      }`}>
+        <Link to="/" className={`mb-8 flex items-center gap-3 px-1 ${replie ? 'justify-center' : ''}`}>
           <svg viewBox="0 0 64 64" className="h-8 w-8 shrink-0">
             <rect width="64" height="64" rx="14" fill="#1e293b" />
             <path
@@ -350,22 +362,51 @@ export default function Layout() {
               strokeLinejoin="round"
             />
           </svg>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">{company?.name ?? '…'}</p>
-            <p className="text-xs text-slate-400">Pointage</p>
-          </div>
+          {!replie && (
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-white">{company?.name ?? '…'}</p>
+              <p className="text-xs text-slate-400">Pointage</p>
+            </div>
+          )}
         </Link>
         <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">{tabs.map(navItem)}</nav>
         <div className="border-t border-slate-800 pt-3">
-          <p className="truncate px-1 text-xs text-slate-400">
-            {profile?.full_name || profile?.username}
-            <span className="ml-1 text-slate-500">({roleLisible(profile?.role)})</span>
-          </p>
+          {/* REPLIER / DÉPLIER. Au-dessus du nom, là où l'on cherche
+              déjà quand on veut se déconnecter. */}
+          <button
+            onClick={() => poserReglages({ menuReplie: !replie })}
+            title={replie ? 'Agrandir le panneau' : 'Réduire le panneau'}
+            aria-label={replie ? 'Agrandir le panneau' : 'Réduire le panneau'}
+            className={`mb-2 flex w-full items-center gap-2 rounded-xl py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white ${
+              replie ? 'justify-center px-2' : 'px-3'
+            }`}
+          >
+            <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0" fill="currentColor">
+              <path d={replie
+                ? 'M7.3 4.3a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 1 1-1.4-1.4L11.6 10 7.3 5.7a1 1 0 0 1 0-1.4z'
+                : 'M12.7 4.3a1 1 0 0 0-1.4 0l-5 5a1 1 0 0 0 0 1.4l5 5a1 1 0 0 0 1.4-1.4L8.4 10l4.3-4.3a1 1 0 0 0 0-1.4z'} />
+            </svg>
+            {!replie && <span>Réduire le panneau</span>}
+          </button>
+
+          {!replie && (
+            <p className="truncate px-1 text-xs text-slate-400">
+              {profile?.full_name || profile?.username}
+              <span className="ml-1 text-slate-500">({roleLisible(profile?.role)})</span>
+            </p>
+          )}
           <button
             onClick={signOut}
-            className="mt-2 w-full rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+            title={replie ? 'Déconnexion' : undefined}
+            className={`mt-2 w-full rounded-xl py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white ${
+              replie ? 'flex justify-center px-2' : 'px-3 text-left'
+            }`}
           >
-            Déconnexion
+            {replie ? (
+              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor">
+                <path d="M3 3h7v2H5v10h5v2H3V3zm9.3 3.3 1.4-1.4 4 4a1 1 0 0 1 0 1.4l-4 4-1.4-1.4L14.6 11H8V9h6.6l-2.3-2.7z" />
+              </svg>
+            ) : 'Déconnexion'}
           </button>
         </div>
       </aside>
@@ -446,7 +487,9 @@ export default function Layout() {
         </div>
       )}
 
-      <main className="min-w-0 flex-1 px-4 pb-24 pt-18 md:ml-60 md:px-8 md:pb-10 md:pt-8">
+      <main className={`min-w-0 flex-1 px-4 pb-24 pt-18 md:px-8 md:pb-10 md:pt-8 transition-[margin] duration-200 ${
+        replie ? 'md:ml-[4.5rem]' : 'md:ml-60'
+      }`}>
         {sessionPerdue && <BandeauSession onReprendre={reprendreSession} />}
         {poste && !poste.autorise && <BandeauPoste mode={poste.mode} />}
         {/* CHAQUE ÉCRAN DANS SON FILET.

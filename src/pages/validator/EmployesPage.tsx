@@ -1,3 +1,4 @@
+import { COLONNES_EMPLOYE, COLONNES_EMPLOYE_SOCLE, colonneManquante } from '../../lib/colonnesEmploye'
 import Explication from '../../components/Explication'
 import { refusMineur, telephoneMarocain } from '../../lib/maroc'
 import ChoixVille from '../../components/ChoixVille'
@@ -160,6 +161,9 @@ export default function EmployesPage() {
   // La liste courte remise au client : nom, C.I.N., n° C.N.S.S., rien d'autre.
   const [listeSimple, setListeSimple] = useState<Employee[] | null>(null)
   const [chargementListe, setChargementListe] = useState(false)
+  /* Retenu une fois pour toutes : inutile de refaire l'aller-retour
+     à chaque impression tant que le bloc n'est pas lancé. */
+  const [sansColonnesNeuves, setSansColonnesNeuves] = useState(false)
   const { data: entreprises } = useQuery({
     queryKey: ['companies'],
     queryFn: async () => {
@@ -201,10 +205,15 @@ export default function EmployesPage() {
     enabled: Boolean(companyId),
     placeholderData: keepPreviousData,
     queryFn: async () => {
+      /* LE LOGICIEL EST DÉPLOYÉ AVANT QUE LE BLOC SQL NE SOIT LANCÉ.
+         Demander une colonne que la base n'a pas encore ne rend pas
+         un champ vide : la requête ENTIÈRE échoue, et c'est la liste
+         des employés qui disparaît. On redemande donc sans. */
+      const bati = (colonnes: string) => {
       let query = supabase
         .from('employees')
         .select(
-          'id, company_id, site_id, matricule, nom_prenom, cin, cnss, date_naissance, date_embauche, qualification, departement, adresse, ville, mode_reglement, telephone, jour_de_repos, jours_travailles, jours_travail, actif, rib, banque, salaire, heures_par_jour, dette, horaire, situation_familiale, nombre_enfants, photo_path, date_sortie',
+          colonnes,
           { count: 'exact' },
         )
         .is('archive_le', null)
@@ -231,9 +240,16 @@ export default function EmployesPage() {
         if (/^\d+$/.test(term)) clauses.push(`matricule.eq.${term}`)
         query = query.or(clauses.join(','))
       }
-      const { data, error, count } = await query
+      return query
+      }
+
+      let { data, error, count } = await bati(COLONNES_EMPLOYE)
+      if (error && colonneManquante(error)) {
+        setSansColonnesNeuves(true)
+        ;({ data, error, count } = await bati(COLONNES_EMPLOYE_SOCLE))
+      }
       if (error) throw error
-      return { rows: data as Employee[], count: count ?? 0 }
+      return { rows: data as unknown as Employee[], count: count ?? 0 }
     },
   })
 
@@ -257,11 +273,14 @@ export default function EmployesPage() {
    *  actuels, et pas seulement ceux de la page affichée. */
   const imprimerSelection = async (cible = setListe) => {
     setChargementListe(true)
+    /* Même précaution qu'au-dessus : si le bloc n'est pas lancé, on
+       imprime sans les colonnes neuves plutôt que rien du tout. */
+    const colonnesListe = sansColonnesNeuves ? COLONNES_EMPLOYE_SOCLE : COLONNES_EMPLOYE
     try {
       let q = supabase
         .from('employees')
         .select(
-          'id, company_id, site_id, matricule, nom_prenom, cin, cnss, date_naissance, date_embauche, qualification, departement, adresse, ville, mode_reglement, telephone, jour_de_repos, jours_travailles, jours_travail, actif, rib, banque, salaire, heures_par_jour, dette, horaire, situation_familiale, nombre_enfants, photo_path, date_sortie',
+          colonnesListe,
         )
         .is('archive_le', null)
         .order('matricule', { ascending: true, nullsFirst: false })
@@ -281,7 +300,7 @@ export default function EmployesPage() {
       else if (statutFilter === 'sorti') q = q.eq('actif', false)
       const { data: rows, error } = await q
       if (error) throw error
-      cible(rows as Employee[])
+      cible(rows as unknown as Employee[])
     } finally {
       setChargementListe(false)
     }
@@ -1050,6 +1069,7 @@ function EmployeeFormModal({
     mode_paiement: employee?.mode_paiement ?? 'mois',
     jours_par_semaine: employee?.jours_par_semaine?.toString() ?? '',
     heures_mensuelles_agent: employee?.heures_mensuelles_agent?.toString() ?? '',
+    salaire_net: employee?.salaire_net?.toString() ?? '',
     jours_travail: employee?.jours_travail?.toString() ?? '',
     situation_familiale: employee?.situation_familiale ?? '',
     nombre_enfants: employee?.nombre_enfants?.toString() ?? '0',
@@ -1545,7 +1565,21 @@ function EmployeeFormModal({
             />
           ))}
           
-{form.mode_paiement === 'heure' && field('Nombre d’heures par jour', (
+{/* LE NET JUSTE À CÔTÉ DU BRUT. Ce qu'on annonce à quelqu'un
+     qu'on embauche, c'est ce qu'il touchera — pas ce qui sera
+     déclaré. Les deux doivent se lire d'un seul regard, sinon on
+     recalcule le net de tête, et faux une fois sur deux. */}
+          {form.mode_paiement === 'heure' && field('Salaire net à payer (DH)', (
+            <ChampDecimal
+              value={form.salaire_net} onChange={set('salaire_net')}
+              disabled className={`${inputCls} disabled:bg-slate-100`}
+            />
+          ))}
+          
+{/* LES HEURES VIENNENT APRÈS LES DEUX SALAIRES : c'est leur
+     rapprochement qui compte, et un champ glissé entre eux les
+     séparait d'une ligne. */}
+          {form.mode_paiement === 'heure' && field('Nombre d’heures par jour', (
             <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')}
                           disabled className={`${inputCls} disabled:bg-slate-100`} />
           ))}
@@ -1575,7 +1609,20 @@ function EmployeeFormModal({
               jours={form.jours_par_semaine || '5,5'}
               companyId={companyId}
               employeeId={employee?.id}
-              onValide={() => { queryClient.invalidateQueries({ queryKey: ["employees"] }); onClose() }}
+              /* ON RESTE DANS LA FENÊTRE : elle se fermait, et l'on ne
+                 voyait jamais le résultat de ce qu'on venait de
+                 valider. Les cinq champs se remplissent sous les yeux. */
+              onValide={(pose) => {
+                setForm((f) => ({
+                  ...f,
+                  salaire: String(pose.brut),
+                  salaire_net: String(pose.net),
+                  heures_par_jour: String(pose.nbH),
+                  jours_par_semaine: String(pose.nbJ),
+                  heures_mensuelles_agent: String(pose.heures),
+                }))
+                queryClient.invalidateQueries({ queryKey: ['employees'] })
+              }}
             />
           </div>
           
