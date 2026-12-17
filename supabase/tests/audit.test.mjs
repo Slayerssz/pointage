@@ -6155,6 +6155,87 @@ ok('un agent au mois n’a jamais d’heures supplémentaires',
    num((await q1(`select heures_sup hs from public.lignes_paie
                    where periode_id=$1 and employee_id=$2`, [x94Per, x94])).hs) === 0)
 
+section('Documents importés : le dépôt, les versions, le journal')
+
+/* UN DOCUMENT IMPORTÉ NE VIT PAS OÙ VIVENT LES AUTRES. Les vingt-huit
+   d'origine sont dans le code : un papier signé au nom d'une société
+   ne doit pas pouvoir changer sans que personne ne le voie. Celui-ci
+   se modifie depuis l'écran — c'est son intérêt et son risque, d'où
+   les versions et le journal. */
+const MODELE = JSON.stringify({
+  titre: 'التزام', langue: 'ar',
+  champs: [{ id: 'nom', label: 'Nom et prénom', type: 'texte' }],
+  blocs: [{ type: 'para', texte: 'انا الموقع اسفله {{nom}}' }],
+  gauche: '', droite: 'التوقيع',
+})
+
+await connecte(supId)
+await refuse('un superviseur n’importe pas de document',
+  `select public.importer_document('Essai', $1::jsonb)`, [MODELE], /réservée|rôle|droit/i)
+
+await connecte(admin)
+await refuse('un document sans nom est refusé',
+  `select public.importer_document('  ', $1::jsonb)`, [MODELE], /nom/i)
+await refuse('un document vide est refusé : rien n’a pu être lu du fichier',
+  `select public.importer_document('Essai', '{"titre":"x","blocs":[]}'::jsonb)`, [],
+  /vide|rien n/i)
+await refuse('un document sans titre est refusé',
+  `select public.importer_document('Essai', '{"blocs":[{"type":"para","texte":"a"}]}'::jsonb)`,
+  [], /titre/i)
+
+const docId = (await q1(
+  `select public.importer_document('Engagement de congé', $1::jsonb,
+          'Ce que l''agent signe', 'Importés', 'ar', null, 'التزام العطل.docx') id`,
+  [MODELE])).id
+ok('le document est déposé', !!docId)
+
+ok('il porte le nom du fichier d’origine : on doit pouvoir y remonter',
+   (await q1(`select fichier_origine f from public.documents_importes where id=$1`,
+             [docId])).f === 'التزام العطل.docx')
+
+ok('une première version est gardée d’emblée',
+   num((await q1(`select count(*) n from public.documents_importes_versions
+                   where document_id=$1`, [docId])).n) === 1)
+
+ok('le journal dit qui a importé quoi',
+   (await rows(`select resume from public.journal
+                 where objet='document' and resume like 'Document importé :%'
+                 order by id desc limit 1`))[0]?.resume?.includes('Engagement de congé'))
+
+// MODIFIER N'ÉCRASE PAS : ON EMPILE.
+const MODELE2 = JSON.stringify({
+  titre: 'التزام', langue: 'ar', champs: [],
+  blocs: [{ type: 'para', texte: 'texte corrigé' }], gauche: '', droite: 'التوقيع',
+})
+const v2 = num((await q1(
+  `select public.modifier_document_importe($1, $2::jsonb, 'Engagement (corrigé)') v`,
+  [docId, MODELE2])).v)
+ok('la modification crée une version de plus', v2 === 2, String(v2))
+ok('… et les deux états restent lisibles',
+   num((await q1(`select count(*) n from public.documents_importes_versions
+                   where document_id=$1`, [docId])).n) === 2)
+ok('… le nom aussi a suivi',
+   (await q1(`select libelle l from public.documents_importes where id=$1`, [docId])).l
+     === 'Engagement (corrigé)')
+
+await refuse('une modification vide est refusée elle aussi',
+  `select public.modifier_document_importe($1, '{"titre":"x","blocs":[]}'::jsonb)`,
+  [docId], /vide|rien n/i)
+
+// RETIRER NE SUPPRIME PAS : un document ôté par erreur se retrouve.
+ok('on retire un document', await reussit(`select public.retirer_document_importe($1)`, [docId]))
+ok('… il sort de la liste',
+   num((await q1(`select count(*) n from public.documents_importes_liste()
+                   where id=$1`, [docId])).n) === 0)
+ok('… mais ses versions restent : rien n’est perdu',
+   num((await q1(`select count(*) n from public.documents_importes_versions
+                   where document_id=$1`, [docId])).n) === 2)
+
+await connecte(supId)
+await refuse('un superviseur ne retire rien non plus',
+  `select public.retirer_document_importe($1)`, [docId], /réservée|rôle|droit/i)
+await connecte(admin)
+
 section('Le contrôle des blocs dit-il vrai ?')
 
 // Sur cette base, tous les blocs viennent d'être passés : le contrôle

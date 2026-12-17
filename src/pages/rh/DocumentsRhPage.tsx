@@ -6,6 +6,8 @@ import { useSociete } from '../../lib/queries'
 import { lireTout } from '../../lib/pagination'
 import { formatDateFr } from '../../lib/dates'
 import { DOCUMENTS_RH, type DocumentRh } from '../../lib/documentsRh'
+import ImporterDocument from '../../components/ImporterDocument'
+import type { ModeleContrat } from '../../lib/contratsModeles'
 import { RedactionDocument } from '../../components/ContratRedaction'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import { useAuth } from '../../contexts/AuthContext'
@@ -45,6 +47,32 @@ export default function DocumentsRhPage() {
   const [recherche, setRecherche] = useState('')
   const [avecSortis, setAvecSortis] = useState(true)
   const [choisi, setChoisi] = useState<Employee | null>(null)
+  const [importer, setImporter] = useState(false)
+
+  /* LES DOCUMENTS DÉPOSÉS DEPUIS L'ÉCRAN. Ils viennent de la base,
+     quand les vingt-huit autres viennent du code — et c'est tout le
+     sujet : ceux-ci se modifient sans relecture ni déploiement. Ils
+     sont donc MARQUÉS, pour qu'on voie d'un coup d'œil ce qui a été
+     relu et ce qui vient d'un fichier déposé ce matin. */
+  const importes = useQuery({
+    queryKey: ['documents-importes', companyId],
+    queryFn: async (): Promise<DocumentRh[]> => {
+      const { data, error } = await supabase.rpc('documents_importes_liste',
+        { p_societe: companyId ?? null })
+      if (error) throw error
+      return ((data ?? []) as {
+        id: string; libelle: string; a_quoi: string; dossier: string
+        langue: 'fr' | 'ar'; modele: ModeleContrat
+      }[]).map((d) => ({
+        cle: `importe:${d.id}`,
+        libelle: d.libelle,
+        aQuoi: d.a_quoi,
+        langue: d.langue,
+        dossier: d.dossier,
+        modele: () => d.modele,
+      }))
+    },
+  })
 
   const employes = useQuery({
     queryKey: ['employes-documents-rh', companyId],
@@ -106,7 +134,7 @@ export default function DocumentsRhPage() {
   const qd = rechercheDoc.trim().toLowerCase()
 
   /** Chaque document avec le nom et le dossier qui s'appliquent. */
-  const tousRanges = useMemo(() => DOCUMENTS_RH.map((d) => {
+  const tousRanges = useMemo(() => [...DOCUMENTS_RH, ...(importes.data ?? [])].map((d) => {
     const r = rangement.data?.[d.cle]
     return {
       ...d,
@@ -115,7 +143,7 @@ export default function DocumentsRhPage() {
       ordreAffiche: r?.ordre ?? 0,
       masque: r?.masque ?? false,
     }
-  }), [rangement.data])
+  }), [rangement.data, importes.data])
 
   const documents = useMemo(() => tousRanges
     .filter((d) => !d.masque)
@@ -168,14 +196,26 @@ export default function DocumentsRhPage() {
       {/* L'ADMINISTRATEUR RANGE, LES AUTRES SE SERVENT. Le serveur
           refuse de toute façon : ce bouton n'est qu'une commodité. */}
       {estAdmin && (
-        <div className="mb-3">
+        <div className="mb-3 flex flex-wrap items-center gap-4">
           <button
             onClick={() => setRanger((v) => !v)}
             className="text-sm font-medium text-slate-500 underline decoration-dotted"
           >
             {ranger ? 'Terminer le rangement' : 'Ranger les documents'}
           </button>
+          {/* AJOUTER UN MODÈLE NE DEMANDE PLUS DE LE PROGRAMMER : on
+              dépose le .docx et le logiciel y repère les trous. */}
+          <button
+            onClick={() => setImporter(true)}
+            className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white"
+          >
+            Importer un document
+          </button>
         </div>
+      )}
+
+      {importer && (
+        <ImporterDocument companyId={companyId} onClose={() => setImporter(false)} />
       )}
 
       {estAdmin && ranger && (
@@ -307,7 +347,20 @@ export default function DocumentsRhPage() {
               >
                 <span className="flex items-start gap-2">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold">{d.libelleAffiche}</span>
+                    <span className="block text-sm font-semibold">
+                      {d.libelleAffiche}
+                      {/* MARQUÉ, ET ON NE PEUT PAS L'ÔTER. Les autres
+                          documents ont été relus et déployés ; celui-ci
+                          vient d'un fichier déposé depuis l'écran et se
+                          modifie sans que personne ne le revoie. On doit
+                          le voir d'un coup d'œil. */}
+                      {d.cle.startsWith('importe:') && (
+                        <span className={`ms-2 rounded px-1.5 py-0.5 align-middle text-[10px] font-medium ${
+                          actif ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'}`}>
+                          importé
+                        </span>
+                      )}
+                    </span>
                     {!dossier && (
                       <span className={`mt-0.5 block text-[10px] uppercase tracking-wide ${
                         actif ? 'text-slate-400' : 'text-slate-400'}`}>

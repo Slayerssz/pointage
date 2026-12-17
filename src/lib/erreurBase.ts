@@ -1,4 +1,3 @@
-import { mot, langueDuPoste, refusTraduit } from './mots'
 /**
  * TRADUIRE UN REFUS DE LA BASE EN PHRASE UTILE.
  *
@@ -76,6 +75,16 @@ const BLOC_DE: Record<string, string> = {
   fiches_a_verifier: 'BLOC 77',
   fiches_manquantes: 'BLOC 77',
   fiche_detail: 'BLOC 77',
+  // Les documents importés
+  importer_document: 'BLOC 95',
+  modifier_document_importe: 'BLOC 95',
+  retirer_document_importe: 'BLOC 95',
+  documents_importes_liste: 'BLOC 95',
+  document_importe_versions: 'BLOC 95',
+  // Les heures supplémentaires et le simulateur
+  heures_sup_du_mois: 'BLOC 94',
+  montant_heures_sup: 'BLOC 94',
+  valider_simulation: 'BLOC 94',
 }
 
 interface ErreurBase {
@@ -83,6 +92,28 @@ interface ErreurBase {
   code?: string
   details?: string | null
   hint?: string | null
+}
+
+/* ────────────────────────────────────────────────────────────────────
+ *  LA TRADUCTION, INJECTÉE PLUTÔT QU'IMPORTÉE
+ *
+ *  CE FICHIER NE DOIT RIEN IMPORTER. Il est chargé tel quel par son
+ *  essai, sans navigateur ni empaqueteur : un seul « import » relatif
+ *  et l'essai ne peut plus le lire du tout.
+ *
+ *  L'application pose donc son traducteur au démarrage. Sans lui —
+ *  dans l'essai, ou avant que l'écran ne soit monté — les messages
+ *  ressortent en français, ce qui est exactement ce qu'on veut : une
+ *  panne de traduction ne doit jamais effacer le message.
+ * ──────────────────────────────────────────────────────────────────── */
+let traducteur: ((message: string) => string) | null = null
+
+export function poserTraducteurErreurs(f: (message: string) => string) {
+  traducteur = f
+}
+
+const traduire = (m: string) => {
+  try { return traducteur ? traducteur(m) : m } catch { return m }
 }
 
 /**
@@ -113,12 +144,12 @@ export function messageErreur(e: ErreurBase | Error | null | undefined): string 
 
   // Un refus de droit : dire que c'est un droit, pas une panne.
   if (code === '42501' || /row-level security|permission denied/i.test(brut)) {
-    return mot('droitRefuse', langueDuPoste())
+    return traduire('Votre compte n’a pas le droit de lire ceci sur cette société.')
   }
 
   /* LE REFUS VIENT DE LA BASE, ÉCRIT EN FRANÇAIS, et c'est au moment
      précis où quelqu'un a besoin de comprendre ce qu'on lui refuse.
      On le traduit avant de le rendre ; celui qu'on ne reconnaît pas
      ressort en français — diminué, jamais perdu. */
-  return refusTraduit(brut, langueDuPoste())
+  return traduire(brut)
 }

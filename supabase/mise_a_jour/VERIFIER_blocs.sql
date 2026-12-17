@@ -373,7 +373,9 @@ with attendu (numero, bloc, objet, present) as (
                 where n.nspname = 'public' and p.proname = 'liste_connexions')),
   (94, 'Les heures supplémentaires', 'XX et RT, à part et majorables',
        exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                where n.nspname = 'public' and p.proname = 'heures_sup_du_mois'))
+                where n.nspname = 'public' and p.proname = 'heures_sup_du_mois')),
+  (95, 'Documents importés',           'table documents_importes',
+       to_regclass('public.documents_importes') is not null)
 )
 select numero,
        bloc,
