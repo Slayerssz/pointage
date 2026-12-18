@@ -6,6 +6,7 @@ import { heuresAffichees } from './paie'
  */
 
 import type { SheetData } from 'write-excel-file/browser'
+import { COLONNES_PAIE_EXCEL, ligneDeTotal } from './feuillePaie'
 import { MOIS_FR, estVirement, formatNombre } from './paie'
 import { formatDateFr } from './dates'
 import type { Employee, LignePaie, TotauxPeriode } from './types'
@@ -56,13 +57,7 @@ export async function exporterPaieExcel(opts: {
   rows.push([])
 
   // En-têtes
-  const colonnes = [
-    'Matricule', 'Nom & Prénom', 'Annexe', 'Site principal', 'Qualification', 'CIN', 'CNSS',
-    'Salaire Brut', 'Base (j)', 'Jours', 'Congé', 'Malade',
-    'Jours payés', 'Fériés trav.', 'Heures', 'Salaire brut', 'Frais transport',
-    'Frais panier', 'Prime', 'Retenue dette',
-    'Autres retenues', 'NET À PAYER', 'Règlement', 'Banque', 'RIB', 'Observations',
-  ]
+  const colonnes = COLONNES_PAIE_EXCEL
   rows.push(colonnes.map((c) => ({ value: c, ...ENTETE })))
 
   for (const l of lignes) {
@@ -82,6 +77,10 @@ export async function exporterPaieExcel(opts: {
       { type: Number, value: Number(l.jours_payes), fontWeight: 'bold' },
       { type: Number, value: Number(l.jours_feries_travailles) },
       { type: Number, value: heuresAffichees(l.heures_effectuees) ?? undefined },
+      // À PART des heures normales : on ne doit jamais avoir à deviner
+      // ce qui, dans le brut, vient des heures supplémentaires.
+      { type: Number, value: Number(l.heures_sup ?? 0) || undefined },
+      { ...money, value: Number(l.montant_heures_sup ?? 0) || undefined },
       { ...money, value: Number(l.salaire_brut) },
       { ...money, value: Number(l.frais_transport) },
       { ...money, value: Number(l.frais_panier) },
@@ -96,22 +95,9 @@ export async function exporterPaieExcel(opts: {
     ])
   }
 
-  // Ligne de total
-  const somme = (f: (l: LignePaie) => number) => lignes.reduce((s, l) => s + Number(f(l)), 0)
+  // Ligne de total, posée par nom de colonne.
   rows.push([])
-  rows.push([
-    { value: 'TOTAL', fontWeight: 'bold', columnSpan: 7, backgroundColor: '#F1F5F9' },
-    null, null, null, null, null, null,
-    { ...money, value: somme((l) => l.salaire_base), fontWeight: 'bold' },
-    null, null, null, null, null, null, null, null,
-    { ...money, value: somme((l) => l.salaire_brut), fontWeight: 'bold' },
-    { ...money, value: somme((l) => l.frais_transport), fontWeight: 'bold' },
-    { ...money, value: somme((l) => l.frais_panier), fontWeight: 'bold' },
-    { ...money, value: somme((l) => l.prime), fontWeight: 'bold' },
-    { ...money, value: somme((l) => l.retenue_dette), fontWeight: 'bold' },
-    { ...money, value: somme((l) => l.autres_retenues), fontWeight: 'bold' },
-    { ...money, value: somme((l) => l.net_a_payer), fontWeight: 'bold', backgroundColor: '#D1FAE5' },
-  ])
+  rows.push(ligneDeTotal(colonnes, lignes, money) as SheetData[number])
 
   // Récapitulatif des modes de règlement
   if (totaux) {
@@ -141,7 +127,8 @@ export async function exporterPaieExcel(opts: {
   const columns = [
     { width: 11 }, { width: 30 }, { width: 24 }, { width: 22 }, { width: 20 }, { width: 12 }, { width: 14 },
     { width: 15 }, { width: 9 }, { width: 9 }, { width: 9 }, { width: 9 },
-    { width: 12 }, { width: 10 }, { width: 15 }, { width: 12 }, { width: 14 },
+    { width: 12 }, { width: 10 }, { width: 9 }, { width: 10 }, { width: 13 },
+    { width: 15 }, { width: 14 }, { width: 12 }, { width: 10 }, { width: 13 },
     { width: 15 }, { width: 16 }, { width: 13 }, { width: 20 }, { width: 28 }, { width: 26 },
   ]
 

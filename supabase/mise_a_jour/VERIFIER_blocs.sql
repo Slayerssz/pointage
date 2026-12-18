@@ -382,7 +382,11 @@ with attendu (numero, bloc, objet, present) as (
        exists (select 1 from information_schema.columns
                 where table_name = 'employees' and column_name = 'salaire_net')),
   (98, 'Modifier les documents',      'fonction modifier_document_origine',
-       to_regproc('public.modifier_document_origine') is not null)
+       to_regproc('public.modifier_document_origine') is not null),
+  (99, 'Une règle des heures',        'colonne periodes_paie.majoration_heures_sup lue par la paie',
+       exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'generer_lignes_paie'
+                  and pg_get_functiondef(p.oid) like '%unites_samedi%'))
 )
 select numero,
        bloc,

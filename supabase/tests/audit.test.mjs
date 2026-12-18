@@ -5867,11 +5867,35 @@ await q1(`select public.generer_lignes_paie($1)`, [h92Per])
 const l92 = await q1(
   `select heures_effectuees h, salaire_brut b, retenue_cnss c, retenue_amo a, net_a_payer n
      from public.lignes_paie where periode_id=$1 and employee_id=$2`, [h92Per, h92])
-ok('ses heures ne dépassent pas le plafond', num(l92.h) <= 191, String(l92.h))
-ok('… et son brut suit les heures affichées, au centime',
-   num(l92.b) === Number((num(l92.h) * 17.92).toFixed(2)), `${l92.h} h → ${l92.b}`)
+/* LE 16 DÉCEMBRE : tout ce qui dépasse 191 heures est ignoré.
+   LE 17 DÉCEMBRE AU SOIR : toute heure au-delà du total de l'agent est
+   une heure supplémentaire, payée avec sa majoration (0 % par défaut).
+   La règle la plus récente l'emporte — mais l'ancienne reste à portée
+   de main : on ÉTEINT les heures supplémentaires, et l'on y revient. */
+ok('ses heures NORMALES ne dépassent pas le plafond', num(l92.h) <= 191, String(l92.h))
+const sup92 = await q1(`select heures_sup s, montant_heures_sup m from public.lignes_paie
+                         where periode_id=$1 and employee_id=$2`, [h92Per, h92])
+ok('vingt-huit journées de huit heures : 224 heures, dont 33 supplémentaires',
+   num(l92.h) === 191 && num(sup92.s) === 33, `${l92.h} + ${sup92.s}`)
+ok('… le brut est les heures normales plus les supplémentaires, au centime',
+   num(l92.b) === Number((191 * 17.92 + num(sup92.m)).toFixed(2)), `${l92.h} h → ${l92.b}`)
 ok('… son net est le brut moins les deux retenues',
    num(l92.n) === Number((num(l92.b) - num(l92.c) - num(l92.a)).toFixed(2)))
+
+// Éteintes : on retombe exactement sur la règle du 16 décembre.
+await connecte(admin)
+await q1(`select public.regler_heures_sup($1, false, 0, 0, 0, false, 0)`, [co])
+await q1(`update public.periodes_paie set heures_sup_actives = null where id = $1`, [h92Per])
+await q1(`select public.generer_lignes_paie($1)`, [h92Per])
+const l92eteint = await q1(
+  `select heures_effectuees h, heures_sup s, salaire_brut b from public.lignes_paie
+    where periode_id=$1 and employee_id=$2`, [h92Per, h92])
+ok('heures sup. éteintes : le dépassement est ignoré, comme le 16 décembre',
+   num(l92eteint.h) === 191 && num(l92eteint.s) === 0
+     && num(l92eteint.b) === Number((191 * 17.92).toFixed(2)), `${l92eteint.h} h, ${l92eteint.s} sup → ${l92eteint.b}`)
+await q1(`select public.regler_heures_sup($1, true, 0, 0, 0, false, 0)`, [co])
+await q1(`update public.periodes_paie set heures_sup_actives = null where id = $1`, [h92Per])
+await q1(`select public.generer_lignes_paie($1)`, [h92Per])
 
 // LES HEURES CORRIGÉES À LA MAIN, pour ce mois-là seulement.
 await q1(`select public.saisir_heures_du_mois($1,$2,150)`, [h92Per, h92])
@@ -5887,10 +5911,29 @@ ok('… et la correction laisse une trace au journal',
                  where resume like '%a fixé les heures%' order by id desc limit 1`))
      .some((x) => /AGENT A L HEURE/.test(x.resume)))
 
+/* UN TOTAL AU-DELÀ DU PLAFOND N'EST PLUS RAMENÉ À 191 quand les heures
+   supplémentaires comptent : 199 heures, c'est 191 normales et 8
+   supplémentaires. Le ramener, c'était effacer huit heures travaillées. */
+await q1(`select public.saisir_heures_du_mois($1,$2,199)`, [h92Per, h92])
+await q1(`select public.generer_lignes_paie($1)`, [h92Per])
+const s92 = await q1(`select heures_saisies hs, heures_effectuees h, heures_sup s
+                        from public.lignes_paie where periode_id=$1 and employee_id=$2`,
+                     [h92Per, h92])
+ok('… un total de 199 heures est gardé tel quel, et la paie le sépare',
+   num(s92.hs) === 199 && num(s92.h) === 191 && num(s92.s) === 8,
+   `saisi ${s92.hs} → ${s92.h} + ${s92.s}`)
+await refuse('… mais un mois de 500 heures sur 31 jours reste possible, pas 1910',
+  `select public.saisir_heures_du_mois($1,$2,1910)`, [h92Per, h92], /ne peut pas compter/i)
+
+// HEURES SUP. ÉTEINTES : on revient au plafond, comme le 16 décembre.
+await q1(`select public.regler_heures_sup($1, false, 0, 0, 0, false, 0)`, [co])
+await q1(`update public.periodes_paie set heures_sup_actives = null where id = $1`, [h92Per])
 await q1(`select public.saisir_heures_du_mois($1,$2,500)`, [h92Per, h92])
-ok('… une correction au-delà du plafond est ramenée au plafond',
+ok('… éteintes, une correction au-delà est ramenée au plafond',
    num((await q1(`select heures_saisies h from public.lignes_paie
                    where periode_id=$1 and employee_id=$2`, [h92Per, h92])).h) === 191)
+await q1(`select public.regler_heures_sup($1, true, 0, 0, 0, false, 0)`, [co])
+await q1(`update public.periodes_paie set heures_sup_actives = null where id = $1`, [h92Per])
 await refuse('… et un nombre négatif est refusé',
   `select public.saisir_heures_du_mois($1,$2,-5)`, [h92Per, h92], /négatif/i)
 
@@ -6068,21 +6111,31 @@ const x94 = (await q1(
 await q1(`select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [x94])
 
 const x94Per = (await q1(`select public.periode_du_mois($1,$2,$3) as id`, [co, AN, MS])).id
-// Un mois plein, puis UNE garde double.
+/* UN MOIS QUI ATTEINT LE PLAFOND, PUIS UNE GARDE DOUBLE. Vingt-quatre
+   journées moins un quart : 23,875 × 8 = 191 heures pile. La garde
+   double vient ensuite par-dessus — c'est l'exemple de référence. */
 await q1(
   `select public.marquer_present($1, d::date, 'X')
      from generate_series(make_date($2,$3,1),
-                          (make_date($2,$3,1) + interval '20 days')::date,
+                          (make_date($2,$3,1) + interval '22 days')::date,
                           interval '1 day') d`, [x94, AN, MS])
+// La 24e journée en « X05 » serait 4 h ; on pose plutôt les heures du
+// mois à la main, comme on le fait à la Paie, pour tomber sur 191.
+await q1(`select public.generer_lignes_paie($1)`, [x94Per])
+await q1(`update public.lignes_paie set heures_saisies = 191
+           where periode_id=$1 and employee_id=$2`, [x94Per, x94])
 await q1(`select public.generer_lignes_paie($1)`, [x94Per])
 const avant94 = await q1(
   `select heures_effectuees h, heures_sup hs, salaire_brut b, net_a_payer n
      from public.lignes_paie where periode_id=$1 and employee_id=$2`, [x94Per, x94])
 ok('sans garde double, aucune heure supplémentaire', num(avant94.hs) === 0)
 
-// « marquer_present » repose la journée avec la lettre voulue.
+// « marquer_present » repose la journée avec la lettre voulue. Les
+// heures saisies montent d'autant : 191 + 8.
 await q1(`select public.marquer_present($1, (make_date($2,$3,1) + 5)::date, 'XX')`,
          [x94, AN, MS])
+await q1(`update public.lignes_paie set heures_saisies = 199
+           where periode_id=$1 and employee_id=$2`, [x94Per, x94])
 await q1(`select public.generer_lignes_paie($1)`, [x94Per])
 const apres94 = await q1(
   `select heures_effectuees h, heures_sup hs, montant_heures_sup m,
@@ -6101,9 +6154,33 @@ ok('… les retenues portent sur le brut TOTAL',
 ok('… et le net suit',
    num(apres94.n) === Number((num(apres94.b) - num(apres94.c) - num(apres94.a)).toFixed(2)))
 
-// TOUT AUTRE DÉPASSEMENT RESTE IGNORÉ.
 ok('les heures normales n’ont pas dépassé le plafond pour autant',
    num(apres94.h) <= 191)
+// L'EXEMPLE DE RÉFÉRENCE, au centime.
+ok('199 heures : brut 3 566,08, net 3 325,73',
+   num(apres94.b) === 3566.08 && num(apres94.n) === 3325.73,
+   `brut ${apres94.b}, net ${apres94.n}`)
+
+/* UNE GARDE DOUBLE DANS UN MOIS À MOITIÉ VIDE N'EST PAS UNE HEURE
+   SUPPLÉMENTAIRE. L'ancienne règle la comptait tout de même — huit
+   heures de plus, payées majorées, à un agent qui n'avait pas atteint
+   son plafond. Elle n'ajoute ici que des heures normales. */
+const leger = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT MOIS LEGER',2600,'2024-01-01') returning id`, [co, x94Site])).id
+await q1(`select public.regler_mode_paiement($1,'heure',8,5.5,null)`, [leger])
+await q1(
+  `select public.marquer_present($1, d::date, 'X')
+     from generate_series(make_date($2,$3,1),
+                          (make_date($2,$3,1) + interval '9 days')::date,
+                          interval '1 day') d`, [leger, AN, MS])
+await q1(`select public.marquer_present($1, (make_date($2,$3,1) + 3)::date, 'XX')`,
+         [leger, AN, MS])
+await q1(`select public.generer_lignes_paie($1)`, [x94Per])
+const l94 = await q1(`select heures_effectuees h, heures_sup s from public.lignes_paie
+                       where periode_id=$1 and employee_id=$2`, [x94Per, leger])
+ok('une garde double dans un mois léger : rien de supplémentaire',
+   num(l94.s) === 0 && num(l94.h) === 88, `${l94.h} normales, ${l94.s} sup.`)
 
 section('Paie : le simulateur pose les champs, la main ne les touche plus')
 
@@ -6364,6 +6441,114 @@ ok('… la valeur et la majoration sont posées',
    r97.a === true && num(r97.h) === 6.25 && num(r97.m) === 25, JSON.stringify(r97))
 await refuse('un samedi de plus de 24 h est refusé',
   `select public.regler_heures_sup($1, true, 0, 0, 0, true, 62.5)`, [soc97], /ne peut pas faire/i)
+
+section('Une seule règle des heures : la paie comme le simulateur')
+
+/* LE SAMEDI RÉGLÉ DANS LES PARAMÈTRES DOIT COMPTER À LA PAIE, pas
+   seulement au simulateur. Sans cela le simulateur annonçait un total,
+   et le bulletin en versait un autre. */
+await connecte(admin)
+const s99Site = (await q1(`select public.creer_site($1,'SITE DU 99') as id`, [co])).id
+const s99 = (await q1(
+  `insert into public.employees (company_id, site_id, nom_prenom, salaire, date_embauche)
+   values ($1,$2,'AGENT DU SAMEDI',2600,'2024-01-01') returning id`, [co, s99Site])).id
+await q1(`select public.regler_mode_paiement($1,'heure',8,6,null)`, [s99])
+const s99Per = (await q1(`select public.periode_du_mois($1,$2,$3) as id`, [co, AN, MS])).id
+
+// Quatorze journées consécutives : deux samedis exactement.
+await q1(
+  `select public.marquer_present($1, d::date, 'X')
+     from generate_series(make_date($2,$3,1),
+                          (make_date($2,$3,1) + interval '13 days')::date,
+                          interval '1 day') d`, [s99, AN, MS])
+const samedis = num((await q1(
+  `select count(*) n from generate_series(make_date($1,$2,1),
+          (make_date($1,$2,1) + interval '13 days')::date, interval '1 day') d
+    where extract(isodow from d) = 6`, [AN, MS])).n)
+
+await q1(`select public.generer_lignes_paie($1)`, [s99Per])
+const sansSamedi = num((await q1(`select heures_effectuees h from public.lignes_paie
+                   where periode_id=$1 and employee_id=$2`, [s99Per, s99])).h)
+ok('sans réglage, chaque journée vaut ses huit heures',
+   sansSamedi === 14 * 8, `${sansSamedi} h`)
+
+await q1(`select public.regler_heures_sup($1, true, 0, 0, 0, true, 4)`, [co])
+await q1(`update public.periodes_paie set samedi_actif = null, samedi_heures = null
+           where id = $1`, [s99Per])
+await q1(`select public.generer_lignes_paie($1)`, [s99Per])
+const avecSamedi = num((await q1(`select heures_effectuees h from public.lignes_paie
+                   where periode_id=$1 and employee_id=$2`, [s99Per, s99])).h)
+ok(`le samedi à 4 h : chacun des ${samedis} samedis compte 4 heures de moins`,
+   avecSamedi === 14 * 8 - samedis * 4, `${avecSamedi} h pour ${samedis} samedi(s)`)
+ok('… et le réglage est figé sur le mois, comme les taux',
+   (await q1(`select samedi_actif a, samedi_heures h from public.periodes_paie
+               where id=$1`, [s99Per])).a === true)
+
+/* LE PLAFOND DE L'AGENT. Un temps partiel à 120 heures fait des heures
+   supplémentaires dès la 121e ; personne n'en fait avant la 192e. */
+await q1(`select public.regler_heures_sup($1, true, 0, 0, 0, false, 0)`, [co])
+await q1(`update public.periodes_paie set samedi_actif = null, samedi_heures = null
+           where id = $1`, [s99Per])
+await q1(`select public.valider_simulation($1, 8, 6, 100, 1792, 1671.21)`, [s99])
+await q1(`select public.generer_lignes_paie($1)`, [s99Per])
+const tp = await q1(`select heures_effectuees h, heures_sup s from public.lignes_paie
+                      where periode_id=$1 and employee_id=$2`, [s99Per, s99])
+ok('un agent au plafond de 100 h : 100 normales, le reste supplémentaire',
+   num(tp.h) === 100 && num(tp.s) === 14 * 8 - 100, `${tp.h} + ${tp.s}`)
+
+await q1(`select public.valider_simulation($1, 8, 6, 250, 4480, 4178.05)`, [s99])
+await q1(`select public.generer_lignes_paie($1)`, [s99Per])
+ok('… un total de 250 h ne relève pas le plafond légal : il reste 191',
+   num((await q1(`select heures_effectuees h from public.lignes_paie
+                   where periode_id=$1 and employee_id=$2`, [s99Per, s99])).h) <= 191)
+
+/* LA MAJORATION AU-DELÀ DU PLAFOND EST LUE PAR LA PAIE, plus seulement
+   par le simulateur. */
+await q1(`select public.valider_simulation($1, 8, 6, 100, 1792, 1671.21)`, [s99])
+await q1(`select public.regler_heures_sup($1, true, 0, 0, 25, false, 0)`, [co])
+await q1(`update public.periodes_paie set majoration_heures_sup = null where id = $1`, [s99Per])
+await q1(`select public.generer_lignes_paie($1)`, [s99Per])
+const maj = await q1(`select heures_sup s, montant_heures_sup m from public.lignes_paie
+                       where periode_id=$1 and employee_id=$2`, [s99Per, s99])
+ok('à 25 %, chaque heure au-delà du plafond vaut un quart de plus',
+   num(maj.m) === Number((num(maj.s) * 17.92 * 1.25).toFixed(2)), `${maj.s} h → ${maj.m}`)
+await q1(`select public.regler_heures_sup($1, true, 0, 0, 0, false, 0)`, [co])
+
+section('Le bulletin montre les heures supplémentaires à part')
+
+/* ELLES ÉTAIENT FONDUES DANS « SALAIRE BRUT » : l'agent voyait un brut
+   plus gros sans savoir pourquoi, et l'inspection n'y lisait rien. */
+await connecte(admin)
+await q1(`select public.valider_simulation($1, 8, 6, 100, 1792, 1671.21)`, [s99])
+await q1(`select public.generer_lignes_paie($1)`, [s99Per])
+const lb99 = await q1(`select salaire_brut b, heures_sup s, montant_heures_sup m
+                       from public.lignes_paie where periode_id=$1 and employee_id=$2`,
+                    [s99Per, s99])
+const bul99 = (await q1(`select public.bulletin_paie($1, $2) as b`, [s99Per, s99])).b[0]
+const l99a = bul99.lignes.find((l) => l.code === '001')
+const l99b = bul99.lignes.find((l) => l.code === '002')
+ok('une ligne « HEURES SUPPLÉMENTAIRES » paraît',
+   l99b?.libelle === 'HEURES SUPPLÉMENTAIRES', JSON.stringify(l99b))
+ok('… elle porte les heures et leur montant',
+   num(l99b.base) === num(lb99.s) && num(l99b.gain) === num(lb99.m), `${l99b.base} h, ${l99b.gain}`)
+/* LE TOTAL NE BOUGE PAS D'UN CENTIME : on a seulement montré ce qui
+   était déjà là. */
+ok('… et SALAIRE BRUT + HEURES SUP. = le brut d’hier, au centime',
+   Math.abs(num(l99a.gain) + num(l99b.gain) - num(lb99.b)) < 0.005,
+   `${l99a.gain} + ${l99b.gain} = ${lb99.b}`)
+const net99 = bul99.lignes.find((l) => l.libelle === 'GAIN NET')
+ok('… le net du bulletin est celui de la paie',
+   Math.abs(num(net99.gain) - (num(lb99.b) - Math.round(num(lb99.b) * 4.48) / 100
+                             - Math.round(num(lb99.b) * 2.26) / 100)) < 0.02, String(net99.gain))
+
+/* UN BRUT SAISI À LA MAIN RESTE LE TOTAL : la ligne des heures sup. ne
+   peut pas le dépasser. */
+const bul99s = (await q1(`select public.bulletin_paie($1, $2, 1000) as b`, [s99Per, s99])).b[0]
+const s99a = bul99s.lignes.find((l) => l.code === '001')
+const s99b = bul99s.lignes.find((l) => l.code === '002')
+ok('un brut saisi de 1 000 reste 1 000, réparti sans rien perdre',
+   Math.abs(num(s99a.gain) + num(s99b.gain) - 1000) < 0.005 && num(s99a.gain) >= 0,
+   `${s99a.gain} + ${s99b.gain}`)
 
 section('Le contrôle des blocs dit-il vrai ?')
 

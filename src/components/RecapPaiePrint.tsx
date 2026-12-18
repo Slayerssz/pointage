@@ -46,7 +46,11 @@ export default function RecapPaiePrint({
   const montants = (b: Bulletin) => {
     const l = (code: string) => b.lignes.find((x) => x.code === code)
     return {
-      brut: l('001')?.gain ?? 0,
+      /* LE BRUT ENTIER : les heures normales (001) ET les heures
+         supplémentaires (002), qui ont désormais leur propre ligne. Lire
+         001 seul aurait fait du récapitulatif un total plus bas que la
+         somme des bulletins. */
+      brut: (l('001')?.gain ?? 0) + (l('002')?.gain ?? 0),
       cnss: l('068')?.retenue ?? 0,
       amo: l('069')?.retenue ?? 0,
       igr: l('070')?.retenue ?? 0,

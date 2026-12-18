@@ -63,6 +63,12 @@ export default function BulletinPaiePrint({
         <div className="document-imprimable">
           {bulletins.map((b, i) => {
             const brut = b.lignes.find((l) => l.code === '001')
+            /* LES GAINS DU BRUT, HEURES SUP. COMPRISES. Le total lisait la
+               seule ligne 001 ; depuis que les heures supplémentaires ont
+               la leur, il aurait affiché un brut amputé de ce qu'elles
+               valent — et le bulletin ne serait plus tombé juste. */
+            const sup = b.lignes.find((l) => l.code === '002')
+            const totalBrut = (brut?.gain ?? 0) + (sup?.gain ?? 0)
             const net = b.lignes.find((l) => l.libelle === 'GAIN NET')
             const totalRetenues = b.lignes.reduce((s, l) => s + (l.retenue ?? 0), 0)
 
@@ -207,6 +213,9 @@ export default function BulletinPaiePrint({
                       // exactement sa mise en page.
                       .filter((l) => !(['010', '011', '013'].includes(l.code) && !Number(l.gain)))
                       .filter((l) => !(l.code === '012' && !Number(l.retenue)))
+                      // Pas d'heures supplémentaires : pas de ligne. Le
+                      // bulletin de celui qui n'en a pas ne change pas.
+                      .filter((l) => !(l.code === '002' && !Number(l.gain)))
                       .map((l, j) => {
                       const total = l.libelle === 'GAIN NET'
                       return (
@@ -221,7 +230,10 @@ export default function BulletinPaiePrint({
                         >
                           <Case>{l.code}</Case>
                           <Case>{l.libelle}</Case>
-                          <Case droite>{n2(l.base)}</Case>
+                          <Case droite>
+                            {l.code === '002' && l.base != null
+                              ? `${n2(l.base)} h` : n2(l.base)}
+                          </Case>
                           <Case droite>
                             {l.code === '001'
                               ? l.taux != null ? `${n2(l.taux)} j` : ''
@@ -237,7 +249,7 @@ export default function BulletinPaiePrint({
                       <Case>TOTAUX</Case>
                       <Case />
                       <Case />
-                      <Case droite>{n2(brut?.gain ?? 0)}</Case>
+                      <Case droite>{n2(totalBrut)}</Case>
                       <Case droite>{n2(totalRetenues)}</Case>
                     </tr>
                   </tbody>
