@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer, useSociete } from '../lib/queries'
 import { estAdministrateur, estAuDessus } from '../lib/roles'
 import GardeFou from './GardeFou'
+import { Spinner } from './ui'
 import type { UserRole } from '../lib/types'
 import { rangerSelonOrdre, useReglages } from '../lib/reglages'
 
@@ -138,6 +139,21 @@ const ICONS = {
       <path d="M8 7h8M8 11h6" />
     </svg>
   ),
+  conges: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="M8 2v3m8-3v3M4 8h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 8 2 2 4-4" />
+    </svg>
+  ),
+  demandes: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="M4 4h16v12H8l-4 4V4Zm4 5h8m-8 3h5" />
+    </svg>
+  ),
+  tenues: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+      <path d="M8 3 3 6l2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0Z" />
+    </svg>
+  ),
   entreprises: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
       <path d="M3 21h18M5 21V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14M9 9h2m2 0h2M9 13h2m2 0h2M9 17h2m2 0h2" />
@@ -178,6 +194,11 @@ export function ongletsDuRole(
           { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
           { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
             icon: ICONS.fiches },
+          { to: `/c/${companyId}/conges`, label: 'Suivi des congés', court: 'Congés',
+            icon: ICONS.conges },
+          { to: `/c/${companyId}/demandes`, label: 'Demandes', icon: ICONS.demandes },
+          { to: `/c/${companyId}/tenues`, label: 'Tenues et matériel', court: 'Tenues',
+            icon: ICONS.tenues },
           { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
           { to: `/c/${companyId}/documents`, label: 'Documents RH',
             court: 'Documents', icon: ICONS.documents },
@@ -205,6 +226,11 @@ export function ongletsDuRole(
             { to: `/c/${companyId}/sites`, label: 'Sites', icon: ICONS.sites },
             { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
               icon: ICONS.fiches },
+            { to: `/c/${companyId}/conges`, label: 'Suivi des congés', court: 'Congés',
+              icon: ICONS.conges },
+            { to: `/c/${companyId}/demandes`, label: 'Demandes', icon: ICONS.demandes },
+            { to: `/c/${companyId}/tenues`, label: 'Tenues et matériel', court: 'Tenues',
+              icon: ICONS.tenues },
             { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
             { to: `/c/${companyId}/documents`, label: 'Documents RH',
               court: 'Documents', icon: ICONS.documents },
@@ -219,6 +245,9 @@ export function ongletsDuRole(
                 : []),
               { to: `/c/${companyId}/fiches`, label: 'Fiche de pointage', court: 'Fiches',
                 icon: ICONS.fiches },
+              { to: `/c/${companyId}/conges`, label: 'Suivi des congés', court: 'Congés',
+                icon: ICONS.conges },
+              { to: `/c/${companyId}/demandes`, label: 'Demandes', icon: ICONS.demandes },
               { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
               { to: `/c/${companyId}/documents`, label: 'Documents RH',
                 court: 'Documents', icon: ICONS.documents },
@@ -228,6 +257,8 @@ export function ongletsDuRole(
                 { to: `/c/${companyId}/paie`, label: 'Paie', icon: ICONS.paie, principal: true },
                 { to: `/c/${companyId}/bulletins`, label: 'Bulletins de paie', court: 'Bulletins',
             icon: ICONS.bulletins, principal: true },
+                { to: `/c/${companyId}/conges`, label: 'Suivi des congés', court: 'Congés',
+                  icon: ICONS.conges },
                 { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
                 { to: `/c/${companyId}/documents`, label: 'Documents RH',
                   court: 'Documents', icon: ICONS.documents },
@@ -499,7 +530,9 @@ export default function Layout() {
             filet à zéro en changeant d'écran — sans elle, une page
             tombée garderait son message sur la suivante. */}
         <GardeFou nom="cet écran" key={pathname}>
-          <Outlet />
+          <Suspense fallback={<Spinner />}>
+            <Outlet />
+          </Suspense>
         </GardeFou>
       </main>
     </div>

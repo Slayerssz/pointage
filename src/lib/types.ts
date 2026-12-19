@@ -160,6 +160,9 @@ export interface ParametresPaie {
   majoration_repos_travaille?: number
   /** La majoration des heures AU-DELÀ du total mensuel de l'agent. */
   majoration_heures_sup?: number
+  /** BLOC 101 : la majoration au-delà est-elle active, et en quelle unité ? */
+  majoration_sup_active?: boolean
+  majoration_sup_mode?: 'pourcent' | 'dirhams'
   /** Le samedi suit-il ses propres heures, au lieu du rythme ? */
   samedi_actif?: boolean
   samedi_heures?: number

@@ -1,39 +1,77 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import Layout from './components/Layout'
 import LoginPage from './pages/LoginPage'
-import CompanySelectPage from './pages/CompanySelectPage'
-import AgentPointagePage from './pages/agent/AgentPointagePage'
-import ValidationPage from './pages/validator/ValidationPage'
-import EmployesPage from './pages/validator/EmployesPage'
-import RemplacantsPage from './pages/validator/RemplacantsPage'
-import FichesPointagePage from './pages/validator/FichesPointagePage'
-import NotesPage from './pages/NotesPage'
-import DocumentsRhPage from './pages/rh/DocumentsRhPage'
-import SortiePage from './pages/validator/SortiePage'
-import GestionPage from './pages/admin/GestionPage'
-import SectionSuperviseurs from './pages/admin/SectionSuperviseurs'
 import EspaceSuperviseur from './pages/superviseur/EspaceSuperviseur'
 import { estSuperviseur } from './lib/superviseur'
-import AccueilSuperviseur from './pages/superviseur/AccueilSuperviseur'
-import FicheDuJour from './pages/superviseur/FicheDuJour'
-import NotesSuperviseur from './pages/superviseur/NotesSuperviseur'
-import MesDemandes from './pages/superviseur/MesDemandes'
-import PlanningSite from './pages/superviseur/PlanningSite'
-import HistoriqueSuperviseur from './pages/superviseur/HistoriqueSuperviseur'
-import CompteSuperviseur from './pages/superviseur/CompteSuperviseur'
 import { useReglages } from './lib/reglages'
-import ParametresPage from './pages/admin/ParametresPage'
-import JournalPage from './pages/admin/JournalPage'
-import FeriesPage from './pages/admin/FeriesPage'
-import SitesPage from './pages/validator/SitesPage'
-import SectionPaie from './pages/paie/SectionPaie'
-import BulletinsPage from './pages/paie/BulletinsPage'
 import { Spinner } from './components/ui'
 import GardeFou from './components/GardeFou'
 import type { UserRole } from './lib/types'
 import { aLeDroit, estAdministrateur } from './lib/roles'
+
+/* LES ÉCRANS SE CHARGENT À LA DEMANDE. Le premier écran s'ouvrait après
+   avoir téléchargé TOUT le logiciel — la paie, les documents, l'éditeur,
+   l'OCR — même pour pointer un site. Chaque section arrive désormais
+   quand on l'ouvre, et le navigateur la garde ensuite.
+
+   APRÈS UNE MISE EN LIGNE, un onglet resté ouvert peut demander un
+   morceau qui n'existe plus : on recharge la page une fois, et l'on
+   repart sur la version nouvelle au lieu d'afficher une panne. */
+function charger<T extends { default: React.ComponentType }>(importer: () => Promise<T>) {
+  return lazy(async () => {
+    try {
+      const m = await importer()
+      sessionStorage.removeItem('rechargement-module')
+      return m
+    } catch (e) {
+      if (!sessionStorage.getItem('rechargement-module')) {
+        sessionStorage.setItem('rechargement-module', '1')
+        window.location.reload()
+        return await new Promise<T>(() => {})
+      }
+      throw e
+    }
+  })
+}
+const CompanySelectPage = charger(() => import('./pages/CompanySelectPage'))
+const AgentPointagePage = charger(() => import('./pages/agent/AgentPointagePage'))
+const ValidationPage = charger(() => import('./pages/validator/ValidationPage'))
+const EmployesPage = charger(() => import('./pages/validator/EmployesPage'))
+const RemplacantsPage = charger(() => import('./pages/validator/RemplacantsPage'))
+const FichesPointagePage = charger(() => import('./pages/validator/FichesPointagePage'))
+const NotesPage = charger(() => import('./pages/NotesPage'))
+const DocumentsRhPage = charger(() => import('./pages/rh/DocumentsRhPage'))
+const SortiePage = charger(() => import('./pages/validator/SortiePage'))
+const GestionPage = charger(() => import('./pages/admin/GestionPage'))
+const SectionSuperviseurs = charger(() => import('./pages/admin/SectionSuperviseurs'))
+const AccueilSuperviseur = charger(() => import('./pages/superviseur/AccueilSuperviseur'))
+const FicheDuJour = charger(() => import('./pages/superviseur/FicheDuJour'))
+const NotesSuperviseur = charger(() => import('./pages/superviseur/NotesSuperviseur'))
+const MesDemandes = charger(() => import('./pages/superviseur/MesDemandes'))
+const PlanningSite = charger(() => import('./pages/superviseur/PlanningSite'))
+const HistoriqueSuperviseur = charger(() => import('./pages/superviseur/HistoriqueSuperviseur'))
+const CompteSuperviseur = charger(() => import('./pages/superviseur/CompteSuperviseur'))
+const ParametresPage = charger(() => import('./pages/admin/ParametresPage'))
+const JournalPage = charger(() => import('./pages/admin/JournalPage'))
+const FeriesPage = charger(() => import('./pages/admin/FeriesPage'))
+const SitesPage = charger(() => import('./pages/validator/SitesPage'))
+const SectionPaie = charger(() => import('./pages/paie/SectionPaie'))
+const BulletinsPage = charger(() => import('./pages/paie/BulletinsPage'))
+const SuiviCongesPage = charger(() => import('./pages/rh/SuiviCongesPage'))
+const DemandesPage = charger(() => import('./pages/rh/DemandesPage'))
+const TenuesPage = charger(() => import('./pages/rh/TenuesPage'))
+const NouvelleDemande = charger(() => import('./pages/superviseur/NouvelleDemande'))
+const TenuesSuperviseur = charger(() => import('./pages/superviseur/TenuesSuperviseur'))
+
+/** Ce qu'on voit le temps qu'une section arrive : une fraction de seconde. */
+const Attente = () => (
+  <div className="flex min-h-[40vh] items-center justify-center">
+    <Spinner />
+  </div>
+)
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -136,6 +174,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
+          <Suspense fallback={<Attente />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route
@@ -164,6 +203,8 @@ export default function App() {
               <Route path="fiche/:siteId" element={<FicheDuJour />} />
               <Route path="planning/:siteId" element={<PlanningSite />} />
               <Route path="demandes" element={<MesDemandes />} />
+              <Route path="demandes/nouvelle" element={<NouvelleDemande />} />
+              <Route path="tenues" element={<TenuesSuperviseur />} />
               <Route path="historique" element={<HistoriqueSuperviseur />} />
               <Route path="notes" element={<NotesSuperviseur />} />
               <Route path="compte" element={<CompteSuperviseur />} />
@@ -298,6 +339,33 @@ export default function App() {
                   adresse y mène. */}
               <Route path="reglages"
                      element={<Navigate to="../parametres?vue=reglages" replace />} />
+              {/* BLOC 101 — les congés comptés, les demandes, les tenues.
+                  La base garde les mêmes portes : l'administrateur seul
+                  tranche une demande, le bureau tient le stock. */}
+              <Route
+                path="conges"
+                element={
+                  <RequireRole roles={['validator', 'admin', 'rh', 'paie']}>
+                    <SuiviCongesPage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="demandes"
+                element={
+                  <RequireRole roles={['validator', 'admin', 'rh']}>
+                    <DemandesPage />
+                  </RequireRole>
+                }
+              />
+              <Route
+                path="tenues"
+                element={
+                  <RequireRole roles={['validator', 'admin']}>
+                    <TenuesPage />
+                  </RequireRole>
+                }
+              />
               {/* Les notes : chacun les siennes, quel que soit son rôle. */}
               <Route path="notes" element={<NotesPage />} />
               {/* Les documents RH : visibles de tous. Une attestation se
@@ -356,6 +424,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>

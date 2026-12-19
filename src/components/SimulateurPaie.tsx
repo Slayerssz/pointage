@@ -39,8 +39,11 @@ interface Taux {
   taux_cnss: number
   taux_amo: number
   plafond_heures: number
-  /** La majoration des heures AU-DELÀ du plafond, en pour-cent. */
+  /** La majoration des heures AU-DELÀ du plafond : en pour-cent, ou
+      en dirhams par heure (BLOC 101). Coupée, elle ne compte pas. */
   majoration_heures_sup: number
+  majoration_sup_active: boolean
+  majoration_sup_mode: 'pourcent' | 'dirhams'
   /** Le samedi suit-il ses propres heures ? */
   samedi_actif: boolean
   samedi_heures: number
@@ -57,16 +60,19 @@ export default function SimulateurPaie({
     queryKey: ['taux-paie', companyId],
     enabled: Boolean(companyId),
     queryFn: async () => {
+      // « * » et non la liste des colonnes : une base qui n'a pas encore
+      // le BLOC 101 n'a pas l'unité de la majoration, et la liste
+      // nommée ferait échouer tout le simulateur.
       const { data, error } = await supabase
         .from('parametres_paie')
-        .select('smig_horaire, taux_cnss, taux_amo, plafond_heures, '
-              + 'majoration_heures_sup, samedi_actif, samedi_heures')
+        .select('*')
         .eq('company_id', companyId)
         .maybeSingle()
       if (error) throw error
       const defauts: Taux = {
         smig_horaire: 17.92, taux_cnss: 4.48, taux_amo: 2.26, plafond_heures: 191,
         majoration_heures_sup: 0, samedi_actif: false, samedi_heures: 0,
+        majoration_sup_active: true, majoration_sup_mode: 'pourcent',
       }
       return data ? { ...defauts, ...(data as Partial<Taux>) } : defauts
     },
@@ -76,15 +82,17 @@ export default function SimulateurPaie({
   const [h, setH] = useState('')
   const [j, setJ] = useState('')
   const [total, setTotal] = useState('')
-  /* La majoration se modifie ici sans rien enregistrer, comme le taux
-     horaire : on essaie « et si on payait 25 % de plus ? » sans
-     toucher aux paramètres de la société. */
-  const [mj, setMj] = useState('')
 
   /** Vider le simulateur : après une validation, il ne doit plus
       rien proposer — sinon on revalide par mégarde les chiffres
       d'avant, en croyant poser les nouveaux. */
-  const vider = () => { setSh(''); setH(''); setJ(''); setTotal(''); setMj('') }
+  const vider = () => { setSh(''); setH(''); setJ(''); setTotal('') }
+
+  /* RIEN N'EST CALCULÉ TANT QUE RIEN N'EST TAPÉ. Le simulateur partait
+     des valeurs par défaut et affichait un brut et un net qu'on n'avait
+     pas demandés — qu'on validait parfois sans les avoir lus. Vide, il
+     affiche zéro ; il calcule à la première saisie. */
+  const saisi = [sh, h, j, total].some((v) => v.trim() !== '')
 
   const t = parametres.data
   const nombre = (v: string, defaut: number) => {
@@ -93,7 +101,7 @@ export default function SimulateurPaie({
   }
 
   const calcul = useMemo(() => {
-    if (!t || mode !== 'heure') return null
+    if (!t || mode !== 'heure' || !saisi) return null
     const smigH = nombre(sh, Number(t.smig_horaire))
     const plafond = Number(t.plafond_heures) || 191
 
@@ -102,31 +110,36 @@ export default function SimulateurPaie({
        le dernier jour de la semaine. */
     const nbH = nombre(h, Number(heuresParJour.replace(',', '.')) || 8)
     const nbJ = nombre(j, Number(jours.replace(',', '.')) || 5.5)
-    const saisi = total.trim() ? nombre(total, 0) : null
+    const donne = total.trim() ? nombre(total, 0) : null
     const semaine = t.samedi_actif && Number(t.samedi_heures) > 0 && nbJ >= 1
       ? Math.max(nbJ - 1, 0) * nbH + Number(t.samedi_heures)
       : nbJ * nbH
     const parRythme = Math.round(semaine * 52 / 12 * 100) / 100
-    const heures = saisi ?? parRythme
+    const heures = donne ?? parRythme
 
     /* LE PLAFOND NE COUPE PLUS : IL SÉPARE. Les heures jusqu'au
        plafond sont au taux normal, celles au-delà sont majorées.
        Avant, tout ce qui dépassait était simplement jeté — et l'agent
        qui avait fait 199 heures en voyait payer 191. */
-    const maj = nombre(mj, Number(t.majoration_heures_sup) || 0)
+    /* LA MAJORATION SE RÈGLE DANS LES PARAMÈTRES DE PAIE, et là
+       seulement : coupée, en pour-cent du taux, ou en dirhams par
+       heure. Le simulateur la lit, il ne la change pas. */
+    const actif = t.majoration_sup_active !== false
+    const enDh = t.majoration_sup_mode === 'dirhams'
+    const maj = actif ? Number(t.majoration_heures_sup) || 0 : 0
     const hNormales = Math.min(heures, plafond)
     const hSup = Math.max(heures - plafond, 0)
-    const brut = Math.round(
-      (hNormales * smigH + hSup * smigH * (1 + maj / 100)) * 100) / 100
+    const prixSup = enDh ? smigH + maj : smigH * (1 + maj / 100)
+    const brut = Math.round((hNormales * smigH + hSup * prixSup) * 100) / 100
     // Chaque retenue arrondie AVANT la soustraction : c'est ainsi
     // qu'elles se déclarent, et c'est ce qui donne les centimes justes.
     const cnss = Math.round(brut * Number(t.taux_cnss)) / 100
     const amo = Math.round(brut * Number(t.taux_amo)) / 100
     return { brut, cnss, amo, net: Math.round((brut - cnss - amo) * 100) / 100,
-             heures, smigH, plafond, nbH, nbJ, hNormales, hSup, maj,
+             heures, smigH, plafond, nbH, nbJ, hNormales, hSup, maj, enDh,
              samedi: t.samedi_actif && Number(t.samedi_heures) > 0
                ? Number(t.samedi_heures) : null }
-  }, [t, mode, sh, h, j, total, mj, heuresParJour, jours])
+  }, [t, mode, saisi, sh, h, j, total, heuresParJour, jours])
 
   const valider = useMutation({
     mutationFn: async () => {
@@ -202,15 +215,17 @@ export default function SimulateurPaie({
             className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
           />
         </label>
-        <label className="text-xs text-slate-600">
-          Majoration (%)
-          <input
-            value={mj} onChange={(e) => setMj(e.target.value)}
-            placeholder={t ? String(t.majoration_heures_sup) : '0'}
-            title="S'applique aux heures au-delà du plafond. Vient des Paramètres de paie."
-            className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
-          />
-        </label>
+        <div className="text-xs text-slate-600">
+          Majoration au-delà
+          <p className="mt-1 rounded-lg bg-white px-2 py-1.5 text-sm text-slate-700 ring-1 ring-slate-200"
+             title="Se règle dans les Paramètres de paie de la société.">
+            {!t ? '…'
+              : t.majoration_sup_active === false ? 'Désactivée'
+              : t.majoration_sup_mode === 'dirhams'
+                ? `${t.majoration_heures_sup} DH / h`
+                : `${t.majoration_heures_sup} %`}
+          </p>
+        </div>
       </div>
 
       {/* VALIDER : le simulateur pose les quatre champs de la fiche.
@@ -242,6 +257,22 @@ export default function SimulateurPaie({
         </div>
       )}
 
+      {!calcul && (
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+          <div>
+            <dt className="text-xs text-slate-500">Brut</dt>
+            <dd className="font-semibold tabular-nums text-slate-400">{dh(0)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Net à payer</dt>
+            <dd className="text-base font-bold tabular-nums text-slate-400">{dh(0)}</dd>
+          </div>
+          <p className="col-span-2 self-end text-[11px] text-slate-500">
+            Saisissez des heures ou un taux : le calcul se fait à la saisie.
+          </p>
+        </dl>
+      )}
+
       {calcul && (
         <>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
@@ -271,7 +302,9 @@ export default function SimulateurPaie({
                 {' + '}
                 <span className="font-medium text-amber-700">
                   {dh(calcul.hSup)} h supplémentaires
-                  {calcul.maj > 0 ? ` majorées de ${dh(calcul.maj)} %` : ' au taux normal'}
+                  {calcul.maj > 0
+                    ? ` majorées de ${dh(calcul.maj)} ${calcul.enDh ? 'DH par heure' : '%'}`
+                    : ' au taux normal'}
                 </span>
               </>
             ) : (

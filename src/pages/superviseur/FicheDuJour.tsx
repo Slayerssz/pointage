@@ -10,6 +10,24 @@ import {
   type StatutFiche,
 } from '../../lib/superviseur'
 import { ErrorNote, Spinner } from '../../components/ui'
+import { usePhotoProfil } from '../../lib/documents'
+
+/**
+ * LA PHOTO RONDE DE L'AGENT. Le visage entier : la photo d'identité
+ * est en hauteur, on la cale donc par le haut — centrée, elle coupait
+ * le front et le menton. Sans photo, les initiales.
+ */
+function PhotoRonde({ chemin, nom }: { chemin: string | null | undefined; nom: string }) {
+  const { data: url } = usePhotoProfil(chemin)
+  const initiales = nom.split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join('')
+  return (
+    <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-sm font-semibold text-slate-500 ring-2 ring-white shadow-sm">
+      {url
+        ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover object-top" />
+        : initiales}
+    </span>
+  )
+}
 
 /**
  * LA FICHE DU JOUR — CE QUI REMPLACE LE PAPIER.
@@ -101,6 +119,21 @@ export default function FicheDuJour() {
 
   const lignes = fiche.data ?? []
   const entete = lignes[0]
+
+  // Les photos des agents de la fiche, d'un seul aller-retour.
+  const idsAgents = lignes.map((l) => l.employee_id).filter(Boolean)
+  const photos = useQuery({
+    queryKey: ['photos-fiche', siteId, idsAgents.length],
+    enabled: idsAgents.length > 0,
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('employees')
+        .select('id, photo_path').in('id', idsAgents)
+      if (error) return new Map<string, string | null>()
+      return new Map((data ?? []).map((e: { id: string; photo_path: string | null }) =>
+        [e.id, e.photo_path] as const))
+    },
+  })
   const statut: StatutFiche = entete?.statut ?? 'non_commencee'
   const fige = statut === 'soumise' || statut === 'verifiee' || Boolean(entete?.verrouillee)
 
@@ -341,7 +374,8 @@ export default function FicheDuJour() {
       <ul className="space-y-2">
         {visibles.map((l) => (
           <li key={l.employee_id} className="rounded-2xl border border-slate-200 bg-white p-3">
-            <div className="mb-2 flex items-start gap-2">
+            <div className="mb-2 flex items-start gap-3">
+              <PhotoRonde chemin={photos.data?.get(l.employee_id)} nom={l.nom_prenom} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-base font-medium text-slate-900">
                   {l.nom_prenom}

@@ -137,7 +137,7 @@ export default function NotesPage() {
         >
           <option value="">{mots('tousLesTypes')}</option>
           {TYPES_NOTE.map((t) => (
-            <option key={t.cle} value={t.cle}>{t.libelle}</option>
+            <option key={t.cle} value={t.cle}>{mots('noteLong_' + t.cle)}</option>
           ))}
         </select>
         <button
@@ -171,7 +171,7 @@ export default function NotesPage() {
               <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${
                 t ? t.couleur : 'bg-slate-100 text-slate-600'
               }`}>
-                {t?.court ?? mots('noteCourt')}
+                {t ? mots('note_' + t.cle) : mots('noteCourt')}
               </span>
 
               <span className="min-w-0 flex-1">
@@ -425,7 +425,7 @@ function FormulaireNote({
         >
           <option value="">{mots('noteLibre')}</option>
           {TYPES_NOTE.map((x) => (
-            <option key={x.cle} value={x.cle}>{x.libelle}</option>
+            <option key={x.cle} value={x.cle}>{mots('noteLong_' + x.cle)}</option>
           ))}
         </select>
 

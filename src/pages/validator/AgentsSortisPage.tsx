@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { messageErreur } from '../../lib/erreurBase'
 import { supabase } from '../../lib/supabase'
 import { formatDateFr } from '../../lib/dates'
 import { useParamUrl } from '../../lib/urlEtat'
@@ -80,6 +81,39 @@ export default function AgentsSortisPage(
     },
   })
 
+  /* LES HABITS, COMPTÉS (BLOC 101). Ce qu'un sortant détient encore
+     d'après le registre des tenues : la case « habits rapportés » ne
+     se coche plus de mémoire. Sans le bloc en base, rien ne s'affiche
+     et la case reste comme avant. */
+  const detenus = useQuery({
+    queryKey: ['tenues-detenues-sortis', companyId],
+    enabled: Boolean(companyId),
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('tenues_detenues', {
+        p_company: companyId, p_site: null, p_employee: null })
+      if (error) return new Map<string, string[]>()
+      const m = new Map<string, string[]>()
+      for (const d of (data ?? []) as { employee_id: string; article: string;
+                                        taille: string | null; quantite: number }[]) {
+        m.set(d.employee_id, [...(m.get(d.employee_id) ?? []),
+          `${d.quantite} × ${d.article}${d.taille ? ` (${d.taille})` : ''}`])
+      }
+      return m
+    },
+  })
+  const recupererTout = useMutation({
+    mutationFn: async (employee: string) => {
+      const { error } = await supabase.rpc('recuperer_tenues_agent', { p_employee: employee })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['agents-sortis', companyId] })
+      qc.invalidateQueries({ queryKey: ['tenues-detenues-sortis', companyId] })
+      qc.invalidateQueries({ queryKey: ['stock-materiel', companyId] })
+    },
+  })
+
   const tout = (a: AgentSorti) =>
     a.habits_rendus && a.solde_legalise && a.demission_legalisee
 
@@ -148,6 +182,9 @@ export default function AgentsSortisPage(
       {cocher.error && (
         <div className="mb-3"><ErrorNote>{(cocher.error as Error).message}</ErrorNote></div>
       )}
+      {recupererTout.error && (
+        <div className="mb-3"><ErrorNote>{messageErreur(recupererTout.error as Error)}</ErrorNote></div>
+      )}
       {!liste.isLoading && lignes.length === 0 && (
         <EmptyState>
           {(liste.data ?? []).length === 0
@@ -199,6 +236,18 @@ export default function AgentsSortisPage(
                     employee: a.employee_id, quoi: 'habits', valeur: v,
                   })}
                 />
+                {(detenus.data?.get(a.employee_id)?.length ?? 0) > 0 && (
+                  <span className="flex flex-wrap items-center gap-2 text-xs text-amber-800">
+                    Détient encore : {detenus.data!.get(a.employee_id)!.join(', ')}
+                    <button
+                      onClick={() => recupererTout.mutate(a.employee_id)}
+                      disabled={recupererTout.isPending}
+                      className="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-medium"
+                    >
+                      Tout récupérer
+                    </button>
+                  </span>
+                )}
                 <Case
                   coche={a.solde_legalise}
                   libelle="A légalisé son solde de compte"

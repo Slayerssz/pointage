@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useSociete } from '../../lib/queries'
@@ -192,6 +192,23 @@ export default function DocumentsRhPage() {
     }
   })
   }, [rangement.data, importes.data])
+
+  /* OUVERT DEPUIS UN AUTRE ÉCRAN — « ?doc=…&agent=… ». Le suivi des
+     congés et les demandes envoient ici l'engagement ou la
+     reconnaissance de dette d'un agent : document et personne sont
+     déjà choisis, il ne reste qu'à vérifier et imprimer. */
+  const [params, setParams] = useSearchParams()
+  useEffect(() => {
+    const cle = params.get('doc')
+    const agent = params.get('agent')
+    if (!cle && !agent) return
+    if (!employes.data || rangement.isLoading) return
+    const d = tousRanges.find((x) => x.cle === cle)
+    const e = employes.data.find((x) => x.id === agent)
+    if (d) setDoc(d)
+    if (e) setChoisi(e)
+    setParams({}, { replace: true })
+  }, [params, employes.data, rangement.isLoading, tousRanges, setParams])
 
   const documents = useMemo(() => tousRanges
     .filter((d) => !d.masque)

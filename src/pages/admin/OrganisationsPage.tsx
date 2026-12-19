@@ -189,6 +189,10 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
      HEURES qui dépassent le total mensuel de l'agent, quelle que
      soit la lettre du jour. */
   const [majSup, setMajSup] = useState('0')
+  /* BLOC 101 : la majoration au-delà a un interrupteur, et se dit en
+     pour-cent du taux horaire OU en dirhams ajoutés à chaque heure. */
+  const [majSupActive, setMajSupActive] = useState(true)
+  const [majSupMode, setMajSupMode] = useState<'pourcent' | 'dirhams'>('pourcent')
   /* LE SAMEDI. Beaucoup de sites ferment tôt ce jour-là : six heures
      un quart, pas huit. On trichait sur les jours par semaine pour
      retomber sur le bon total. */
@@ -205,6 +209,8 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
     setMajDouble(String(p.majoration_double ?? 0))
     setMajRepos(String(p.majoration_repos_travaille ?? 0))
     setMajSup(String(p.majoration_heures_sup ?? 0))
+    setMajSupActive(p.majoration_sup_active !== false)
+    setMajSupMode(p.majoration_sup_mode === 'dirhams' ? 'dirhams' : 'pourcent')
     setSamediActif(p.samedi_actif === true)
     setSamediHeures(p.samedi_heures != null ? String(p.samedi_heures) : '')
     setInitialise(true)
@@ -247,6 +253,20 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
         p_samedi_heures: samediActif ? Number(sam) || 0 : 0,
       })
       if (e2) throw e2
+
+      // L'interrupteur et l'unité : seulement s'ils ont changé, pour
+      // qu'une base sans le BLOC 101 enregistre le reste sans broncher.
+      const avantActive = p?.majoration_sup_active !== false
+      const avantMode = p?.majoration_sup_mode === 'dirhams' ? 'dirhams' : 'pourcent'
+      if (majSupActive !== avantActive || majSupMode !== avantMode) {
+        const { error: e3 } = await supabase.rpc('regler_majoration_heures_sup', {
+          p_company: company.id,
+          p_active: majSupActive,
+          p_mode: majSupMode,
+          p_valeur: Number(sup) || 0,
+        })
+        if (e3) throw e3
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametres-paie', company.id] })
@@ -309,18 +329,34 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
                     HEURES au-delà du total mensuel de l'agent, quelle
                     que soit la lettre du jour. Les deux suivantes ne
                     concernent que les journées XX et RT. */}
-                <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-sm font-medium text-slate-700">
-                    Majoration — heures au-delà du plafond (%)
-                  </span>
-                  <input type="number" min="0" max="300" step="5" value={majSup}
-                         onChange={(e) => setMajSup(e.target.value)}
-                         className={inputCls} />
+                <div className="block sm:col-span-2">
+                  <label className="mb-2 flex items-center gap-2 text-sm font-medium text-slate-700">
+                    <input type="checkbox" checked={majSupActive}
+                           onChange={(e) => setMajSupActive(e.target.checked)} />
+                    Majorer les heures au-delà du plafond
+                  </label>
+                  {majSupActive && (
+                    <div className="flex gap-2">
+                      <input type="number" min="0" max="300"
+                             step={majSupMode === 'dirhams' ? '0.5' : '5'} value={majSup}
+                             onChange={(e) => setMajSup(e.target.value)}
+                             className={inputCls} />
+                      <select value={majSupMode}
+                              onChange={(e) => setMajSupMode(e.target.value as 'pourcent' | 'dirhams')}
+                              className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
+                        <option value="pourcent">% du taux horaire</option>
+                        <option value="dirhams">DH par heure</option>
+                      </select>
+                    </div>
+                  )}
                   <span className="mt-1 block text-xs text-slate-500">
-                    S’applique à chaque heure travaillée au-delà du total mensuel
-                    fixé pour l’agent. En dessous, tout est au taux normal.
+                    {majSupActive
+                      ? 'S’applique à chaque heure travaillée au-delà du total mensuel fixé '
+                        + 'pour l’agent. En dessous, tout est au taux normal. Le simulateur '
+                        + 'de la fiche employé lit ce réglage.'
+                      : 'Désactivée : les heures au-delà du plafond sont payées au taux normal.'}
                   </span>
-                </label>
+                </div>
 
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium text-slate-700">

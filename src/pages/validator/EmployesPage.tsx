@@ -1561,7 +1561,9 @@ function EmployeeFormModal({
               value={form.salaire} onChange={set('salaire')}
               disabled={form.mode_paiement === 'heure'}
               className={`${inputCls} disabled:bg-slate-100`}
-              placeholder="ex. 3000,50"
+              /* À l'heure, le brut vient du simulateur : tant qu'il n'a
+                 rien posé, le champ dit zéro plutôt qu'un exemple. */
+              placeholder={form.mode_paiement === 'heure' ? '0' : 'ex. 3000,50'}
             />
           ))}
           
@@ -1572,7 +1574,7 @@ function EmployeeFormModal({
           {form.mode_paiement === 'heure' && field('Salaire net à payer (DH)', (
             <ChampDecimal
               value={form.salaire_net} onChange={set('salaire_net')}
-              disabled className={`${inputCls} disabled:bg-slate-100`}
+              disabled className={`${inputCls} disabled:bg-slate-100`} placeholder="0"
             />
           ))}
           

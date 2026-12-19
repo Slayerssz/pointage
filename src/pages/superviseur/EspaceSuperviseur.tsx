@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
+import { Spinner } from '../../components/ui'
 import { useAuth } from '../../contexts/AuthContext'
 import { estSuperviseur } from '../../lib/superviseur'
 import GardeFou from '../../components/GardeFou'
@@ -60,7 +61,9 @@ export default function EspaceSuperviseur() {
     >
       <main className="mx-auto w-full max-w-lg px-4 pt-4">
         <GardeFou nom="l’espace superviseur">
-          <Outlet />
+          <Suspense fallback={<Spinner />}>
+            <Outlet />
+          </Suspense>
         </GardeFou>
       </main>
 
