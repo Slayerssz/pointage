@@ -1108,9 +1108,10 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
             <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
               <th className="fige-gauche px-3 py-3 font-medium">Employé</th>
               <th className="px-3 py-3 font-medium">Annexe</th>
-              {/* Au contrat, et non ce que le mois donne : les deux
-                  étaient appelés « brut » et on les confondait. */}
-              <th className="px-3 py-3 text-right font-medium">Salaire Brut</th>
+              {/* Le salaire de la fiche : au mois, c'est le net à payer
+                  (BLOC 110) ; à l'heure, le brut. Il s'appelait « Salaire
+                  Brut » et montrait le net des agents au mois. */}
+              <th className="px-3 py-3 text-right font-medium">Salaire (fiche)</th>
               <th className="px-3 py-3 text-center font-medium">Jours</th>
               <th className="px-3 py-3 text-center font-medium">C / M</th>
               <th className="px-3 py-3 text-center font-medium">J. payés</th>
@@ -1118,7 +1119,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
               {/* À PART des heures normales : mêlées, on ne saurait
                   plus lesquelles sont plafonnées. */}
               <th className="px-3 py-3 text-right font-medium">Heures supplémentaires</th>
-              <th className="px-3 py-3 text-right font-medium">Brut du mois</th>
+              <th className="px-3 py-3 text-right font-medium">Salaire brut</th>
               <th className="px-3 py-3 text-right font-medium">Transport</th>
               <th className="px-3 py-3 text-right font-medium">Panier</th>
               <th className="px-3 py-3 text-right font-medium">Prime</th>
@@ -1570,7 +1571,12 @@ function LigneRow({
           <p className="truncate text-xs text-slate-400">{ligne.site_principal_nom}</p>
         )}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums text-slate-600">{formatDH(ligne.salaire_base)}</td>
+      <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+        {formatDH(ligne.salaire_base)}
+        <span className="block text-[11px] text-slate-400">
+          {ligne.mode_paiement === 'heure' ? 'brut' : 'net'}
+        </span>
+      </td>
       <td className="px-3 py-2 text-center tabular-nums text-slate-700">
         {formatNombre(ligne.gardes_travaillees)}
       </td>
@@ -1616,9 +1622,11 @@ function LigneRow({
         )}
       </td>
       <td className="px-3 py-2 text-right tabular-nums text-slate-700">
-        {ligne.mode_paiement === 'mois' || !ligne.mode_paiement
-          ? <span className="text-slate-400" title="Au mois, le salaire saisi est déjà le net à payer.">—</span>
-          : formatDH(ligne.salaire_brut)}
+        {/* Le brut du mois, pour tous : au mois, il est tiré du net
+            (BLOC 110) ; les cotisations sont dans l'infobulle. */}
+        <span title={`C.N.S.S. ${formatDH(Number(ligne.retenue_cnss ?? 0))} · A.M.O. ${formatDH(Number(ligne.retenue_amo ?? 0))}`}>
+          {formatDH(ligne.salaire_brut)}
+        </span>
       </td>
       <td className="px-3 py-2 text-right">{champ(transport, setTransport)}</td>
       <td className="px-3 py-2 text-right">{champ(panier, setPanier)}</td>
@@ -1706,7 +1714,7 @@ function CartePaie({
       </div>
 
       <dl className="mt-2.5 grid grid-cols-4 gap-2 border-y border-slate-100 py-2">
-        {chiffre('Salaire Brut', formatMontant(ligne.salaire_base))}
+        {chiffre(ligne.mode_paiement === 'heure' ? 'Fiche (brut)' : 'Fiche (net)', formatMontant(ligne.salaire_base))}
         {chiffre('Jours', formatNombre(ligne.gardes_travaillees))}
         {chiffre('Payés', (
           <span className={`inline-block rounded px-1.5 font-semibold ${
@@ -1715,7 +1723,7 @@ function CartePaie({
             {formatNombre(ligne.jours_payes)}
           </span>
         ))}
-        {chiffre('Brut DH', formatMontant(ligne.salaire_brut))}
+        {chiffre('Salaire brut', formatMontant(ligne.salaire_brut))}
       </dl>
 
       <div className="mt-2 grid grid-cols-2 gap-2">
