@@ -6,6 +6,10 @@ import { useFermerSurEchap, useImpression, useModeImpression } from '../lib/impr
 import BarreImpression from './BarreImpression'
 import PortailImpression from './PortailImpression'
 import ContratDocument from './ContratDocument'
+import {
+  creerZone, lirePoint, lireSelection, nouvelId, renommerZone, retirerZone,
+  type Selection,
+} from '../lib/zonesDocument'
 import type { Employee } from '../lib/types'
 
 /**
@@ -46,7 +50,7 @@ export default function ContratRedaction({
  * seul le modèle change.
  */
 export function RedactionDocument({
-  modele,
+  modele: modeleRecu,
   employee,
   entreprise,
   intitule,
@@ -54,6 +58,7 @@ export function RedactionDocument({
   valeursInitiales,
   preremplirEnArabe = false,
   onDesigner,
+  onEnregistrerModele,
   onClose,
 }: {
   modele: ModeleContrat | null
@@ -79,9 +84,91 @@ export function RedactionDocument({
    * reconnue restait en pointillés, et l'on ne savait pas quoi faire.
    */
   onDesigner?: () => void
+  /**
+   * CRÉER SES ZONES SUR LA PAGE MÊME. Fourni à qui peut modifier les
+   * modèles : on sélectionne un passage, on le nomme, et la zone est
+   * gardée dans le modèle pour toutes les impressions suivantes.
+   */
+  onEnregistrerModele?: (m: ModeleContrat) => Promise<void>
   onClose: () => void
 }) {
   useFermerSurEchap(onClose)
+  // Le modèle tel qu'on le modifie ici, zone après zone.
+  const [modele, setModele] = useState<ModeleContrat | null>(modeleRecu)
+  useEffect(() => { setModele(modeleRecu) }, [modeleRecu])
+  const modeleRef = useRef(modele)
+  modeleRef.current = modele
+  const page = useRef<HTMLDivElement>(null)
+  const [sel, setSel] = useState<Selection | string | null>(null)
+  const [nomZone, setNomZone] = useState('')
+  const [zoneDate, setZoneDate] = useState(false)
+  const [etat, setEtat] = useState<{ ok: boolean; texte: string } | null>(null)
+  const creation = Boolean(onEnregistrerModele)
+
+  /* CE QU'ON SÉLECTIONNE SUR LA PAGE, ramené au texte du modèle. On
+     écoute « selectionchange » plutôt que la souris : sur tablette et
+     téléphone, une sélection se fait au doigt, sans clic. Une sélection
+     ailleurs (dans un champ du panneau) ne compte pas : elle effacerait
+     ce qu'on vient de choisir sur la page. */
+  useEffect(() => {
+    if (!creation) return
+    const suivre = () => {
+      const s = document.getSelection()
+      const m = modeleRef.current
+      if (!s || s.rangeCount === 0 || !m || !page.current) return
+      const r = s.getRangeAt(0)
+      if (!page.current.contains(r.commonAncestorContainer)) return
+      setSel(lireSelection(m,
+        lirePoint(r.startContainer, r.startOffset),
+        lirePoint(r.endContainer, r.endOffset)))
+      setEtat(null)
+    }
+    document.addEventListener('selectionchange', suivre)
+    return () => document.removeEventListener('selectionchange', suivre)
+  }, [creation])
+
+  const garder = async (m: ModeleContrat, ok: string) => {
+    setModele(m)
+    if (!onEnregistrerModele) return
+    try {
+      await onEnregistrerModele(m)
+      setEtat({ ok: true, texte: ok })
+    } catch (e) {
+      setEtat({ ok: false, texte: `Pas enregistré dans le modèle : ${(e as Error).message}` })
+    }
+  }
+
+  const creerIci = () => {
+    const m = modeleRef.current
+    if (!m || !sel || typeof sel === 'string' || !nomZone.trim()) return
+    const champ: ChampContrat = {
+      id: nouvelId(m), label: nomZone.trim(), type: zoneDate ? 'date' : 'texte',
+    }
+    void garder(creerZone(m, sel, champ),
+      `Zone « ${champ.label} » créée et gardée dans le modèle.`)
+    setSel(null)
+    setNomZone('')
+    setZoneDate(false)
+    document.getSelection()?.removeAllRanges()
+    setActif(champ.id)
+    setTimeout(() => document.getElementById(`saisie-${champ.id}`)?.focus(), 50)
+  }
+
+  const renommer = (c: ChampContrat) => {
+    const m = modeleRef.current
+    const label = window.prompt('Nouveau nom de la zone :', c.label)?.trim()
+    if (!m || !label || label === c.label) return
+    void garder(renommerZone(m, c.id, label), `Zone renommée « ${label} ».`)
+  }
+
+  const retirer = (c: ChampContrat) => {
+    const m = modeleRef.current
+    if (!m) return
+    if (!window.confirm(`Retirer la zone « ${c.label} » ?\n\nSa place redevient des pointillés `
+      + 'sur le document, et le champ sort du panneau.')) return
+    void garder(retirerZone(m, c.id), `Zone « ${c.label} » retirée.`)
+    setValeurs((v) => { const x = { ...v }; delete x[c.id]; return x })
+  }
   const [valeurs, setValeurs] = useState<Record<string, string>>({})
   const [imprime, setImprime] = useState(false)
   // Le champ où l'on tape : sa place s'éclaire sur la page.
@@ -114,7 +201,9 @@ export function RedactionDocument({
       if (enArabe && LATIN_SEULEMENT.includes(c.depuis)) continue
       initial[c.id] = depuis[c.depuis]
     }
-    setValeurs({ ...initial, ...(valeursInitiales ?? {}) })
+    /* Ce qu'on a déjà tapé reste : créer une zone change le modèle,
+       et l'on ne doit pas perdre pour autant les champs remplis. */
+    setValeurs((avant) => ({ ...initial, ...(valeursInitiales ?? {}), ...avant }))
   }, [modele, employee, valeursInitiales, preremplirEnArabe])
 
   if (!modele) {
@@ -207,9 +296,24 @@ export function RedactionDocument({
           <div className="space-y-3">
             {modele.champs.map((c) => (
               <label key={c.id} className="block">
-                <span className="mb-1 block text-sm font-medium text-slate-700">{c.label}</span>
+                <span className="mb-1 flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-medium text-slate-700">{c.label}</span>
+                  {creation && (
+                    <span className="flex shrink-0 gap-2 text-[11px]">
+                      <button type="button" onClick={(e) => { e.preventDefault(); renommer(c) }}
+                              className="text-slate-500 underline decoration-dotted hover:text-slate-800">
+                        Renommer
+                      </button>
+                      <button type="button" onClick={(e) => { e.preventDefault(); retirer(c) }}
+                              className="text-slate-500 underline decoration-dotted hover:text-red-700">
+                        Retirer
+                      </button>
+                    </span>
+                  )}
+                </span>
                 {c.type === 'long' ? (
                   <textarea
+                    id={`saisie-${c.id}`}
                     rows={2}
                     dir="auto"
                     value={valeurs[c.id] ?? ''}
@@ -222,6 +326,7 @@ export function RedactionDocument({
                   <input
                     // « auto » laisse le navigateur orienter le champ d'après
                     // le premier caractère saisi : latin à gauche, arabe à droite.
+                    id={`saisie-${c.id}`}
                     dir="auto"
                     type={c.type === 'nombre' ? 'number' : 'text'}
                     value={valeurs[c.id] ?? ''}
@@ -237,7 +342,9 @@ export function RedactionDocument({
             ))}
           </div>
           <p className="mt-4 text-xs text-slate-500">
-            La place du champ où vous tapez s’éclaire en jaune sur la page.
+            Les zones à remplir sont en jaune sur la page ; celle du champ où
+            vous tapez est plus foncée. Cliquez sur une zone jaune pour aller
+            à son champ.
           </p>
           {onDesigner && (
             <button
@@ -245,9 +352,9 @@ export function RedactionDocument({
               onClick={onDesigner}
               className="mt-3 w-full rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-left text-xs font-medium text-emerald-800 hover:bg-emerald-100"
             >
-              Une partie du document ne se remplit pas ?
+              Modifier le texte du document
               <span className="mt-0.5 block font-normal text-emerald-700">
-                Désignez-la : sélectionnez-la dans le texte et choisissez le champ.
+                Corriger une phrase, mettre en gras, ou poser un champ déjà connu.
               </span>
             </button>
           )}
@@ -255,9 +362,72 @@ export function RedactionDocument({
 
         {/* La page, à jour à chaque frappe */}
         <div className="min-h-0 flex-1 overflow-auto bg-slate-200 p-4">
-          <Apercu>
-            <ContratDocument modele={modele} valeurs={valeurs} actif={actif} />
-          </Apercu>
+          {creation && (
+            <div className="sticky top-0 z-10 mx-auto mb-3 max-w-[900px] rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 shadow">
+              {sel && typeof sel === 'object' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">Nouvelle zone jaune</span>
+                  <span className="text-xs">
+                    {sel.texte.trim()
+                      ? <>à la place de « <bdi className="font-medium">{sel.texte.trim().slice(0, 40)}</bdi> »</>
+                      : 'à l’endroit cliqué'}
+                  </span>
+                  <input
+                    value={nomZone}
+                    onChange={(e) => setNomZone(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); creerIci() } }}
+                    placeholder="Nom du champ, ex. Date de l’absence"
+                    className="h-8 min-w-48 flex-1 rounded-lg border border-amber-300 bg-white px-2 text-sm"
+                  />
+                  <label className="flex items-center gap-1 text-xs">
+                    <input type="checkbox" checked={zoneDate}
+                           onChange={(e) => setZoneDate(e.target.checked)} />
+                    c’est une date
+                  </label>
+                  <button
+                    type="button"
+                    onClick={creerIci}
+                    disabled={!nomZone.trim()}
+                    className="h-8 rounded-lg bg-amber-500 px-3 text-xs font-semibold text-white hover:bg-amber-600 disabled:bg-slate-300"
+                  >
+                    Créer la zone
+                  </button>
+                  <button type="button" onClick={() => setSel(null)}
+                          className="h-8 px-2 text-xs text-amber-900 underline decoration-dotted">
+                    Annuler
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs">
+                  {typeof sel === 'string' ? <strong>{sel} </strong> : null}
+                  <strong>Ajouter une zone jaune :</strong> sélectionnez sur la page ce
+                  qu’il faut remplacer (des pointillés, un nom écrit d’avance…) ou
+                  cliquez à l’endroit voulu, puis donnez-lui un nom. Un champ du même
+                  nom apparaît à gauche.
+                </p>
+              )}
+              {etat && (
+                <p className={`mt-1.5 text-xs ${etat.ok ? 'text-emerald-800' : 'text-red-700'}`}>
+                  {etat.texte}
+                </p>
+              )}
+            </div>
+          )}
+          <div
+            ref={page}
+            onClick={(e) => {
+              const z = (e.target as Element).closest('[data-zone]')
+              const id = z?.getAttribute('data-zone')
+              if (!id) return
+              setSel(null)
+              setActif(id)
+              document.getElementById(`saisie-${id}`)?.focus()
+            }}
+          >
+            <Apercu>
+              <ContratDocument modele={modele} valeurs={valeurs} actif={actif} zones />
+            </Apercu>
+          </div>
         </div>
       </div>
     </div>

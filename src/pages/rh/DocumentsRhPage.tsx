@@ -610,6 +610,25 @@ export default function DocumentsRhPage() {
               modele: d.modele(company?.name ?? ''),
             })
           } : undefined}
+          onEnregistrerModele={estAdmin ? async (m) => {
+            /* LA ZONE EST GARDÉE DANS LE MODÈLE, pour toutes les
+               impressions suivantes. Un document importé (ou déjà
+               corrigé) reçoit une version de plus ; un document du
+               logiciel, une correction qui le recouvre — l'original
+               reste, et « Supprimer » le rétablit. */
+            const d = (tousRanges.find((x) => x.cle === docCourant.cle) ?? docCourant) as
+              typeof docCourant & { remplaceId?: string; libelleAffiche?: string; dossierAffiche?: string }
+            const libelle = d.libelleAffiche ?? d.libelle
+            const { error } = d.remplaceId
+              ? await supabase.rpc('modifier_document_importe', {
+                  p_id: d.remplaceId, p_modele: m, p_libelle: libelle })
+              : await supabase.rpc('modifier_document_origine', {
+                  p_cle: d.cle, p_modele: m, p_libelle: libelle,
+                  p_a_quoi: d.aQuoi ?? '', p_dossier: d.dossierAffiche ?? d.dossier ?? null,
+                  p_langue: m.langue, p_societe: companyId ?? null })
+            if (error) throw new Error(messageErreur(error as Error))
+            await qc.invalidateQueries({ queryKey: ['documents-importes'] })
+          } : undefined}
           onClose={() => setChoisi(null)}
         />
       )}

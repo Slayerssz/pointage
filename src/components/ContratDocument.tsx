@@ -14,6 +14,7 @@ export default function ContratDocument({
   valeurs,
   echelle = 1,
   actif,
+  zones = false,
 }: {
   modele: ModeleContrat
   valeurs: Record<string, string>
@@ -25,9 +26,14 @@ export default function ContratDocument({
    * d'impression ne le passe jamais.
    */
   actif?: string | null
+  /**
+   * TOUTES LES ZONES EN JAUNE PÂLE, pour voir d'un coup d'œil ce qui se
+   * remplit sur la page. Écran seulement, comme « actif ».
+   */
+  zones?: boolean
 }) {
   const arabe = modele.langue === 'ar'
-  const t = (s: string) => rendre(s, valeurs, arabe, actif ?? null)
+  const t = (s: string) => rendre(s, valeurs, arabe, actif ?? null, zones)
 
   return (
     <article
@@ -50,6 +56,7 @@ export default function ContratDocument({
       }}
     >
       <h1
+        data-bloc="t"
         className="font-bold"
         style={{
           textAlign: 'center',
@@ -65,29 +72,29 @@ export default function ContratDocument({
         if (b.type === 'espace') return <div key={i} style={{ height: '4mm' }} />
         if (b.type === 'titre') {
           return (
-            <h2 key={i} className="font-bold" style={{ textAlign: 'center', margin: '4mm 0' }}>
+            <h2 key={i} data-bloc={i} className="font-bold" style={{ textAlign: 'center', margin: '4mm 0' }}>
               {t(b.texte)}
             </h2>
           )
         }
         if (b.type === 'section') {
           return (
-            <h3 key={i} className="font-bold" style={{ margin: '4mm 0 1.5mm', textAlign: 'start' }}>
+            <h3 key={i} data-bloc={i} className="font-bold" style={{ margin: '4mm 0 1.5mm', textAlign: 'start' }}>
               {t(b.texte)}
             </h3>
           )
         }
         if (b.type === 'puces') {
           return (
-            <ul key={i} style={{ margin: '1.5mm 0', paddingInlineStart: '8mm', listStyle: 'disc' }}>
+            <ul key={i} data-bloc={i} style={{ margin: '1.5mm 0', paddingInlineStart: '8mm', listStyle: 'disc' }}>
               {b.items.map((it, j) => (
-                <li key={j} style={{ marginBottom: '1mm' }}>{t(it)}</li>
+                <li key={j} data-item={j} style={{ marginBottom: '1mm' }}>{t(it)}</li>
               ))}
             </ul>
           )
         }
         return (
-          <p key={i} style={{ margin: '0 0 2mm' }}>
+          <p key={i} data-bloc={i} style={{ margin: '0 0 2mm' }}>
             {t(b.texte)}
           </p>
         )
@@ -143,24 +150,33 @@ export default function ContratDocument({
  * Un champ vide ressort en pointillés, comme sur le formulaire vierge.
  */
 function rendre(texte: string, valeurs: Record<string, string>, arabe: boolean,
-                actif: string | null) {
+                actif: string | null, zones: boolean) {
+  /* Chaque morceau porte sa place dans le texte d'origine : c'est ainsi
+     qu'une sélection faite à l'écran retrouve où poser une zone
+     (« zonesDocument »). Une zone déjà posée se marque « data-zone ». */
+  let pos = 0
   return texte.split(/(\{\{\w+\}\})/g).map((morceau, i) => {
+    const debut = pos
+    pos += morceau.length
     const jeton = /^\{\{(\w+)\}\}$/.exec(morceau)
-    if (!jeton) return <span key={i}>{morceau}</span>
+    if (!jeton) return <span key={i} data-debut={debut} data-fin={pos}>{morceau}</span>
+    const reperes = { 'data-debut': debut, 'data-fin': pos, 'data-zone': jeton[1] }
 
     const valeur = (valeurs[jeton[1]] ?? '').trim()
     const surligne = actif === jeton[1]
-      ? { background: '#fde68a', borderRadius: '2px', boxShadow: '0 0 0 2px #fde68a' }
-      : undefined
+      ? { background: '#fde68a', borderRadius: '2px', boxShadow: '0 0 0 2px #fde68a', cursor: 'pointer' }
+      : zones
+        ? { background: '#fef3c7', borderRadius: '2px', cursor: 'pointer' }
+        : undefined
     if (!valeur) {
       return (
-        <span key={i} style={{ letterSpacing: '0.05em', color: '#555', ...surligne }}>
+        <span key={i} {...reperes} style={{ letterSpacing: '0.05em', color: '#555', ...surligne }}>
           ……………………
         </span>
       )
     }
     return arabe
-      ? <bdi key={i} style={surligne}>{valeur}</bdi>
-      : <span key={i} style={surligne}>{valeur}</span>
+      ? <bdi key={i} {...reperes} style={surligne}>{valeur}</bdi>
+      : <span key={i} {...reperes} style={surligne}>{valeur}</span>
   })
 }
