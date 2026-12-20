@@ -3,8 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { messageErreur } from '../lib/erreurBase'
 import { htmlSur, sansBalises } from '../lib/htmlSur'
+import { PUCE, enBlocs, enHtml, poserPuce, sansPuces } from '../lib/pucesChamps'
 import ClavierArabe from './ClavierArabe'
-import type { Bloc, ModeleContrat } from '../lib/contratsModeles'
+import type { ChampContrat, ModeleContrat } from '../lib/contratsModeles'
+import { CHAMPS_COURANTS, idsCites } from '../lib/relierChamps'
 
 /**
  * MODIFIER UN DOCUMENT, SANS QUITTER LE LOGICIEL.
@@ -37,45 +39,6 @@ export interface ADEditer {
   modele: ModeleContrat
 }
 
-function echapper(t: string): string {
-  return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
-
-/** Le corps du document, en HTML, à partir de ses blocs. */
-function enHtml(m: ModeleContrat): string {
-  const garde = (m as { html?: string }).html
-  if (typeof garde === 'string' && garde.trim()) return htmlSur(garde)
-
-  const lignes: string[] = []
-  for (const b of m.blocs as Bloc[]) {
-    if (b.type === 'espace') { lignes.push('<p><br></p>'); continue }
-    if (b.type === 'puces') {
-      lignes.push('<ul>' + b.items.map((i) => `<li>${echapper(i)}</li>`).join('') + '</ul>')
-      continue
-    }
-    if (b.type === 'section' || b.type === 'titre') {
-      lignes.push(`<p><b>${echapper(b.texte)}</b></p>`)
-      continue
-    }
-    lignes.push(`<p>${echapper(b.texte)}</p>`)
-  }
-  return lignes.join('')
-}
-
-/**
- * Le HTML redevient des blocs — pour l'impression et le PDF, qui ne
- * savent lire que cela. Le HTML est gardé À CÔTÉ : sans lui, le gras
- * et le souligné seraient perdus à la première sauvegarde.
- */
-function enBlocs(html: string): Bloc[] {
-  const blocs: Bloc[] = []
-  for (const ligne of sansBalises(html).split('\n')) {
-    const t = ligne.trim()
-    blocs.push(t ? { type: 'para', texte: t } : { type: 'espace' })
-  }
-  return blocs.length ? blocs : [{ type: 'para', texte: '' }]
-}
-
 export default function EditeurDocument({ doc, companyId, onClose }: {
   doc: ADEditer
   companyId?: string
@@ -88,6 +51,59 @@ export default function EditeurDocument({ doc, companyId, onClose }: {
   const [clavier, setClavier] = useState(doc.modele.langue === 'ar')
   const [enregistre, setEnregistre] = useState(false)
   const rtl = doc.modele.langue === 'ar'
+
+  /* LES CHAMPS CONNUS : ceux du document, puis les courants. Un champ
+     créé ici s'y ajoute. */
+  const [champs, setChamps] = useState<ChampContrat[]>(() => {
+    const l = [...doc.modele.champs]
+    for (const c of CHAMPS_COURANTS) if (!l.some((x) => x.id === c.id)) l.push(c)
+    return l
+  })
+  const [html0] = useState(() => enHtml(doc.modele,
+    Object.fromEntries([...doc.modele.champs, ...CHAMPS_COURANTS].map((c) => [c.id, c.label]))))
+  const [nouveau, setNouveau] = useState('')
+  const [nouveauDate, setNouveauDate] = useState(false)
+  const [aide, setAide] = useState<string | null>(null)
+
+  /* LA SÉLECTION EST GARDÉE. Choisir un champ dans la liste fait perdre
+     au texte sa sélection : on se souvient donc de la dernière, prise
+     DANS le document, pour savoir où poser le champ. */
+  const derniere = useRef<Range | null>(null)
+  const retenir = () => {
+    const z = zone.current
+    const sel = window.getSelection()
+    if (!z || !sel || sel.rangeCount === 0) return
+    const r = sel.getRangeAt(0)
+    if (z.contains(r.commonAncestorContainer)) derniere.current = r.cloneRange()
+  }
+
+  /** Pose le champ à la place de ce qui est sélectionné (ou au curseur). */
+  const poser = (c: ChampContrat) => {
+    const z = zone.current
+    const r = derniere.current
+    if (!z || !r || !z.contains(r.commonAncestorContainer)) {
+      setAide('Cliquez d’abord dans le texte, ou sélectionnez les pointillés à remplacer.')
+      return
+    }
+    const apres = poserPuce(r, c.id, c.label)
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(apres)
+    derniere.current = apres.cloneRange()
+    setAide(`« ${c.label} » est posé. Il se remplira à l’impression.`)
+  }
+
+  const creer = () => {
+    const label = nouveau.trim()
+    if (!label) return
+    let n = 1
+    while (champs.some((c) => c.id === `champ_${n}`)) n++
+    const c: ChampContrat = { id: `champ_${n}`, label, type: nouveauDate ? 'date' : 'texte' }
+    setChamps((l) => [...l, c])
+    setNouveau('')
+    setNouveauDate(false)
+    poser(c)
+  }
 
   /** Les commandes de mise en forme, par le navigateur lui-même. */
   const commande = (nom: string) => {
@@ -123,7 +139,7 @@ export default function EditeurDocument({ doc, companyId, onClose }: {
 
   const garder = useMutation({
     mutationFn: async () => {
-      const html = htmlSur(zone.current?.innerHTML ?? '')
+      const html = htmlSur(zone.current ? sansPuces(zone.current) : '')
       if (!sansBalises(html).trim()) {
         throw new Error('Le document est vide : il n’y a rien à enregistrer.')
       }
@@ -132,10 +148,18 @@ export default function EditeurDocument({ doc, companyId, onClose }: {
       /* LE HTML EST GARDÉ À CÔTÉ DES BLOCS. Les blocs servent au PDF
          et à l'impression, qui ne savent lire qu'eux ; le HTML garde
          le gras et le souligné, que les blocs perdraient. */
+      const blocs = enBlocs(html)
+      /* LES CHAMPS SONT CEUX QUE LE TEXTE CITE, ni plus ni moins. Un
+         champ ôté du texte sort du panneau ; un champ posé y entre. Sans
+         cela, le panneau proposait des cases qui ne remplissaient rien. */
+      const cites = idsCites([titre, ...blocs.flatMap((b) =>
+        b.type === 'puces' ? b.items : b.type === 'espace' ? [] : [b.texte])])
       const modele = {
         ...doc.modele,
         titre: titre.trim(),
-        blocs: enBlocs(html),
+        champs: cites.map((id) => champs.find((c) => c.id === id)
+          ?? { id, label: id, type: 'texte' as const }),
+        blocs,
         html,
       }
 
@@ -232,6 +256,55 @@ export default function EditeurDocument({ doc, companyId, onClose }: {
         </button>
       </div>
 
+      {/* DÉSIGNER UNE ZONE À REMPLIR. On sélectionne dans le texte ce
+          qui doit être remplacé — des pointillés, un nom tapé une fois
+          pour toutes — puis on dit de quel champ il s'agit. */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-sm">
+        <span className="font-medium text-emerald-900">Zone à remplir :</span>
+        <span className="text-xs text-emerald-800">
+          sélectionnez-la dans le texte (ou cliquez où l’ajouter), puis choisissez
+        </span>
+        <select
+          value=""
+          onMouseDown={retenir}
+          onChange={(e) => {
+            const c = champs.find((x) => x.id === e.target.value)
+            if (c) poser(c)
+          }}
+          aria-label="Champ à poser"
+          className="h-8 rounded-lg border border-emerald-300 bg-white px-2 text-sm text-slate-800"
+        >
+          <option value="">Choisir le champ…</option>
+          {champs.map((c) => (
+            <option key={c.id} value={c.id}>{c.label}</option>
+          ))}
+        </select>
+        <span className="text-xs text-emerald-800">ou un nouveau :</span>
+        <input
+          value={nouveau}
+          onMouseDown={retenir}
+          onChange={(e) => setNouveau(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); creer() } }}
+          placeholder="Ex. Date de l’absence"
+          className="h-8 w-48 rounded-lg border border-emerald-300 bg-white px-2 text-sm"
+        />
+        <label className="flex items-center gap-1 text-xs text-emerald-900">
+          <input type="checkbox" checked={nouveauDate}
+                 onChange={(e) => setNouveauDate(e.target.checked)} />
+          c’est une date
+        </label>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={creer}
+          disabled={!nouveau.trim()}
+          className="h-8 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white disabled:bg-slate-300"
+        >
+          Créer et poser
+        </button>
+        {aide && <span className="w-full text-xs text-emerald-900">{aide}</span>}
+      </div>
+
       <div className="flex-1 overflow-y-auto p-4">
         <div className="mx-auto max-w-3xl space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -262,15 +335,23 @@ export default function EditeurDocument({ doc, companyId, onClose }: {
             contentEditable
             suppressContentEditableWarning
             dir={rtl ? 'rtl' : 'ltr'}
-            dangerouslySetInnerHTML={{ __html: enHtml(doc.modele) }}
+            onKeyUp={retenir}
+            onMouseUp={retenir}
+            onBlur={retenir}
+            dangerouslySetInnerHTML={{ __html: html0 }}
             className="min-h-[24rem] rounded-xl border border-slate-300 bg-white p-6 text-[15px] leading-relaxed text-slate-900 outline-none focus:border-emerald-500"
           />
 
           <p className="text-xs text-slate-500">
-            Les repères entre accolades — <code>{'{{nom}}'}</code> — restent des
-            champs : ils seront remplacés par la fiche de l’agent à l’impression.
-            Ne les retouchez que si vous savez ce qu’ils désignent.
+            Les pastilles vertes sont les zones à remplir : elles prennent la
+            valeur tapée à gauche de l’écran d’impression, ou celle de la fiche
+            de l’agent. Pour en retirer une, placez le curseur juste après et
+            effacez-la.
           </p>
+          <style>{`.${PUCE}{display:inline-block;unicode-bidi:isolate;direction:ltr;`
+            + `margin:0 2px;padding:0 6px;border-radius:6px;background:#d1fae5;`
+            + `color:#065f46;font-size:0.85em;font-weight:600;border:1px solid #6ee7b7;`
+            + `user-select:all;cursor:default}`}</style>
         </div>
       </div>
     </div>

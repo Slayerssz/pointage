@@ -10,6 +10,7 @@ import ImporterDocument from '../../components/ImporterDocument'
 import EditeurDocument, { type ADEditer } from '../../components/EditeurDocument'
 import type { ModeleContrat } from '../../lib/contratsModeles'
 import { RedactionDocument } from '../../components/ContratRedaction'
+import { relierChamps } from '../../lib/relierChamps'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import { useAuth } from '../../contexts/AuthContext'
 import { estAdministrateur } from '../../lib/roles'
@@ -185,6 +186,9 @@ export default function DocumentsRhPage() {
     const r = rangement.data?.[d.cle]
     return {
       ...d,
+      /* CHAQUE CHAMP RETROUVE SA PLACE DANS LE TEXTE, à l'ouverture :
+         sans cela, ce qu'on tapait à gauche n'apparaissait nulle part. */
+      modele: (societe: string) => relierChamps(d.modele(societe)),
       libelleAffiche: r?.libelle ?? d.libelle,
       dossierAffiche: r?.dossier ?? d.dossier ?? 'Autres',
       ordreAffiche: r?.ordre ?? 0,
@@ -209,6 +213,16 @@ export default function DocumentsRhPage() {
     if (e) setChoisi(e)
     setParams({}, { replace: true })
   }, [params, employes.data, rangement.isLoading, tousRanges, setParams])
+
+  /* LE DOCUMENT CHOISI, TOUJOURS À JOUR. Après une modification, la
+     liste se recharge ; l'écran d'impression doit montrer la nouvelle
+     version, pas celle qu'on avait choisie avant. */
+  const docCourant = doc ? (tousRanges.find((x) => x.cle === doc.cle) ?? doc) : null
+  // Le modèle est calculé UNE fois par version : l'écran de saisie
+  // repart de zéro chaque fois qu'il en reçoit un nouveau.
+  const modeleCourant = useMemo(
+    () => (docCourant ? docCourant.modele(company?.name ?? '') : null),
+    [docCourant, company?.name])
 
   const documents = useMemo(() => tousRanges
     .filter((d) => !d.masque)
@@ -280,7 +294,11 @@ export default function DocumentsRhPage() {
       )}
 
       {importer && (
-        <ImporterDocument companyId={companyId} onClose={() => setImporter(false)} />
+        <ImporterDocument
+          companyId={companyId}
+          onClose={() => setImporter(false)}
+          onVerifier={(d) => setAEditer(d)}
+        />
       )}
 
       {estAdmin && ranger && (
@@ -571,16 +589,27 @@ export default function DocumentsRhPage() {
         </>
       )}
 
-      {doc && choisi && (
+      {docCourant && choisi && !aEditer && (
         <RedactionDocument
-          modele={doc.modele(company?.name ?? '')}
+          modele={modeleCourant}
           employee={choisi}
           entreprise={company?.name ?? ''}
-          intitule={doc.libelle}
-          prefixeFichier={doc.cle}
+          intitule={docCourant.libelle}
+          prefixeFichier={docCourant.cle}
           /* Les documents RH sont demandés préremplis, l'arabe compris :
              le nom, le C.I.N. et le domicile viennent du dossier. */
           preremplirEnArabe
+          onDesigner={estAdmin ? () => {
+            const d = tousRanges.find((x) => x.cle === docCourant.cle) ?? docCourant
+            setAEditer({
+              cle: d.cle.startsWith('importe:') ? undefined : d.cle,
+              id: (d as { remplaceId?: string }).remplaceId,
+              libelle: (d as { libelleAffiche?: string }).libelleAffiche ?? d.libelle,
+              aQuoi: d.aQuoi,
+              dossier: (d as { dossierAffiche?: string }).dossierAffiche ?? d.dossier,
+              modele: d.modele(company?.name ?? ''),
+            })
+          } : undefined}
           onClose={() => setChoisi(null)}
         />
       )}

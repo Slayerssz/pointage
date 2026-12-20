@@ -53,6 +53,7 @@ export function RedactionDocument({
   prefixeFichier,
   valeursInitiales,
   preremplirEnArabe = false,
+  onDesigner,
   onClose,
 }: {
   modele: ModeleContrat | null
@@ -72,11 +73,19 @@ export function RedactionDocument({
    * viennent du dossier, quitte à être réécrits en arabe par-dessus.
    */
   preremplirEnArabe?: boolean
+  /**
+   * OUVRIR L'ÉDITEUR POUR DÉSIGNER UNE ZONE. Réservé à
+   * l'administrateur : sans ce lien, une zone que le logiciel n'a pas
+   * reconnue restait en pointillés, et l'on ne savait pas quoi faire.
+   */
+  onDesigner?: () => void
   onClose: () => void
 }) {
   useFermerSurEchap(onClose)
   const [valeurs, setValeurs] = useState<Record<string, string>>({})
   const [imprime, setImprime] = useState(false)
+  // Le champ où l'on tape : sa place s'éclaire sur la page.
+  const [actif, setActif] = useState<string | null>(null)
 
   // Ce que le dossier sait déjà : inutile de le retaper.
   //
@@ -205,6 +214,8 @@ export function RedactionDocument({
                     dir="auto"
                     value={valeurs[c.id] ?? ''}
                     onChange={(e) => set(c.id)(e.target.value)}
+                    onFocus={() => setActif(c.id)}
+                    onBlur={() => setActif((a) => (a === c.id ? null : a))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 ) : (
@@ -216,6 +227,8 @@ export function RedactionDocument({
                     value={valeurs[c.id] ?? ''}
                     onChange={(e) => set(c.id)(e.target.value)}
                     placeholder={c.type === 'date' ? 'jj/mm/aaaa' : undefined}
+                    onFocus={() => setActif(c.id)}
+                    onBlur={() => setActif((a) => (a === c.id ? null : a))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 )}
@@ -223,12 +236,27 @@ export function RedactionDocument({
               </label>
             ))}
           </div>
+          <p className="mt-4 text-xs text-slate-500">
+            La place du champ où vous tapez s’éclaire en jaune sur la page.
+          </p>
+          {onDesigner && (
+            <button
+              type="button"
+              onClick={onDesigner}
+              className="mt-3 w-full rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-left text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+            >
+              Une partie du document ne se remplit pas ?
+              <span className="mt-0.5 block font-normal text-emerald-700">
+                Désignez-la : sélectionnez-la dans le texte et choisissez le champ.
+              </span>
+            </button>
+          )}
         </div>
 
         {/* La page, à jour à chaque frappe */}
         <div className="min-h-0 flex-1 overflow-auto bg-slate-200 p-4">
           <Apercu>
-            <ContratDocument modele={modele} valeurs={valeurs} />
+            <ContratDocument modele={modele} valeurs={valeurs} actif={actif} />
           </Apercu>
         </div>
       </div>

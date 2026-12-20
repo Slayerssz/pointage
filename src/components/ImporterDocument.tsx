@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { messageErreur } from '../lib/erreurBase'
 import { lireDocx, type DocxLu } from '../lib/lireDocx'
 import { detecterChamps, type Detection } from '../lib/champsDetectes'
-import type { ChampContrat } from '../lib/contratsModeles'
+import type { ChampContrat, ModeleContrat } from '../lib/contratsModeles'
 
 /**
  * IMPORTER UN DOCUMENT WORD.
@@ -20,9 +20,17 @@ import type { ChampContrat } from '../lib/contratsModeles'
  * trous qu'on n'a pas su nommer, ce que le format a perdu — avant
  * d'écrire quoi que ce soit.
  */
-export default function ImporterDocument({ companyId, onClose }: {
+export default function ImporterDocument({ companyId, onClose, onVerifier }: {
   companyId?: string
   onClose: () => void
+  /**
+   * APRÈS L'ENREGISTREMENT, LE DOCUMENT S'OUVRE DANS L'ÉDITEUR. La
+   * détection ne trouve pas tout : on montre donc tout de suite le
+   * texte, les zones reconnues en pastilles, et l'on désigne celles
+   * qui manquent — au lieu de les découvrir le jour de l'impression.
+   */
+  onVerifier?: (d: { id: string; libelle: string; aQuoi: string; dossier: string;
+                     modele: ModeleContrat }) => void
 }) {
   const qc = useQueryClient()
   const fichierRef = useRef<HTMLInputElement>(null)
@@ -127,8 +135,8 @@ export default function ImporterDocument({ companyId, onClose }: {
 
   const enregistrer = useMutation({
     mutationFn: async () => {
-      if (!det) return
-      const { error } = await supabase.rpc('importer_document', {
+      if (!det) return null
+      const { data, error } = await supabase.rpc('importer_document', {
         p_libelle: libelle.trim(),
         p_modele: { ...det.modele, champs },
         p_a_quoi: aQuoi.trim(),
@@ -138,10 +146,18 @@ export default function ImporterDocument({ companyId, onClose }: {
         p_fichier: nomFichier,
       })
       if (error) throw error
+      return typeof data === 'string' ? data : null
     },
-    onSuccess: () => {
+    onSuccess: (id) => {
       qc.invalidateQueries({ queryKey: ['documents-importes'] })
       onClose()
+      if (id && det && onVerifier) {
+        onVerifier({
+          id, libelle: libelle.trim(), aQuoi: aQuoi.trim(),
+          dossier: dossier.trim() || 'Importés',
+          modele: { ...det.modele, champs },
+        })
+      }
     },
   })
 
@@ -345,6 +361,15 @@ export default function ImporterDocument({ companyId, onClose }: {
               </div>
             </details>
 
+            {onVerifier && (
+              <p className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                Le document s’ouvrira ensuite dans l’éditeur : les zones reconnues y
+                sont des <strong>pastilles vertes</strong>. S’il en manque une,
+                sélectionnez-la dans le texte et choisissez le champ dans la barre
+                verte. Elle se remplira alors à chaque impression.
+              </p>
+            )}
+
             {enregistrer.error && (
               <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
                 {messageErreur(enregistrer.error as Error)}
@@ -357,7 +382,9 @@ export default function ImporterDocument({ companyId, onClose }: {
                 disabled={!libelle.trim() || enregistrer.isPending}
                 className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:bg-slate-300"
               >
-                {enregistrer.isPending ? 'Enregistrement…' : 'Enregistrer le document'}
+                {enregistrer.isPending ? 'Enregistrement…'
+                  : onVerifier ? 'Enregistrer et vérifier les zones à remplir'
+                  : 'Enregistrer le document'}
               </button>
               <button onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">
                 Annuler

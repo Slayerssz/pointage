@@ -13,14 +13,21 @@ export default function ContratDocument({
   modele,
   valeurs,
   echelle = 1,
+  actif,
 }: {
   modele: ModeleContrat
   valeurs: Record<string, string>
   /** Réduction pour l'aperçu à l'écran ; l'impression reste à 1. */
   echelle?: number
+  /**
+   * LE CHAMP EN COURS DE SAISIE, SURLIGNÉ SUR LA PAGE. On voit où va
+   * ce qu'on tape avant de le taper. Écran seulement : la vue
+   * d'impression ne le passe jamais.
+   */
+  actif?: string | null
 }) {
   const arabe = modele.langue === 'ar'
-  const t = (s: string) => rendre(s, valeurs, arabe)
+  const t = (s: string) => rendre(s, valeurs, arabe, actif ?? null)
 
   return (
     <article
@@ -51,7 +58,7 @@ export default function ContratDocument({
           marginBottom: '10mm',
         }}
       >
-        {modele.titre}
+        {t(modele.titre)}
       </h1>
 
       {modele.blocs.map((b, i) => {
@@ -135,19 +142,25 @@ export default function ContratDocument({
  *
  * Un champ vide ressort en pointillés, comme sur le formulaire vierge.
  */
-function rendre(texte: string, valeurs: Record<string, string>, arabe: boolean) {
+function rendre(texte: string, valeurs: Record<string, string>, arabe: boolean,
+                actif: string | null) {
   return texte.split(/(\{\{\w+\}\})/g).map((morceau, i) => {
     const jeton = /^\{\{(\w+)\}\}$/.exec(morceau)
     if (!jeton) return <span key={i}>{morceau}</span>
 
     const valeur = (valeurs[jeton[1]] ?? '').trim()
+    const surligne = actif === jeton[1]
+      ? { background: '#fde68a', borderRadius: '2px', boxShadow: '0 0 0 2px #fde68a' }
+      : undefined
     if (!valeur) {
       return (
-        <span key={i} style={{ letterSpacing: '0.05em', color: '#555' }}>
+        <span key={i} style={{ letterSpacing: '0.05em', color: '#555', ...surligne }}>
           ……………………
         </span>
       )
     }
-    return arabe ? <bdi key={i}>{valeur}</bdi> : <span key={i}>{valeur}</span>
+    return arabe
+      ? <bdi key={i} style={surligne}>{valeur}</bdi>
+      : <span key={i} style={surligne}>{valeur}</span>
   })
 }
