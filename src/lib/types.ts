@@ -95,6 +95,8 @@ export interface Employee {
   salaire_brut_mois?: number | null
   /** BLOC 104 — dernier jour de validité de la C.I.N. */
   cin_valide_jusqu_au?: string | null
+  /** BLOC 106 — personnes à charge pour la réduction d'I.R. */
+  personnes_a_charge?: number | null
 }
 
 export type Horaire = 'MATIN' | 'NUIT' | 'JOURNEE'

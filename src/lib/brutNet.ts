@@ -6,8 +6,10 @@
  *
  *   C.N.S.S. = assiette × taux, l'assiette écrêtée au plafond s'il y en a un ;
  *   A.M.O.   = brut × taux ;
- *   I.R.     = au-delà du seuil, le barème appliqué au brut moins les
- *              deux cotisations (« calculer_igr » de la base) ;
+ *   I.R.     = le barème appliqué à la base imposable — brut moins les
+ *              deux cotisations moins les frais professionnels (45 % du
+ *              brut, plafonnés) — moins la réduction pour personnes à
+ *              charge (« calculer_ir_mensuel » de la base, BLOC 106) ;
  *   net      = brut − C.N.S.S. − A.M.O. − I.R.
  *
  * TOUT SE COMPTE EN CENTIMES ENTIERS. Une multiplication en virgule
@@ -31,10 +33,20 @@ export interface TauxBrutNet {
   taux_amo: number
   /** Nul : pas d'écrêtement. */
   plafond_cnss: number | null
-  /** En dessous, pas d'I.R. (6 000 DH par défaut). */
-  seuil_igr: number
-  /** Vide : l'I.R. vaut zéro, comme dans la base. */
+  /** Ancien seuil de l'I.R. : plus lu depuis le BLOC 106. */
+  seuil_igr?: number
+  /** Vide : l'I.R. vaut zéro, comme dans la base (et I.R. éteint). */
   bareme: TrancheIr[]
+  /** Frais professionnels : taux en % du brut (45 par défaut). */
+  frais_pro_taux?: number
+  /** Frais professionnels : plafond annuel en DH (35 000 par défaut). */
+  frais_pro_plafond_annuel?: number
+  /** Réduction annuelle par personne à charge (700 DH par défaut). */
+  deduction_personne?: number
+  /** Plafond annuel de cette réduction (4 200 DH par défaut). */
+  deduction_plafond?: number
+  /** Personnes à charge de l'agent (0 par défaut). */
+  personnes?: number
 }
 
 export interface DetailBrutNet {
@@ -72,15 +84,49 @@ function irCentimes(baseC: number, bareme: TrancheIr[]): number {
   return n <= 0 ? 0 : diviserArrondi(n, 10000)
 }
 
+const ou = (v: number | undefined, d: number) => (v == null || Number.isNaN(Number(v)) ? d : Number(v))
+
+/**
+ * L'I.R. du mois en centimes, arrondi comme la base : la base imposable
+ * est arrondie au centime une fois les frais pro (fractionnaires) ôtés,
+ * puis le barème, puis la réduction (annuelle ÷ 12), arrondie à la fin.
+ * On compte en 1/30 000 de centime pour rester exact.
+ */
+function irMensuelCentimes(brutC: number, cnss: number, amo: number, t: TauxBrutNet): number {
+  const D = 30000
+  const fpTaux = enPoints(ou(t.frais_pro_taux, 45))                    // ‱
+  const fpPlafondC = enCentimes(ou(t.frais_pro_plafond_annuel, 35000))
+  const fpN = Math.min(brutC * fpTaux * 3, fpPlafondC * 2500)          // × D
+  const baseN = (brutC - cnss - amo) * D - fpN
+  const baseC = baseN <= 0 ? 0 : diviserArrondi(baseN, D)
+  const irC = irCentimes(baseC, t.bareme ?? [])
+  const personnes = Math.max(0, Math.floor(ou(t.personnes, 0)))
+  const dedC = Math.min(personnes * enCentimes(ou(t.deduction_personne, 700)),
+                        enCentimes(ou(t.deduction_plafond, 4200)))
+  const n = irC * 12 - dedC
+  return n <= 0 ? 0 : diviserArrondi(n, 12)
+}
+
+/** La base imposable du mois, en dirhams (pour l'afficher). */
+export function baseIrMensuelle(brut: number, t: TauxBrutNet): number {
+  const brutC = Math.max(0, enCentimes(brut))
+  const assiette = t.plafond_cnss != null && Number(t.plafond_cnss) > 0
+    ? Math.min(brutC, enCentimes(Number(t.plafond_cnss))) : brutC
+  const cnss = diviserArrondi(assiette * enPoints(t.taux_cnss), 10000)
+  const amo = diviserArrondi(brutC * enPoints(t.taux_amo), 10000)
+  const fpN = Math.min(brutC * enPoints(ou(t.frais_pro_taux, 45)) * 3,
+                       enCentimes(ou(t.frais_pro_plafond_annuel, 35000)) * 2500)
+  const baseN = (brutC - cnss - amo) * 30000 - fpN
+  return baseN <= 0 ? 0 : diviserArrondi(baseN, 30000) / 100
+}
+
 function detailCentimes(brutC: number, t: TauxBrutNet) {
   const assiette = t.plafond_cnss != null && Number(t.plafond_cnss) > 0
     ? Math.min(brutC, enCentimes(Number(t.plafond_cnss)))
     : brutC
   const cnss = diviserArrondi(assiette * enPoints(t.taux_cnss), 10000)
   const amo = diviserArrondi(brutC * enPoints(t.taux_amo), 10000)
-  const ir = brutC >= enCentimes(Number(t.seuil_igr) || 6000)
-    ? irCentimes(brutC - cnss - amo, t.bareme ?? [])
-    : 0
+  const ir = (t.bareme ?? []).length > 0 ? irMensuelCentimes(brutC, cnss, amo, t) : 0
   return { brut: brutC, cnss, amo, ir, net: brutC - cnss - amo - ir }
 }
 
@@ -105,6 +151,8 @@ export function netDepuisBrut(brut: number, t: TauxBrutNet): DetailBrutNet {
 export function brutDepuisNet(net: number, t: TauxBrutNet): DetailBrutNet & { exact: boolean } {
   const cible = Math.max(0, enCentimes(net))
   const netDe = (b: number) => detailCentimes(b, t).net
+  // Le net ne baisse jamais quand le brut monte (l'I.R. est progressif et
+  // continu) ; la recherche en deux morceaux reste juste et ne coûte rien.
   const seuil = enCentimes(Number(t.seuil_igr) || 6000)
 
   /** Le plus petit brut de [de, a] dont le net atteint la cible, ou null. */

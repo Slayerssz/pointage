@@ -9,6 +9,7 @@ import { estAdministrateur } from '../../lib/roles'
 import { formatDateFr } from '../../lib/dates'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import GardeFou from '../../components/GardeFou'
+import BaremeIgr from '../../components/BaremeIgr'
 import { AgentsAutomatises, Automatisations } from './AutomatisationPointage'
 import ParametresProgramme from './ParametresProgramme'
 import ReglagesPage from '../ReglagesPage'
@@ -636,11 +637,20 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
 }
 
 
-/* L'I.R. EN MARCHE OU À L'ARRÊT (BLOC 105). Éteint par défaut : la
-   plupart des salaires n'en subissent pas. Éteint, aucun I.R. n'est
-   retenu, ni sur le bulletin ni dans le calcul brut ⇄ net. La paie des
-   lignes ne le lit pas. Une base sans le BLOC 105 n'a pas la colonne :
-   la case reste alors grisée et le dit. */
+/* L'I.R. : EN MARCHE OU À L'ARRÊT (BLOC 105), ET SES RÈGLES (BLOC 106).
+   Éteint par défaut : la plupart des salaires n'en subissent pas.
+   Éteint, aucun I.R. n'est retenu, ni sur le bulletin ni dans le calcul
+   brut ⇄ net. Les règles sont pré-remplies avec la loi de finances 2027
+   et se changent ici. Une base sans ces blocs grise ce qui lui manque. */
+interface ParamsIr {
+  ir_actif?: boolean | null
+  ir_frais_pro_taux?: number | null
+  ir_frais_pro_plafond_annuel?: number | null
+  ir_deduction_personne?: number | null
+  ir_deduction_plafond?: number | null
+  plafond_cnss?: number | null
+}
+
 function InterrupteurIr({ companyId }: { companyId: string }) {
   const qc = useQueryClient()
   const q = useQuery({
@@ -649,40 +659,95 @@ function InterrupteurIr({ companyId }: { companyId: string }) {
       const { data, error } = await supabase.from('parametres_paie')
         .select('*').eq('company_id', companyId).maybeSingle()
       if (error) throw error
-      return (data ?? {}) as { ir_actif?: boolean | null }
+      return (data ?? {}) as ParamsIr
     },
   })
+  const rafraichir = () => {
+    qc.invalidateQueries({ queryKey: ['parametres-paie', companyId] })
+    qc.invalidateQueries({ queryKey: ['taux-brut-net', companyId] })
+    qc.invalidateQueries({ queryKey: ['bulletins'] })
+  }
   const regler = useMutation({
     mutationFn: async (actif: boolean) => {
       const { error } = await supabase.rpc('regler_ir', { p_company: companyId, p_actif: actif })
       if (error) throw error
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['parametres-paie', companyId] })
-      qc.invalidateQueries({ queryKey: ['taux-brut-net', companyId] })
-      qc.invalidateQueries({ queryKey: ['bulletins'] })
+    onSuccess: rafraichir,
+  })
+
+  const [fpTaux, setFpTaux] = useState<string | null>(null)
+  const [fpPlafond, setFpPlafond] = useState<string | null>(null)
+  const [ded, setDed] = useState<string | null>(null)
+  const [dedMax, setDedMax] = useState<string | null>(null)
+  const [plafondCnss, setPlafondCnss] = useState<string | null>(null)
+  const [fait, setFait] = useState<string | null>(null)
+
+  const d = q.data
+  const v = (x: string | null, base: number | null | undefined, defaut: number) =>
+    x ?? String(base ?? defaut).replace('.', ',')
+  const nb = (x: string) => Number(x.replace(/\s/g, '').replace(',', '.'))
+
+  const enregistrerRegles = useMutation({
+    mutationFn: async () => {
+      const valeurs = [v(fpTaux, d?.ir_frais_pro_taux, 45), v(fpPlafond, d?.ir_frais_pro_plafond_annuel, 35000),
+                       v(ded, d?.ir_deduction_personne, 700), v(dedMax, d?.ir_deduction_plafond, 4200)].map(nb)
+      if (valeurs.some((x) => !Number.isFinite(x) || x < 0)) {
+        throw new Error('Chaque règle doit être un nombre positif.')
+      }
+      const { error } = await supabase.rpc('regler_regles_ir', {
+        p_company: companyId, p_frais_pro_taux: valeurs[0], p_frais_pro_plafond_annuel: valeurs[1],
+        p_deduction_personne: valeurs[2], p_deduction_plafond: valeurs[3],
+      })
+      if (error) throw error
     },
+    onSuccess: () => {
+      setFpTaux(null); setFpPlafond(null); setDed(null); setDedMax(null)
+      setFait('regles'); rafraichir()
+    },
+  })
+  const enregistrerPlafond = useMutation({
+    mutationFn: async () => {
+      const t = (plafondCnss ?? '').trim()
+      const val = t === '' ? null : nb(t)
+      if (val !== null && !(val > 0)) throw new Error('Le plafond doit être positif, ou vide.')
+      const { error } = await supabase.rpc('regler_plafond_cnss', { p_company: companyId, p_plafond: val })
+      if (error) throw error
+    },
+    onSuccess: () => { setPlafondCnss(null); setFait('plafond'); rafraichir() },
   })
 
   if (q.isLoading) return null
-  const disponible = q.data != null && 'ir_actif' in q.data
-  const actif = q.data?.ir_actif === true
+  const avecInterrupteur = d != null && 'ir_actif' in d
+  const avecRegles = d != null && 'ir_frais_pro_taux' in d
+  const actif = d?.ir_actif === true
+  const champ = (libelle: string, aide: string, valeur: string, poser: (x: string) => void, unite: string) => (
+    <label className="block">
+      <span className="text-sm text-slate-800">{libelle}</span>
+      <span className="block text-xs text-slate-500">{aide}</span>
+      <span className="mt-1 flex items-center gap-1.5">
+        <input value={valeur} onChange={(e) => { poser(e.target.value); setFait(null) }}
+               inputMode="decimal" disabled={!avecRegles}
+               className="w-28 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm tabular-nums disabled:bg-slate-100" />
+        <span className="text-xs text-slate-500">{unite}</span>
+      </span>
+    </label>
+  )
 
   return (
     <section className="mt-6 rounded-xl border border-slate-200 bg-white p-4">
       <h2 className="text-sm font-semibold text-slate-900">Impôt sur le revenu (I.R.)</h2>
       <label className="mt-3 flex items-start gap-2 text-sm text-slate-800">
         <input type="checkbox" className="mt-0.5" checked={actif}
-               disabled={!disponible || regler.isPending}
+               disabled={!avecInterrupteur || regler.isPending}
                onChange={(e) => regler.mutate(e.target.checked)} />
         <span>
           Retenir l’I.R. sur les salaires
           <span className="block text-xs text-slate-500">
             Désactivé : aucun I.R. n’est retenu, ni sur les bulletins ni dans le calcul
-            brut ⇄ net de la fiche employé. Pour l’activer, le barème I.R. doit d’abord
-            être rempli (Gestion &gt; Entreprises &gt; Barème de l’I.G.R.).
+            brut ⇄ net de la fiche employé. Activé : l’I.R. suit les règles et le barème
+            ci-dessous, et le nombre de personnes à charge de la fiche de chaque agent.
           </span>
-          {!disponible && (
+          {!avecInterrupteur && (
             <span className="mt-1 block text-xs text-amber-700">
               La base n’a pas encore la mise à jour BLOC 105.
             </span>
@@ -692,6 +757,70 @@ function InterrupteurIr({ companyId }: { companyId: string }) {
       {regler.error && (
         <div className="mt-3"><ErrorNote>{messageErreur(regler.error as Error)}</ErrorNote></div>
       )}
+
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        <h3 className="text-sm font-semibold text-slate-800">Règles de calcul</h3>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Base imposable = brut − C.N.S.S. − A.M.O. − frais professionnels. Puis le barème,
+          puis la réduction pour personnes à charge. Pré-rempli avec la loi de finances 2027.
+        </p>
+        {!avecRegles && (
+          <p className="mt-1 text-xs text-amber-700">La base n’a pas encore la mise à jour BLOC 106.</p>
+        )}
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          {champ('Frais professionnels', 'En % du salaire brut.',
+                 v(fpTaux, d?.ir_frais_pro_taux, 45), setFpTaux, '%')}
+          {champ('Plafond des frais professionnels', 'Par an (35 000 DH = 2 916,67 DH par mois).',
+                 v(fpPlafond, d?.ir_frais_pro_plafond_annuel, 35000), setFpPlafond, 'DH / an')}
+          {champ('Réduction par personne à charge', 'Par an, ôtée de l’I.R.',
+                 v(ded, d?.ir_deduction_personne, 700), setDed, 'DH / an')}
+          {champ('Plafond de la réduction', 'Par an, toutes personnes comprises.',
+                 v(dedMax, d?.ir_deduction_plafond, 4200), setDedMax, 'DH / an')}
+        </div>
+        {enregistrerRegles.error && (
+          <div className="mt-3"><ErrorNote>{messageErreur(enregistrerRegles.error as Error)}</ErrorNote></div>
+        )}
+        <div className="mt-3 flex items-center gap-3">
+          <button onClick={() => enregistrerRegles.mutate()} disabled={!avecRegles || enregistrerRegles.isPending}
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
+            {enregistrerRegles.isPending ? 'Enregistrement…' : 'Enregistrer les règles'}
+          </button>
+          {fait === 'regles' && <span className="text-xs text-emerald-700">Enregistré.</span>}
+        </div>
+      </div>
+
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        <h3 className="text-sm font-semibold text-slate-800">Plafond de la C.N.S.S.</h3>
+        <p className="mt-0.5 text-xs text-slate-500">
+          La loi plafonne la cotisation à 6 000 DH de salaire par mois. Vide, elle porte sur tout
+          le brut, comme aujourd’hui. Il change le bulletin des salaires au-delà du plafond,
+          même I.R. désactivé ; la paie des lignes ne le lit pas.
+        </p>
+        <div className="mt-2 flex items-center gap-1.5">
+          <input value={plafondCnss ?? (d?.plafond_cnss != null ? String(d.plafond_cnss).replace('.', ',') : '')}
+                 onChange={(e) => { setPlafondCnss(e.target.value); setFait(null) }}
+                 inputMode="decimal" placeholder="vide" disabled={!avecRegles}
+                 className="w-28 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm tabular-nums disabled:bg-slate-100" />
+          <span className="text-xs text-slate-500">DH / mois</span>
+          <button onClick={() => enregistrerPlafond.mutate()}
+                  disabled={!avecRegles || plafondCnss === null || enregistrerPlafond.isPending}
+                  className="ms-2 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
+            Enregistrer
+          </button>
+          {fait === 'plafond' && <span className="text-xs text-emerald-700">Enregistré.</span>}
+        </div>
+        {enregistrerPlafond.error && (
+          <div className="mt-3"><ErrorNote>{messageErreur(enregistrerPlafond.error as Error)}</ErrorNote></div>
+        )}
+      </div>
+
+      <div className="mt-5 border-t border-slate-100 pt-4">
+        <BaremeIgr />
+        <p className="mt-2 text-xs text-slate-500">
+          Le barème est mensuel et commun à toutes les sociétés. Pré-rempli avec 2027 :
+          exonéré jusqu’à 5 000 DH par mois, puis 10, 20, 34 et 37 %.
+        </p>
+      </div>
     </section>
   )
 }

@@ -407,6 +407,74 @@ section('BLOC 105 — l’I.R. en marche ou à l’arrêt')
   ok('avant le BLOC 105 et éteint : même bulletin quand le barème était vide', avant.ir === 0)
 }
 
+section('BLOC 106 — les règles de l’I.R. dans les Paramètres de paie')
+{
+  const m121 = fs.readFileSync(path.join(MIGRATIONS, '121_ir_reglable.sql'), 'utf8')
+  const b106 = fs.readFileSync(path.join(BLOCS, 'BLOC_106_ir_reglable.sql'), 'utf8')
+  ok('la migration 121 et le BLOC 106 sont le même texte', m121 === b106)
+  ok('BLOC 106 : rien n’est supprimé ni modifié', !/drop\s+table|drop\s+column|alter\s+column/i.test(b106)
+     && !/function\s+public\.generer_lignes_paie/i.test(b106))
+  await connecte(admin)
+  await db.query(`select public.regler_ir($1, false)`, [co])
+  await db.query(`select public.generer_lignes_paie($1)`, [mars])
+  const paieAvant106 = await photo()
+  const bulletinsAvant = JSON.stringify((await q1(`select public.bulletin_paie($1) b`, [mars])).b)
+  await db.exec(b106)
+  await db.query(`select public.generer_lignes_paie($1)`, [mars])
+  ok('la paie des lignes est identique au centime après le BLOC 106', (await photo()) === paieAvant106)
+  ok('I.R. éteint : tous les bulletins du mois identiques au centime',
+     JSON.stringify((await q1(`select public.bulletin_paie($1) b`, [mars])).b) === bulletinsAvant)
+  const r = await q1(`select ir_frais_pro_taux t, ir_frais_pro_plafond_annuel p, ir_deduction_personne d,
+                             ir_deduction_plafond m from public.parametres_paie where company_id=$1`, [co])
+  ok('règles 2027 pré-remplies : 45 %, 35 000, 700, 4 200',
+     num(r.t) === 45 && num(r.p) === 35000 && num(r.d) === 700 && num(r.m) === 4200, JSON.stringify(r))
+  // Le barème 2027 (un barème déjà saisi n'est pas écrasé par le bloc : on le pose ici).
+  await db.query(`select public.maj_bareme_igr($1::jsonb)`, [JSON.stringify([
+    { salaire_min: 0, salaire_max: 5000, taux: 0, somme_a_deduire: 0 },
+    { salaire_min: 5000.01, salaire_max: 6666.67, taux: 10, somme_a_deduire: 500 },
+    { salaire_min: 6666.68, salaire_max: 8333.33, taux: 20, somme_a_deduire: 1166.67 },
+    { salaire_min: 8333.34, salaire_max: 15000, taux: 34, somme_a_deduire: 2333.33 },
+    { salaire_min: 15000.01, salaire_max: null, taux: 37, somme_a_deduire: 2783.33 }])])
+  const ir = async (brut, cnss, amo, pers) => num((await q1(
+    `select public.calculer_ir_mensuel($1, $2, $3, $4, $5) v`, [co, brut, cnss, amo, pers])).v)
+  ok('l’exemple : 10 000 DH, sans personne à charge → base 6 588,53',
+     num((await q1(`select public.base_ir_mensuelle($1, 10000, 268.80, 226) v`, [co])).v) === 6588.53)
+  ok('l’exemple : 10 000 DH, sans personne à charge → I.R. 158,85', (await ir(10000, 268.80, 226, 0)) === 158.85)
+  ok('une personne à charge : 158,85 − 58,33 = 100,52', (await ir(10000, 268.80, 226, 1)) === 100.52)
+  ok('trois personnes à charge : l’I.R. tombe à zéro, jamais en dessous', (await ir(10000, 268.80, 226, 3)) === 0)
+  ok('8 000 DH : sous le seuil, pas d’I.R.', (await ir(8000, 268.80, 180.80, 0)) === 0)
+  ok('40 000 DH : frais pro plafonnés, tranche à 37 %',
+     (await ir(40000, 268.80, 904, 0)) === Math.round(((40000 - 268.8 - 904 - 35000 / 12) * 0.37 - 2783.33) * 100) / 100)
+  await connecte(sup)
+  await refuse('le superviseur ne règle pas l’I.R.', `select public.regler_regles_ir($1, 35, 35000, 700, 4200)`, [co], /réservée|Action/)
+  await refuse('ni le plafond C.N.S.S.', `select public.regler_plafond_cnss($1, 6000)`, [co], /réservée|Action/)
+  await connecte(admin)
+  await db.query(`select public.regler_plafond_cnss($1, 6000)`, [co])
+  await db.query(`select public.regler_ir($1, true)`, [co])
+  const b = (await q1(`select public.bulletin_paie($1, $2, 10000) b`, [mars, a1])).b[0]
+  const l = (c) => b.lignes.find((x) => x.code === c)
+  ok('bulletin allumé, 10 000 DH, plafond 6 000 : C.N.S.S. 268,80', num(l('068').retenue) === 268.8)
+  ok('… I.R. 158,85 sur une base de 6 588,53', num(l('070').retenue) === 158.85 && num(l('070').base) === 6588.53,
+     JSON.stringify(l('070')))
+  ok('… net 9 346,35', num(b.pied.net_a_payer) === 9346.35, String(b.pied.net_a_payer))
+  await db.query(`update public.employees set personnes_a_charge = 1 where id = $1`, [a1])
+  const b1 = (await q1(`select public.bulletin_paie($1, $2, 10000) b`, [mars, a1])).b[0]
+  ok('la fiche dit 1 personne à charge : le bulletin le suit (100,52)',
+     num(b1.lignes.find((x) => x.code === '070').retenue) === 100.52)
+  await db.query(`select public.regler_regles_ir($1, 20, 35000, 700, 4200)`, [co])
+  ok('frais pro à 20 % : base 7 505,20, I.R. 334,37', (await ir(10000, 268.80, 226, 0)) === 334.37)
+  await refuse('un taux de frais pro au-delà de 100 % est refusé',
+    `select public.regler_regles_ir($1, 150, 35000, 700, 4200)`, [co], /entre 0 et 100/)
+  await db.query(`select public.regler_regles_ir($1, 45, 35000, 700, 4200)`, [co])
+  await db.query(`select public.regler_plafond_cnss($1, null)`, [co])
+  ok('plafond C.N.S.S. vidé : la cotisation reprend sur tout le brut',
+     (await q1(`select plafond_cnss from public.parametres_paie where company_id=$1`, [co])).plafond_cnss === null)
+  await db.query(`select public.regler_ir($1, false)`, [co])
+  await db.query(`update public.employees set personnes_a_charge = 0 where id = $1`, [a1])
+  await db.query(`select public.generer_lignes_paie($1)`, [mars])
+  ok('tout éteint de nouveau : la paie des lignes n’a jamais bougé', (await photo()) === paieAvant106)
+}
+
 console.log('\n' + '═'.repeat(68))
 if (F === 0) console.log(`  ✅  ${P} vérifications, toutes réussies`)
 else {

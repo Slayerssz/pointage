@@ -32,7 +32,11 @@ const RECENTES = 'mode_paiement, salaire_net, jours_par_semaine, heures_mensuell
 /** Celles du BLOC 104 : la validité de la C.I.N. et le brut au mois. */
 const BLOC_104 = 'cin_valide_jusqu_au, salaire_brut_mois'
 
-export const COLONNES_EMPLOYE = `${SOCLE}, ${RECENTES}, ${BLOC_104}`
+/** Celle du BLOC 106 : les personnes à charge (réduction d'I.R.). */
+const BLOC_106 = 'personnes_a_charge'
+
+export const COLONNES_EMPLOYE = `${SOCLE}, ${RECENTES}, ${BLOC_104}, ${BLOC_106}`
+export const COLONNES_EMPLOYE_SANS_106 = `${SOCLE}, ${RECENTES}, ${BLOC_104}`
 export const COLONNES_EMPLOYE_SANS_104 = `${SOCLE}, ${RECENTES}`
 export const COLONNES_EMPLOYE_SOCLE = SOCLE
 
@@ -46,7 +50,7 @@ export async function lireEmployesAvecRepli<R extends { error: unknown }>(
 ): Promise<R & { colonnes: string }> {
   let colonnes = COLONNES_EMPLOYE
   let r = await bati(colonnes)
-  for (const repli of [COLONNES_EMPLOYE_SANS_104, COLONNES_EMPLOYE_SOCLE]) {
+  for (const repli of [COLONNES_EMPLOYE_SANS_106, COLONNES_EMPLOYE_SANS_104, COLONNES_EMPLOYE_SOCLE]) {
     if (!(r.error && colonneManquante(r.error))) break
     colonnes = repli
     r = await bati(colonnes)

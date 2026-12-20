@@ -1075,6 +1075,7 @@ function EmployeeFormModal({
     // BLOC 104 — le brut d'un agent au mois, et la validité de sa C.I.N.
     salaire_brut_mois: employee?.salaire_brut_mois?.toString() ?? '',
     cin_valide_jusqu_au: employee?.cin_valide_jusqu_au ?? '',
+    personnes_a_charge: String(employee?.personnes_a_charge ?? 0),
     jours_travail: employee?.jours_travail?.toString() ?? '',
     situation_familiale: employee?.situation_familiale ?? '',
     nombre_enfants: employee?.nombre_enfants?.toString() ?? '0',
@@ -1225,6 +1226,11 @@ function EmployeeFormModal({
         salaire_brut_mois: form.mode_paiement === 'mois' ? lireNombre(form.salaire_brut_mois) : null,
         cin_valide_jusqu_au: form.cin_valide_jusqu_au || null,
       }
+      // BLOC 106 : les personnes à charge, à part — une base qui a le
+      // BLOC 104 sans le 106 garde la date de C.I.N. et le brut.
+      const neuves106 = {
+        personnes_a_charge: Math.min(20, Math.max(0, Math.floor(Number(form.personnes_a_charge) || 0))),
+      }
 
       /* À L'HEURE, LE SALAIRE PASSE PAR LE SIMULATEUR. La base refuse
          qu'on change à la main le brut, le net ou les heures d'un agent
@@ -1247,7 +1253,11 @@ function EmployeeFormModal({
 
       if (employee) {
         let { error } = await supabase.from('employees')
-          .update({ ...payload, ...neuves }).eq('id', employee.id)
+          .update({ ...payload, ...neuves, ...neuves106 }).eq('id', employee.id)
+        if (error && colonneManquante(error)) {
+          ;({ error } = await supabase.from('employees')
+            .update({ ...payload, ...neuves }).eq('id', employee.id))
+        }
         if (error && colonneManquante(error)) {
           ;({ error } = await supabase.from('employees').update(payload).eq('id', employee.id))
         }
@@ -1280,7 +1290,8 @@ function EmployeeFormModal({
                     company_id: companyId })
           .select('id')
           .single()
-        let { data: cree, error } = await inserer({ ...payload, ...neuves })
+        let { data: cree, error } = await inserer({ ...payload, ...neuves, ...neuves106 })
+        if (error && colonneManquante(error)) ({ data: cree, error } = await inserer({ ...payload, ...neuves }))
         if (error && colonneManquante(error)) ({ data: cree, error } = await inserer(payload))
         if (error || !cree) throw error ?? new Error('Fiche non créée.')
         // Le mois est rempli d'avance pour tout le monde : l'arrivant ne
@@ -1462,6 +1473,13 @@ function EmployeeFormModal({
                 onChange={(e) => set('nombre_enfants')(e.target.value)} className={inputCls}
               />
             ))}
+
+{field('Personnes à charge (I.R.)', (
+              <input
+                type="number" min="0" max="20" value={form.personnes_a_charge}
+                onChange={(e) => set('personnes_a_charge')(e.target.value)} className={inputCls}
+              />
+            ), 'Conjoint et enfants à charge. Chacun réduit l’I.R. quand il est activé dans Paramètres de paie (6 au plus comptent).')}
           
 {field('Téléphone', (
             <div>
@@ -1648,7 +1666,8 @@ function EmployeeFormModal({
             mode={form.mode_paiement === 'heure' ? 'heure' : 'mois'}
             valeurs={form}
             onChange={changerSalaire}
-            taux={tauxSalaire}
+            taux={tauxSalaire ? { ...tauxSalaire,
+              personnes: Math.max(0, Math.floor(Number(form.personnes_a_charge) || 0)) } : null}
             modifiable={estAdmin}
             inputCls={inputCls}
             champ={field}
