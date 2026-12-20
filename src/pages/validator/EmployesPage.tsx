@@ -1506,12 +1506,15 @@ function EmployeeFormModal({
               />
             ))}
 
-{field('Personnes à charge (I.R.)', (
+{/* I.R. À L'ARRÊT (Paramètres de paie) : le champ ne se montre pas.
+     La valeur reste dans la fiche et s'enregistre telle quelle ; elle
+     revient à l'écran dès que l'I.R. est activé. */}
+          {tauxSalaire?.ir_actif === true && field('Personnes à charge (I.R.)', (
               <input
                 type="number" min="0" max="20" value={form.personnes_a_charge}
                 onChange={(e) => set('personnes_a_charge')(e.target.value)} className={inputCls}
               />
-            ), 'Conjoint et enfants à charge. Chacun réduit l’I.R. quand il est activé dans Paramètres de paie (6 au plus comptent).')}
+            ), 'Conjoint et enfants à charge. Chacun réduit l’I.R. (6 au plus comptent).')}
           
 {field('Téléphone', (
             <div>

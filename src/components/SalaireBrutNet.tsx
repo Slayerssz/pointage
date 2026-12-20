@@ -123,7 +123,8 @@ export default function SalaireBrutNet({
         <p className="text-xs text-slate-500 sm:col-span-2">
           Brut {dh(detail.brut)} − C.N.S.S. {dh(detail.cnss)} ({taux!.taux_cnss} %)
           {' '}− A.M.O. {dh(detail.amo)} ({taux!.taux_amo} %)
-          {' '}− I.R. {dh(detail.ir)}{!taux!.ir_actif ? ' (I.R. désactivé)' : taux!.bareme.length === 0 ? ' (barème vide)' : ''}
+          {/* I.R. à l'arrêt : il ne retient rien, on ne l'écrit pas. */}
+          {taux!.ir_actif && <>{' '}− I.R. {dh(detail.ir)}{taux!.bareme.length === 0 ? ' (barème vide)' : ''}</>}
           {' '}= <strong className="text-slate-700">{dh(detail.net)} net</strong>
           {mode === 'heure' && lireNombre(valeurs.heures_mensuelles_agent) != null
             && ` · ${valeurs.heures_mensuelles_agent} h au taux de ${dh(taux!.smig_horaire)} DH`}
