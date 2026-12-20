@@ -521,6 +521,19 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
       return data as ReglesHeures | null
     },
   })
+  /* BLOC 108 : LA MAJORATION EST UNE RÈGLE GÉNÉRALE, la même pour toutes
+     les sociétés et tous les agents. Une base sans le bloc n'a pas la
+     table : on retombe sur la copie de la société, comme avant. */
+  const generale = useQuery({
+    queryKey: ['regles-paie-generales'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('regles_paie_generales')
+        .select('*').maybeSingle()
+      if (error) return null
+      return data as { majoration_sup_active: boolean; majoration_sup_mode: string;
+                       majoration_heures_sup: number } | null
+    },
+  })
   const [samediActif, setSamediActif] = useState<boolean | null>(null)
   const [samediHeures, setSamediHeures] = useState<string | null>(null)
   const [majActive, setMajActive] = useState<boolean | null>(null)
@@ -529,11 +542,13 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
   const [fait, setFait] = useState(false)
 
   const d = q.data
+  const g = generale.data ?? d
+  const aGenerale = Boolean(generale.data)
   const sa = samediActif ?? d?.samedi_actif === true
   const sh = samediHeures ?? (d?.samedi_heures ? String(d.samedi_heures) : '')
-  const ma = majActive ?? d?.majoration_sup_active !== false
-  const mm = majMode ?? (d?.majoration_sup_mode === 'dirhams' ? 'dirhams' : 'pourcent')
-  const mv = majValeur ?? String(d?.majoration_heures_sup ?? 0)
+  const ma = majActive ?? g?.majoration_sup_active !== false
+  const mm = majMode ?? (g?.majoration_sup_mode === 'dirhams' ? 'dirhams' : 'pourcent')
+  const mv = majValeur ?? String(g?.majoration_heures_sup ?? 0)
 
   const enregistrer = useMutation({
     mutationFn: async () => {
@@ -545,28 +560,43 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
       if (!Number.isFinite(valeur) || valeur < 0) {
         throw new Error('La majoration doit être un nombre positif.')
       }
-      // Les autres majorations restent telles qu'elles sont.
-      const { error } = await supabase.rpc('regler_heures_sup', {
-        p_company: companyId,
-        p_actives: d?.heures_sup_actives !== false,
-        p_majoration_double: Number(d?.majoration_double ?? 0),
-        p_majoration_repos: Number(d?.majoration_repos_travaille ?? 0),
-        p_majoration_sup: valeur,
-        p_samedi_actif: sa,
-        p_samedi_heures: sa ? heures : 0,
-      })
-      if (error) throw error
-      const { error: e2 } = await supabase.rpc('regler_majoration_heures_sup', {
-        p_company: companyId, p_active: ma, p_mode: mm, p_valeur: valeur,
-      })
-      if (e2) throw e2
+      // Le samedi est celui de la société ; les autres majorations
+      // restent telles qu'elles sont.
+      const samediChange = sa !== (d?.samedi_actif === true)
+        || (sa ? heures : 0) !== Number(d?.samedi_heures ?? 0)
+      if (samediChange) {
+        const { error } = await supabase.rpc('regler_heures_sup', {
+          p_company: companyId,
+          p_actives: d?.heures_sup_actives !== false,
+          p_majoration_double: Number(d?.majoration_double ?? 0),
+          p_majoration_repos: Number(d?.majoration_repos_travaille ?? 0),
+          p_majoration_sup: Number(d?.majoration_heures_sup ?? 0),
+          p_samedi_actif: sa,
+          p_samedi_heures: sa ? heures : 0,
+        })
+        if (error) throw error
+      }
+      // La majoration : une seule règle, pour tout le groupe.
+      const majChange = ma !== (g?.majoration_sup_active !== false)
+        || mm !== (g?.majoration_sup_mode === 'dirhams' ? 'dirhams' : 'pourcent')
+        || valeur !== Number(g?.majoration_heures_sup ?? 0)
+      if (majChange) {
+        const { error: e2 } = await supabase.rpc(
+          aGenerale ? 'regler_majoration_generale' : 'regler_majoration_heures_sup',
+          aGenerale ? { p_active: ma, p_mode: mm, p_valeur: valeur }
+                    : { p_company: companyId, p_active: ma, p_mode: mm, p_valeur: valeur })
+        if (e2) throw e2
+      }
     },
     onSuccess: () => {
       setFait(true)
       setSamediActif(null); setSamediHeures(null)
       setMajActive(null); setMajMode(null); setMajValeur(null)
-      qc.invalidateQueries({ queryKey: ['parametres-paie', companyId] })
-      qc.invalidateQueries({ queryKey: ['parametres-paie-taux', companyId] })
+      qc.invalidateQueries({ queryKey: ['parametres-paie'] })
+      qc.invalidateQueries({ queryKey: ['parametres-paie-taux'] })
+      qc.invalidateQueries({ queryKey: ['regles-paie-generales'] })
+      qc.invalidateQueries({ queryKey: ['taux-paie'] })
+      qc.invalidateQueries({ queryKey: ['taux-brut-net'] })
       // La base vient de recalculer les mois ouverts.
       qc.invalidateQueries({ queryKey: ['lignes-paie'] })
     },
@@ -590,6 +620,13 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
           </span>
         </span>
       </label>
+      <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        <strong>Agent payé à l’heure avec son propre total d’heures</strong> (130, 170, 191…) :
+        du lundi au vendredi, ses heures par jour ; son samedi est calculé chaque mois
+        pour que le mois tombe pile sur son total. Ce qui dépasse est de l’heure
+        supplémentaire, majorée selon la règle ci-dessous. La case ci-dessus ne vaut
+        que pour les agents sans total à eux.
+      </p>
       {sa && (
         <div className="ms-6 mt-2 flex items-center gap-1.5">
           <input value={sh} onChange={(e) => { setSamediHeures(e.target.value); toucher() }}
@@ -605,7 +642,10 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
         <span>
           Majorer les heures au-delà du plafond
           <span className="block text-xs text-slate-500">
-            Décoché, ces heures se paient au taux normal.
+            {aGenerale
+              ? 'Règle générale : la même pour toutes les sociétés et tous les agents. '
+                + 'Décoché, ces heures se paient au taux normal.'
+              : 'Décoché, ces heures se paient au taux normal.'}
           </span>
         </span>
       </label>
@@ -630,7 +670,7 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
                 className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
           {enregistrer.isPending ? 'Enregistrement…' : 'Enregistrer'}
         </button>
-        {fait && <span className="text-xs text-emerald-700">Enregistré. La paie des mois ouverts est recalculée, et le pointage l’affiche.</span>}
+        {fait && <span className="text-xs text-emerald-700">Enregistré. La paie des mois ouverts est recalculée{aGenerale ? ' dans toutes les sociétés' : ''}, et le pointage l’affiche.</span>}
       </div>
     </section>
   )

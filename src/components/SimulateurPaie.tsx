@@ -182,7 +182,7 @@ export default function SimulateurPaie({
         Simulateur de paie
       </p>
 
-      <div className="grid gap-2 sm:grid-cols-5">
+      <div className="grid gap-2 sm:grid-cols-4">
         <label className="text-xs text-slate-600">
           Heures / jour
           <input
@@ -215,17 +215,9 @@ export default function SimulateurPaie({
             className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
           />
         </label>
-        <div className="text-xs text-slate-600">
-          Majoration au-delà
-          <p className="mt-1 rounded-lg bg-white px-2 py-1.5 text-sm text-slate-700 ring-1 ring-slate-200"
-             title="Se règle dans les Paramètres de paie de la société.">
-            {!t ? '…'
-              : t.majoration_sup_active === false ? 'Désactivée'
-              : t.majoration_sup_mode === 'dirhams'
-                ? `${t.majoration_heures_sup} DH / h`
-                : `${t.majoration_heures_sup} %`}
-          </p>
-        </div>
+        {/* BLOC 108 : la majoration n'est plus affichée dans la fiche de
+            l'agent. C'est une règle générale, réglée une seule fois dans
+            Paramètres > Paramètres de paie ; le calcul ci-dessus la suit. */}
       </div>
 
       {/* VALIDER : le simulateur pose les quatre champs de la fiche.
@@ -303,7 +295,7 @@ export default function SimulateurPaie({
                 <span className="font-medium text-amber-700">
                   {dh(calcul.hSup)} h supplémentaires
                   {calcul.maj > 0
-                    ? ` majorées de ${dh(calcul.maj)} ${calcul.enDh ? 'DH par heure' : '%'}`
+                    ? ` majorées de ${dh(calcul.maj)} ${calcul.enDh ? 'DH par heure' : '%'} (règle générale)`
                     : ' au taux normal'}
                 </span>
               </>

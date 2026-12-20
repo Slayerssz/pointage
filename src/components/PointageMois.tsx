@@ -12,6 +12,7 @@ import type { DayPointage } from '../lib/queries'
 import type { Employee, Site } from '../lib/types'
 import { MOIS_FR } from '../lib/dates'
 import { DayCell, type CellSelection } from './PointageCellule'
+import { heuresSamediAgent } from '../lib/samediAgent'
 import { gardeInfo } from '../lib/gardes'
 import MenuCase from './MenuCase'
 import BandeAnnexes from './BandeAnnexes'
@@ -55,19 +56,24 @@ export interface SiteOuvrable {
    chaque garde vaut ses heures par jour ; un samedi travaillé vaut les
    heures fixes du samedi quand elles sont réglées dans les Paramètres. */
 const CODES_SAMEDI = new Set(['X05', 'X', 'X15', 'XX', 'RT', 'F', 'XF'])
+/* BLOC 108 : pour l'agent qui a son propre plafond, un congé ou une
+   maladie tombés un samedi valent aussi son samedi. */
+const CODES_SAMEDI_AGENT = new Set([...CODES_SAMEDI, 'C', 'M'])
 function heuresDuMois(
   jours: Map<string, DayPointage> | undefined,
   parJour: number,
   samediHeures: number | null,
+  samediDeLAgent = false,
 ): number {
   if (!jours) return 0
   let h = 0
+  const codes = samediDeLAgent ? CODES_SAMEDI_AGENT : CODES_SAMEDI
   for (const p of jours.values()) {
     if (p.status !== 'validated') continue
     const v = gardeInfo(p.type_garde)?.valeur ?? 0
     const samedi = samediHeures != null && p.pointed_on
       && new Date(`${p.pointed_on}T12:00:00`).getDay() === 6
-      && CODES_SAMEDI.has(p.type_garde ?? '')
+      && codes.has(p.type_garde ?? '')
     h += v * (samedi ? samediHeures : parJour)
   }
   return Math.round(h * 100) / 100
@@ -662,19 +668,28 @@ export default function PointageMois({
                                comptées. */
                             if (emp.mode_paiement === 'heure') {
                               const parJour = Number(emp.heures_par_jour ?? 8)
-                              const h = heuresDuMois(empDays, parJour, samediHeures)
                               /* Le plafond de l'agent : son total d'heures
                                  mensuelles, jamais au-dessus du plafond
                                  légal. Au-delà, ce sont des heures
                                  supplémentaires, majorées à la paie. */
                               const propre = Number((emp as { heures_mensuelles_agent?: number | null })
                                 .heures_mensuelles_agent ?? 0)
+                              /* BLOC 108 : avec son propre plafond, son
+                                 samedi est réglé pour que le mois tombe
+                                 pile dessus. Sans, le samedi de la société. */
+                              const samediAgent = heuresSamediAgent(
+                                propre, plafondHeures, parJour, annee, mois)
+                              const h = samediAgent != null
+                                ? heuresDuMois(empDays, parJour, samediAgent, true)
+                                : heuresDuMois(empDays, parJour, samediHeures)
                               const cap = propre > 0 ? Math.min(propre, plafondHeures) : plafondHeures
                               const fr = (n: number) => n.toLocaleString('fr-FR',
                                 { maximumFractionDigits: 2 })
-                              return h > cap
+                              const sam = samediAgent != null
+                                ? ` · samedi ${fr(Math.round(samediAgent * 100) / 100)} h` : ''
+                              return (h > cap
                                 ? `${fr(cap)} h + ${fr(Math.round((h - cap) * 100) / 100)} h sup.`
-                                : `${fr(h)} h`
+                                : `${fr(h)} h / ${fr(cap)} h`) + sam
                             }
                             return `${j} jour${j > 1 ? 's' : ''} travaillé${j > 1 ? 's' : ''}`
                           })()}

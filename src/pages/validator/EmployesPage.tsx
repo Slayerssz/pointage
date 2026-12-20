@@ -38,6 +38,8 @@ import ContratRedaction from '../../components/ContratRedaction'
 import { estAdministrateur } from '../../lib/roles'
 import { champsManquants } from '../../lib/ficheIncomplete'
 import { lireNombre } from '../../lib/nombreSaisi'
+import { netDepuisBrut } from '../../lib/brutNet'
+import { heuresSamediAgent, heuresTexte, joursDuMois } from '../../lib/samediAgent'
 
 const PAGE_SIZE = 50
 
@@ -1087,6 +1089,43 @@ function EmployeeFormModal({
   const changerSalaire = useCallback((v: Partial<typeof form>) =>
     setForm((f) => ({ ...f, ...v })), [])
   const tauxSalaire = useTauxSalaire(companyId)
+  /* BLOC 108 : taper le total d'heures de l'agent (son plafond) pose le
+     brut et le net qui vont avec : heures × taux horaire, puis les
+     retenues des Paramètres de paie. */
+  const changerPlafond = useCallback((v: string) => {
+    const h = lireNombre(v)
+    if (!tauxSalaire || h == null || !(h > 0)) {
+      setForm((f) => ({ ...f, heures_mensuelles_agent: v }))
+      return
+    }
+    const texte = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
+    const heures = Math.min(h, tauxSalaire.plafond_heures)
+    const brut = Math.round(heures * tauxSalaire.smig_horaire * 100) / 100
+    setForm((f) => ({
+      ...f,
+      heures_mensuelles_agent: v,
+      salaire: texte(brut),
+      salaire_net: texte(netDepuisBrut(brut, { ...tauxSalaire,
+        personnes: Math.max(0, Math.floor(Number(f.personnes_a_charge) || 0)) }).net),
+    }))
+  }, [tauxSalaire])
+  const aidePlafond = (() => {
+    const cap = lireNombre(form.heures_mensuelles_agent)
+    if (cap == null || !(cap > 0)) return 'Vide : pas de plafond à lui, le plafond de la société compte.'
+    const legal = tauxSalaire?.plafond_heures ?? 191
+    if (cap > legal) return `Au-dessus du plafond légal (${legal} h) : c’est ${legal} h qui comptent.`
+    const parJour = lireNombre(form.heures_par_jour) ?? 8
+    const auj = new Date()
+    const an = auj.getFullYear(), m = auj.getMonth() + 1
+    const sam = heuresSamediAgent(cap, legal, parJour, an, m)
+    const { semaine } = joursDuMois(an, m)
+    if (sam == null) return undefined
+    return `Du lundi au vendredi ${heuresTexte(parJour)} ; ce mois-ci (${MOIS_FR[m - 1]}), `
+      + (sam > 0
+        ? `samedi ${heuresTexte(Math.round(sam * 100) / 100)} pour tomber pile sur ${heuresTexte(cap)}.`
+        : `les ${semaine} jours du lundi au vendredi font déjà ${heuresTexte(parJour * semaine)} : `
+          + `samedi 0 h, et ce qui dépasse ${heuresTexte(cap)} est de l’heure supplémentaire.`)
+  })()
   const optionCin = useOption('opt_cin_validite')
   const optionHistorique = useOption('opt_fiche_historique')
   const [historique, setHistorique] = useState(false)
@@ -1690,10 +1729,14 @@ function EmployeeFormModal({
           ), 'Fractionnaire : 5,5 pour un samedi en demi-journée. '
            + '8 h × 5,5 × 52 ÷ 12 donne les 191 heures du mois légal.')}
           
-{form.mode_paiement === 'heure' && field('Total d’heures mensuelles', (
-            <ChampDecimal value={form.heures_mensuelles_agent} onChange={set('heures_mensuelles_agent')}
-                          disabled className={`${inputCls} disabled:bg-slate-100`} />
-          ))}
+{/* BLOC 108 : LE TOTAL D'HEURES DE L'AGENT, SON PLAFOND À LUI (130,
+     170, 191…). Il se tape ici, et le brut et le net suivent : à l'heure,
+     ils vont ensemble. Son samedi en découle chaque mois. */}
+          {form.mode_paiement === 'heure' && field('Total d’heures mensuelles (plafond de l’agent)', (
+            <ChampDecimal value={form.heures_mensuelles_agent} onChange={changerPlafond}
+                          disabled={!estAdmin} className={`${inputCls} disabled:bg-slate-100`}
+                          placeholder="ex. 191" />
+          ), aidePlafond)}
           
 {form.mode_paiement === 'mois' && field('Heures par jour', (
             <ChampDecimal value={form.heures_par_jour} onChange={set('heures_par_jour')} className={inputCls} placeholder="ex. 8" />
