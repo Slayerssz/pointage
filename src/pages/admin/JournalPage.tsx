@@ -22,7 +22,7 @@ interface Changement {
   apres: unknown
 }
 
-interface Ligne {
+export interface Ligne {
   id: number
   fait_le: string
   auteur: string | null
@@ -34,17 +34,18 @@ interface Ligne {
   details: Changement[] | null
 }
 
-const TEINTE: Record<string, string> = {
+export const TEINTE: Record<string, string> = {
   ajout: 'bg-emerald-100 text-emerald-800',
   modification: 'bg-slate-100 text-slate-700',
   suppression: 'bg-red-100 text-red-800',
   sortie: 'bg-amber-100 text-amber-800',
   retour: 'bg-blue-100 text-blue-800',
   paie: 'bg-violet-100 text-violet-800',
+  annulation: 'bg-orange-100 text-orange-800',
 }
 
 /** « Aujourd'hui 14:32 », « hier 09:05 », ou la date entière. */
-function quand(iso: string): string {
+export function quand(iso: string): string {
   const d = new Date(iso)
   const heure = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
   const jour = new Date(d.getFullYear(), d.getMonth(), d.getDate())
@@ -268,7 +269,7 @@ export default function JournalPage() {
  * la seule réponse : le plus souvent, la question est « quoi ? », pas
  * « où ? ».
  */
-function DetailDuGeste({
+export function DetailDuGeste({
   ligne, companyId, onClose,
 }: { ligne: Ligne; companyId: string | undefined; onClose: () => void }) {
   useFermerSurEchap(onClose)

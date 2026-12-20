@@ -1,4 +1,6 @@
 import { Suspense, useEffect, useState } from 'react'
+import Cloche from './Cloche'
+import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
@@ -393,6 +395,10 @@ export default function Layout() {
         </Link>
         <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">{tabs.map(navItem)}</nav>
         <div className="border-t border-slate-800 pt-3">
+          {/* LA CLOCHE DES ALERTES (option). Éteinte, rien ne s'affiche. */}
+          <div className={`mb-1 flex ${replie ? 'justify-center' : 'px-1'}`}>
+            <Cloche companyId={companyId} />
+          </div>
           {/* REPLIER / DÉPLIER. Au-dessus du nom, là où l'on cherche
               déjà quand on veut se déconnecter. */}
           <button
@@ -451,10 +457,16 @@ export default function Layout() {
             {company?.name ?? 'Pointage'}
           </span>
         </Link>
-        <button onClick={signOut} className="text-sm font-medium text-slate-300">
-          Déconnexion
-        </button>
+        <div className="flex items-center gap-2">
+          <Cloche companyId={companyId} />
+          <button onClick={signOut} className="text-sm font-medium text-slate-300">
+            Déconnexion
+          </button>
+        </div>
       </header>
+      {/* Ctrl+F : la recherche d'un agent (option). Éteinte, Ctrl+F reste
+          celui du navigateur. */}
+      <RechercheRapide companyId={companyId} />
 
       {/* Barre du bas (téléphone) */}
       <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-slate-800 bg-slate-900 pb-[env(safe-area-inset-bottom)] md:hidden">

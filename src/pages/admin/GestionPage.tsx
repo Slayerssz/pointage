@@ -5,6 +5,8 @@ import UsersPage from './UsersPage'
 import OrganisationsPage from './OrganisationsPage'
 import AnalyticsPage from './AnalyticsPage'
 import ConnexionsPage from './ConnexionsPage'
+import JournalAdmin from './JournalAdmin'
+import { useOption } from '../../lib/options'
 
 /**
  * GESTION — CE QUI RÈGLE LE LOGICIEL LUI-MÊME.
@@ -34,15 +36,21 @@ const VUES = [
     aide: 'Les effectifs et les chiffres de l’ensemble.' },
   { cle: 'connexions', titre: 'Connexions',
     aide: 'Qui est entré, depuis quel poste et quand.' },
+  // BLOC 104 — paraît seulement quand l'option est allumée.
+  { cle: 'journal', titre: 'Journal',
+    aide: 'Qui a changé quoi : pointage, paie, paramètres.' },
 ] as const
 
 type Vue = (typeof VUES)[number]['cle']
 
 export default function GestionPage() {
   const [vue, setVue] = useParamUrl('vue', 'utilisateurs')
+  const optionJournal = useOption('opt_journal_admin')
+  const vues = VUES.filter((v) => v.cle !== 'journal' || optionJournal)
   const courante: Vue = vue === 'entreprises' ? 'entreprises'
     : vue === 'analytics' ? 'analytics'
-    : vue === 'connexions' ? 'connexions' : 'utilisateurs'
+    : vue === 'connexions' ? 'connexions'
+    : vue === 'journal' && optionJournal ? 'journal' : 'utilisateurs'
 
   const titre = VUES.find((v) => v.cle === courante)!.titre
 
@@ -56,8 +64,8 @@ export default function GestionPage() {
         </p>
       </div>
 
-      <div className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {VUES.map((v) => {
+      <div className={`mb-5 grid gap-2 sm:grid-cols-2 ${vues.length > 4 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+        {vues.map((v) => {
           const actif = courante === v.cle
           return (
             <button
@@ -86,6 +94,7 @@ export default function GestionPage() {
         {courante === 'utilisateurs' && <UsersPage />}
         {courante === 'entreprises' && <OrganisationsPage />}
         {courante === 'connexions' && <ConnexionsPage />}
+        {courante === 'journal' && <JournalAdmin />}
         {courante === 'analytics' && (
           <VerrouMotDePasse
             titre="Analytics"

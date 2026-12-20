@@ -11,6 +11,7 @@ import type { FicheDuJour } from '../../lib/fichePointagePdf'
 import FichePointagePrint from '../../components/FichePointagePrint'
 import type { LangueFiche } from '../../lib/fichePointageLangue'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { useOption } from '../../lib/options'
 
 /**
  * LA FICHE DE POINTAGE.
@@ -109,9 +110,11 @@ export default function FichesPointagePage() {
    * seule lecture sert les trente feuilles : chaque jour n'en retient
    * que les gens dont la période le couvre.
    */
-  const chargerLignes = async (siteId: string): Promise<LigneFiche[]> => {
+  const chargerLignes = async (
+    siteId: string, a: number = annee, m: number = mois,
+  ): Promise<LigneFiche[]> => {
     const { data, error } = await supabase.rpc('fiche_pointage_mois', {
-      p_site: siteId, p_annee: annee, p_mois: mois,
+      p_site: siteId, p_annee: a, p_mois: m,
     })
     if (error) throw error
     return (data ?? []) as LigneFiche[]
@@ -138,6 +141,45 @@ export default function FichesPointagePage() {
       for (const id of ids) {
         const lignes = await chargerLignes(id)
         for (const j of jours) fiches.push(feuille(id, lignes, j))
+      }
+      setAImprimer(fiches)
+    } finally {
+      setChargement(false)
+    }
+  }
+
+  /* ── UNE PÉRIODE CHOISIE (option « Impression sur une période »)
+     Du 25 au 5, à cheval sur deux mois : chaque jour prend les gens de
+     SON mois. On lit donc les lignes une fois par site et par mois. */
+  const optionPeriode = useOption('opt_impression_periode')
+  const [du, setDu] = useState(jour)
+  const [au, setAu] = useState(jour)
+  const joursPeriode = useMemo(() => {
+    if (!du || !au || au < du) return []
+    const liste: string[] = []
+    const d = new Date(`${du}T12:00:00`)
+    const fin = new Date(`${au}T12:00:00`)
+    while (d <= fin && liste.length <= 62) {
+      liste.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${
+        String(d.getDate()).padStart(2, '0')}`)
+      d.setDate(d.getDate() + 1)
+    }
+    return liste
+  }, [du, au])
+  const periodeTropLongue = joursPeriode.length > 62
+  const ouvrirPeriode = async (ids: string[]) => {
+    setChargement(true)
+    try {
+      const fiches: FicheDuJour[] = []
+      for (const id of ids) {
+        const parMois = new Map<string, LigneFiche[]>()
+        for (const j of joursPeriode) {
+          const cle = j.slice(0, 7)
+          if (!parMois.has(cle)) {
+            parMois.set(cle, await chargerLignes(id, Number(j.slice(0, 4)), Number(j.slice(5, 7))))
+          }
+          fiches.push(feuille(id, parMois.get(cle)!, j))
+        }
       }
       setAImprimer(fiches)
     } finally {
@@ -294,6 +336,38 @@ export default function FichesPointagePage() {
           {chargement ? '…' : `Tout le mois (${joursDuMoisIso(annee, mois).length} feuilles)`}
         </button>
       </div>
+
+      {optionPeriode && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
+          <span className="text-sm font-medium text-slate-700">Période :</span>
+          <label className="flex items-center gap-1.5 text-sm text-slate-600">
+            du
+            <input type="date" value={du} onChange={(e) => e.target.value && setDu(e.target.value)}
+                   className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+          </label>
+          <label className="flex items-center gap-1.5 text-sm text-slate-600">
+            au
+            <input type="date" value={au} min={du}
+                   onChange={(e) => e.target.value && setAu(e.target.value)}
+                   className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
+          </label>
+          <button
+            onClick={() => ouvrirPeriode(choisies.size ? [...choisies] : liste.map((s) => s.id))}
+            disabled={liste.length === 0 || chargement || joursPeriode.length === 0
+              || periodeTropLongue}
+            className="ml-auto rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+          >
+            {chargement ? '…' : `Imprimer la période (${joursPeriode.length} jour${
+              joursPeriode.length > 1 ? 's' : ''})`}
+          </button>
+          {au < du && (
+            <p className="w-full text-xs text-red-700">La date de fin est avant la date de début.</p>
+          )}
+          {periodeTropLongue && (
+            <p className="w-full text-xs text-red-700">Deux mois au plus : choisissez une période plus courte.</p>
+          )}
+        </div>
+      )}
 
       {isLoading && <Spinner label="Chargement des sites…" />}
       {changements.error && (

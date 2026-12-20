@@ -1,10 +1,13 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useApercuMois, usePaieInvalidation, moisLabel, MOIS_FR } from '../../lib/paie'
 import { Chip, ErrorNote } from '../../components/ui'
 import { useAuth } from '../../contexts/AuthContext'
 import { estAdministrateur } from '../../lib/roles'
+import { useOption } from '../../lib/options'
+import { useSociete } from '../../lib/queries'
+import { sauvegarderMoisExcel } from '../../lib/sauvegardeMois'
 
 /** Mois précédent : c'est celui qu'on clôture le plus souvent. */
 function moisParDefaut(): { annee: number; mois: number } {
@@ -29,6 +32,27 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
 
   const { data: apercu, isLoading } = useApercuMois(companyId, annee, mois)
   const invalider = usePaieInvalidation(companyId)
+  const optionResume = useOption('opt_resume_cloture')
+  const optionSauvegarde = useOption('opt_sauvegarde_mois')
+  const { data: societe } = useSociete(companyId)
+  const [sauvegarde, setSauvegarde] = useState<
+    { etat: 'en_cours' } | { etat: 'faite'; lignes: number } | { etat: 'echec'; message: string } | null
+  >(null)
+
+  /* LA SAUVEGARDE EXCEL, juste après la validation. Elle ne fait que
+     lire : si elle échoue, le mois reste validé, et on le dit. */
+  const sauvegarder = async () => {
+    if (!companyId) return
+    setSauvegarde({ etat: 'en_cours' })
+    try {
+      const r = await sauvegarderMoisExcel({
+        companyId, entreprise: societe?.name ?? 'Societe', annee, mois,
+      })
+      setSauvegarde({ etat: 'faite', lignes: r.lignes })
+    } catch (e) {
+      setSauvegarde({ etat: 'echec', message: (e as Error).message })
+    }
+  }
 
   const valider = useMutation({
     mutationFn: async () => {
@@ -42,6 +66,7 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
     onSuccess: () => {
       invalider()
       setConfirme(false)
+      if (optionSauvegarde) void sauvegarder()
     },
   })
 
@@ -165,6 +190,9 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
             </button>
           ) : (
             <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3">
+              {optionResume && companyId && (
+                <ResumeCloture companyId={companyId} annee={annee} mois={mois} />
+              )}
               <p className="mb-2 text-sm text-emerald-900">
                 Confirmer la clôture de <strong>{moisLabel(annee, mois)}</strong> ?{' '}
                 {estAdmin
@@ -197,6 +225,31 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
           {moisLabel(annee, mois)} est clôturé. La suite se passe dans l’onglet <strong>Paie</strong>.
         </p>
       )}
+
+      {/* La sauvegarde Excel : après une validation, ou à la demande sur
+          un mois déjà clôturé (pour en refaire une copie). */}
+      {optionSauvegarde && apercu && dejaCloture && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => void sauvegarder()}
+            disabled={sauvegarde?.etat === 'en_cours'}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {sauvegarde?.etat === 'en_cours' ? 'Préparation…' : 'Télécharger la sauvegarde Excel'}
+          </button>
+          {sauvegarde?.etat === 'faite' && (
+            <span className="text-xs text-emerald-700">
+              Fichier téléchargé ({sauvegarde.lignes} lignes de paie) : rangez-le dans le
+              dossier Google Drive du mois.
+            </span>
+          )}
+          {sauvegarde?.etat === 'echec' && (
+            <span className="text-xs text-red-700">
+              Sauvegarde impossible : {sauvegarde.message}. Le mois reste validé.
+            </span>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -206,6 +259,107 @@ function Stat({ label, value, alerte }: { label: string; value: number; alerte?:
     <div className={`rounded-xl border px-3 py-2 ${alerte ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}>
       <p className={`text-lg font-semibold ${alerte ? 'text-amber-700' : 'text-slate-900'}`}>{value}</p>
       <p className="text-xs text-slate-500">{label}</p>
+    </div>
+  )
+}
+
+/**
+ * CE QUI MANQUE, AVANT DE CLÔTURER (option « Résumé avant la clôture »).
+ *
+ * Quatre questions qu'on se posait de tête au moment de valider : des
+ * jours sans pointage ? des agents sans ligne de paie ? des heures
+ * au-delà du plafond ? des demandes qui attendent ? Le résumé les pose
+ * et y répond. Il ne bloque rien : on valide en connaissance de cause.
+ */
+interface Resume {
+  jours_non_pointes: number
+  agents_non_pointes: { nom: string; site: string; jours: number }[]
+  paie_calculee: boolean
+  agents_sans_ligne: { nom: string; site: string }[]
+  heures_au_dela: { nom: string; site: string; heures_sup: number }[]
+  demandes: Record<'conge' | 'avance' | 'materiel' | 'sortie' | 'salaire', number>
+}
+
+function ResumeCloture({ companyId, annee, mois }:
+  { companyId: string; annee: number; mois: number }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['resume-cloture', companyId, annee, mois],
+    staleTime: 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('resume_cloture_mois', {
+        p_company: companyId, p_annee: annee, p_mois: mois,
+      })
+      if (error) throw error
+      return data as Resume
+    },
+  })
+  if (isLoading) return <p className="mb-3 text-sm text-slate-500">Résumé du mois…</p>
+  if (error || !data) {
+    return (
+      <p className="mb-3 text-xs text-slate-500">
+        Le résumé n’a pas pu être lu ({(error as Error | null)?.message ?? 'réponse vide'}) :
+        la clôture reste possible.
+      </p>
+    )
+  }
+  const demandes = Object.values(data.demandes ?? {}).reduce((t, n) => t + Number(n || 0), 0)
+  const lignes: { ok: boolean; texte: string; detail?: string }[] = [
+    {
+      ok: data.jours_non_pointes === 0,
+      texte: data.jours_non_pointes === 0
+        ? 'Tous les jours sont pointés.'
+        : `${data.jours_non_pointes} jour(s) non pointé(s), chez ${data.agents_non_pointes.length} agent(s).`,
+      detail: data.agents_non_pointes.slice(0, 5)
+        .map((a) => `${a.nom} (${a.site}) : ${a.jours} j`).join(' · '),
+    },
+    {
+      ok: data.paie_calculee ? data.agents_sans_ligne.length === 0 : true,
+      texte: !data.paie_calculee
+        ? 'La paie sera calculée à la validation.'
+        : data.agents_sans_ligne.length === 0
+          ? 'Chaque agent a sa ligne de paie.'
+          : `${data.agents_sans_ligne.length} agent(s) sans ligne de paie.`,
+      detail: data.agents_sans_ligne.slice(0, 5).map((a) => a.nom).join(' · '),
+    },
+    {
+      ok: data.heures_au_dela.length === 0,
+      texte: data.heures_au_dela.length === 0
+        ? 'Personne au-delà de son plafond d’heures.'
+        : `${data.heures_au_dela.length} agent(s) au-delà de leur plafond d’heures.`,
+      detail: data.heures_au_dela.slice(0, 5)
+        .map((a) => `${a.nom} : ${Number(a.heures_sup).toLocaleString('fr-FR')} h sup.`).join(' · '),
+    },
+    {
+      ok: demandes === 0,
+      texte: demandes === 0
+        ? 'Aucune demande en attente.'
+        : `${demandes} demande(s) en attente : ${[
+            data.demandes.conge && `${data.demandes.conge} congé`,
+            data.demandes.avance && `${data.demandes.avance} avance`,
+            data.demandes.materiel && `${data.demandes.materiel} tenue`,
+            data.demandes.sortie && `${data.demandes.sortie} sortie`,
+            data.demandes.salaire && `${data.demandes.salaire} salaire`,
+          ].filter(Boolean).join(', ')}.`,
+    },
+  ]
+  return (
+    <div className="mb-3 rounded-lg border border-slate-200 bg-white p-3">
+      <p className="mb-2 text-sm font-semibold text-slate-800">
+        Avant de clôturer {moisLabel(annee, mois)}
+      </p>
+      <ul className="space-y-1.5">
+        {lignes.map((l, i) => (
+          <li key={i} className="text-sm">
+            <span className={l.ok ? 'text-emerald-700' : 'text-amber-700'}>
+              {l.ok ? '✓' : '!'}
+            </span>{' '}
+            <span className="text-slate-800">{l.texte}</span>
+            {!l.ok && l.detail && (
+              <span className="mt-0.5 block pl-4 text-xs text-slate-500">{l.detail}</span>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

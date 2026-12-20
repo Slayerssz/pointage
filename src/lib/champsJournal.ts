@@ -57,6 +57,19 @@ const NOMS: Record<string, string> = {
   name: 'Nom',
   rib_ordinateur: 'R.I.B. de l’ordinateur',
   site_principal_id: 'Site principal',
+  // BLOC 104 — ce que la paie saisit à la main, et les réglages.
+  prime: 'Prime',
+  retenue_dette: 'Retenue de dette',
+  autres_retenues: 'Autres retenues',
+  frais_transport: 'Frais de transport',
+  frais_panier: 'Frais de panier',
+  heures_saisies: 'Heures saisies',
+  valeur: 'Valeur',
+  taux_cnss: 'Taux C.N.S.S.',
+  taux_amo: 'Taux A.M.O.',
+  smig_horaire: 'SMIG horaire',
+  cin_valide_jusqu_au: 'Validité de la C.I.N.',
+  salaire_brut_mois: 'Salaire brut (mois)',
 }
 
 export const nomDuChamp = (champ: string) => NOMS[champ] ?? champ
@@ -71,6 +84,9 @@ const OBJETS: Record<string, string> = {
   profiles: 'Compte',
   companies: 'Société',
   sites: 'Site',
+  lignes_paie: 'Ligne de paie',
+  parametres_paie: 'Paramètres de paie',
+  parametres_programme: 'Paramètres programme',
 }
 
 export const nomDeLObjet = (objet: string) => OBJETS[objet] ?? objet
