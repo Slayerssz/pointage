@@ -21,11 +21,38 @@ const SOCLE = 'id, company_id, site_id, matricule, nom_prenom, cin, cnss, '
   + 'actif, rib, banque, salaire, heures_par_jour, dette, horaire, '
   + 'situation_familiale, nombre_enfants, photo_path, date_sortie'
 
-/** Celles qu'un bloc récent a pu ne pas encore poser. */
-const RECENTES = 'salaire_net, jours_par_semaine, heures_mensuelles_agent'
+/** Celles qu'un bloc récent a pu ne pas encore poser.
+ *
+ *  LE MODE DE PAIEMENT Y MANQUAIT. La fiche ouverte depuis Employés ne
+ *  le recevait donc jamais : un agent payé à l'heure se rouvrait « au
+ *  mois », et l'enregistrer le repassait au mois sans qu'on l'ait
+ *  demandé. Il est en base depuis le BLOC 83 ; on le lit. */
+const RECENTES = 'mode_paiement, salaire_net, jours_par_semaine, heures_mensuelles_agent'
 
-export const COLONNES_EMPLOYE = `${SOCLE}, ${RECENTES}`
+/** Celles du BLOC 104 : la validité de la C.I.N. et le brut au mois. */
+const BLOC_104 = 'cin_valide_jusqu_au, salaire_brut_mois'
+
+export const COLONNES_EMPLOYE = `${SOCLE}, ${RECENTES}, ${BLOC_104}`
+export const COLONNES_EMPLOYE_SANS_104 = `${SOCLE}, ${RECENTES}`
 export const COLONNES_EMPLOYE_SOCLE = SOCLE
+
+/**
+ * Lire avec ce que la base sait : tout, sinon sans le BLOC 104, sinon
+ * le socle. Rend aussi le jeu de colonnes qui a marché, pour que la
+ * liste imprimée demande la même chose.
+ */
+export async function lireEmployesAvecRepli<R extends { error: unknown }>(
+  bati: (colonnes: string) => PromiseLike<R>,
+): Promise<R & { colonnes: string }> {
+  let colonnes = COLONNES_EMPLOYE
+  let r = await bati(colonnes)
+  for (const repli of [COLONNES_EMPLOYE_SANS_104, COLONNES_EMPLOYE_SOCLE]) {
+    if (!(r.error && colonneManquante(r.error))) break
+    colonnes = repli
+    r = await bati(colonnes)
+  }
+  return { ...r, colonnes }
+}
 
 /** Vrai quand la base dit qu'une colonne demandée n'existe pas. */
 export function colonneManquante(e: unknown): boolean {

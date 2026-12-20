@@ -52,6 +52,13 @@ export default function ValidationPage() {
 
   const tableau = useSitesTableau(companyId)
   const qcv = useQueryClient()
+  const rafraichirGrille = () => {
+    for (const cle of ['employes-des-annexes', 'pointages-des-annexes',
+                       'remplacements-du-mois', 'agents-automatises', 'parametres-paie',
+                       'sites', 'sites-principaux', 'sites-tableau']) {
+      void qcv.invalidateQueries({ queryKey: [cle] })
+    }
+  }
   const situer = useMutation({
     mutationFn: async ({ site, adresse, point }:
       { site: string; adresse: string; point: string }) => {
@@ -343,7 +350,12 @@ export default function ValidationPage() {
         <FicheEmployeModal
           companyId={companyId}
           employee={fiche}
-          onClose={() => setFiche(null)}
+          /* LA GRILLE SE RELIT À LA FERMETURE DE LA FICHE. On y change
+             un nom, un site, un mode de paiement, une date de sortie :
+             la grille restait sur ce qu'elle savait avant, et il fallait
+             la fermer et la rouvrir pour le voir. Les relectures se font
+             en fond : la grille ne clignote pas. */
+          onClose={() => { setFiche(null); rafraichirGrille() }}
         />
       )}
     </div>

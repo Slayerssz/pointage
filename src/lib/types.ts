@@ -91,6 +91,10 @@ export interface Employee {
   /** Le net à payer, posé par le simulateur : ce qu'on annonce à
       l'embauche, et non ce qui sera déclaré. */
   salaire_net?: number | null
+  /** BLOC 104 — agent au mois : le brut qui correspond au net versé. */
+  salaire_brut_mois?: number | null
+  /** BLOC 104 — dernier jour de validité de la C.I.N. */
+  cin_valide_jusqu_au?: string | null
 }
 
 export type Horaire = 'MATIN' | 'NUIT' | 'JOURNEE'

@@ -1,9 +1,12 @@
-import { COLONNES_EMPLOYE, COLONNES_EMPLOYE_SOCLE, colonneManquante } from '../../lib/colonnesEmploye'
+import { COLONNES_EMPLOYE, colonneManquante, lireEmployesAvecRepli } from '../../lib/colonnesEmploye'
+import SalaireBrutNet from '../../components/SalaireBrutNet'
+import { useTauxSalaire } from '../../lib/tauxSalaire'
+import { useOption } from '../../lib/options'
 import Explication from '../../components/Explication'
 import { refusMineur, telephoneMarocain } from '../../lib/maroc'
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
@@ -163,7 +166,8 @@ export default function EmployesPage() {
   const [chargementListe, setChargementListe] = useState(false)
   /* Retenu une fois pour toutes : inutile de refaire l'aller-retour
      à chaque impression tant que le bloc n'est pas lancé. */
-  const [sansColonnesNeuves, setSansColonnesNeuves] = useState(false)
+  // Les colonnes que la base a acceptées : la liste imprimée demande les mêmes.
+  const [colonnesLues, setColonnesLues] = useState(COLONNES_EMPLOYE)
   const { data: entreprises } = useQuery({
     queryKey: ['companies'],
     queryFn: async () => {
@@ -243,11 +247,8 @@ export default function EmployesPage() {
       return query
       }
 
-      let { data, error, count } = await bati(COLONNES_EMPLOYE)
-      if (error && colonneManquante(error)) {
-        setSansColonnesNeuves(true)
-        ;({ data, error, count } = await bati(COLONNES_EMPLOYE_SOCLE))
-      }
+      const { data, error, count, colonnes } = await lireEmployesAvecRepli(bati)
+      setColonnesLues(colonnes)
       if (error) throw error
       return { rows: data as unknown as Employee[], count: count ?? 0 }
     },
@@ -275,7 +276,7 @@ export default function EmployesPage() {
     setChargementListe(true)
     /* Même précaution qu'au-dessus : si le bloc n'est pas lancé, on
        imprime sans les colonnes neuves plutôt que rien du tout. */
-    const colonnesListe = sansColonnesNeuves ? COLONNES_EMPLOYE_SOCLE : COLONNES_EMPLOYE
+    const colonnesListe = colonnesLues
     try {
       let q = supabase
         .from('employees')
@@ -1070,6 +1071,9 @@ function EmployeeFormModal({
     jours_par_semaine: employee?.jours_par_semaine?.toString() ?? '',
     heures_mensuelles_agent: employee?.heures_mensuelles_agent?.toString() ?? '',
     salaire_net: employee?.salaire_net?.toString() ?? '',
+    // BLOC 104 — le brut d'un agent au mois, et la validité de sa C.I.N.
+    salaire_brut_mois: employee?.salaire_brut_mois?.toString() ?? '',
+    cin_valide_jusqu_au: employee?.cin_valide_jusqu_au ?? '',
     jours_travail: employee?.jours_travail?.toString() ?? '',
     situation_familiale: employee?.situation_familiale ?? '',
     nombre_enfants: employee?.nombre_enfants?.toString() ?? '0',
@@ -1077,6 +1081,11 @@ function EmployeeFormModal({
 
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((f) => ({ ...f, [key]: value }))
+  // Le brut et le net se répondent : un seul changement pose les deux.
+  const changerSalaire = useCallback((v: Partial<typeof form>) =>
+    setForm((f) => ({ ...f, ...v })), [])
+  const tauxSalaire = useTauxSalaire(companyId)
+  const optionCin = useOption('opt_cin_validite')
 
   // Les sites arrivent après le premier rendu : on retrouve alors le
   // site principal de l'annexe déjà enregistrée.
@@ -1207,9 +1216,51 @@ function EmployeeFormModal({
         // supposée : c'est elle qui décide de la paie du mois.
         date_sortie: form.statut === 'sorti' ? form.date_sortie : null,
       }
+      /* LES COLONNES DU BLOC 104. Tant que la base ne les a pas, on
+         enregistre sans elles plutôt que de refuser toute la fiche. */
+      const neuves = {
+        salaire_brut_mois: form.mode_paiement === 'mois' ? lireNombre(form.salaire_brut_mois) : null,
+        cin_valide_jusqu_au: form.cin_valide_jusqu_au || null,
+      }
+
+      /* À L'HEURE, LE SALAIRE PASSE PAR LE SIMULATEUR. La base refuse
+         qu'on change à la main le brut, le net ou les heures d'un agent
+         à l'heure : ces nombres vont ensemble. Quand on les a changés
+         ici, on enregistre la fiche avec les anciens, puis on les pose
+         par le même chemin que le simulateur. */
+      const enHeure = form.mode_paiement === 'heure'
+      const salaireChange = Boolean(employee) && enHeure && (
+        lireNombre(form.salaire) !== (employee!.salaire ?? null)
+        || lireNombre(form.salaire_net) !== (employee!.salaire_net ?? null)
+        || lireNombre(form.heures_mensuelles_agent) !== (employee!.heures_mensuelles_agent ?? null))
+      if (salaireChange) {
+        Object.assign(payload, {
+          salaire: employee!.salaire ?? null,
+          heures_par_jour: employee!.heures_par_jour ?? null,
+          jours_par_semaine: employee!.jours_par_semaine ?? null,
+          heures_mensuelles_agent: employee!.heures_mensuelles_agent ?? null,
+        })
+      }
+
       if (employee) {
-        const { error } = await supabase.from('employees').update(payload).eq('id', employee.id)
+        let { error } = await supabase.from('employees')
+          .update({ ...payload, ...neuves }).eq('id', employee.id)
+        if (error && colonneManquante(error)) {
+          ;({ error } = await supabase.from('employees').update(payload).eq('id', employee.id))
+        }
         if (error) throw error
+        if (salaireChange) {
+          const brut = lireNombre(form.salaire)
+          const { error: erreurSalaire } = await supabase.rpc('valider_simulation', {
+            p_employee: employee.id,
+            p_heures_par_jour: lireNombre(form.heures_par_jour) ?? employee.heures_par_jour ?? 8,
+            p_jours_par_semaine: lireNombre(form.jours_par_semaine),
+            p_heures_mensuelles: lireNombre(form.heures_mensuelles_agent),
+            p_salaire_brut: brut,
+            p_salaire_net: lireNombre(form.salaire_net),
+          })
+          if (erreurSalaire) throw erreurSalaire
+        }
         // Le mois est posé d'avance : qui part le 3 garde les journées
         // du 4 au 31, qu'il n'a pas faites. On les retire, pour que la
         // grille dise la même chose que la paie.
@@ -1220,12 +1271,15 @@ function EmployeeFormModal({
           if (erreurMenage) console.warn('Journées non retirées :', erreurMenage.message)
         }
       } else {
-        const { data: cree, error } = await supabase
+        const inserer = (ligne: Record<string, unknown>) => supabase
           .from('employees')
-          .insert({ ...payload, company_id: companyId })
+          .insert({ ...ligne, ...(enHeure ? { salaire_net: lireNombre(form.salaire_net) } : {}),
+                    company_id: companyId })
           .select('id')
           .single()
-        if (error) throw error
+        let { data: cree, error } = await inserer({ ...payload, ...neuves })
+        if (error && colonneManquante(error)) ({ data: cree, error } = await inserer(payload))
+        if (error || !cree) throw error ?? new Error('Fiche non créée.')
         // Le mois est rempli d'avance pour tout le monde : l'arrivant ne
         // doit pas rester à zéro. Si cela échoue — mois clôturé, par
         // exemple — la fiche existe quand même, et c'est l'essentiel.
@@ -1239,6 +1293,10 @@ function EmployeeFormModal({
       queryClient.invalidateQueries({ queryKey: ['employees'] })
       queryClient.invalidateQueries({ queryKey: ['site-employees'] })
       queryClient.invalidateQueries({ queryKey: ['employe-filtres'] })
+      // La grille du pointage lit les agents de son côté : elle doit
+      // voir la fiche telle qu'on vient de l'enregistrer.
+      queryClient.invalidateQueries({ queryKey: ['employes-des-annexes'] })
+      queryClient.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
       onClose()
     },
   })
@@ -1348,6 +1406,13 @@ function EmployeeFormModal({
 {field('CIN', (
             <input type="text" value={form.cin} onChange={(e) => set('cin')(e.target.value)} className={inputCls} />
           ))}
+
+{/* BLOC 104 — la date de validité, sous la C.I.N., quand l'option est
+     allumée. Éteinte, le champ se cache et la date reste en base. */}
+          {optionCin && field('Date de validité de la C.I.N.', (
+            <DateInputFr value={form.cin_valide_jusqu_au} onChange={set('cin_valide_jusqu_au')}
+                         className={inputCls} />
+          ), 'Les alertes préviennent 30 jours avant qu’elle expire.')}
           
 {field('CNSS', (
             <input type="text" value={form.cnss} onChange={(e) => set('cnss')(e.target.value)} className={inputCls} />
@@ -1556,27 +1621,18 @@ function EmployeeFormModal({
             </>
           ))}
           
-{field(form.mode_paiement === 'mois' ? 'Salaire mensuel (DH)' : 'Salaire Brut (DH)', (
-            <ChampDecimal
-              value={form.salaire} onChange={set('salaire')}
-              disabled={form.mode_paiement === 'heure'}
-              className={`${inputCls} disabled:bg-slate-100`}
-              /* À l'heure, le brut vient du simulateur : tant qu'il n'a
-                 rien posé, le champ dit zéro plutôt qu'un exemple. */
-              placeholder={form.mode_paiement === 'heure' ? '0' : 'ex. 3000,50'}
-            />
-          ))}
-          
-{/* LE NET JUSTE À CÔTÉ DU BRUT. Ce qu'on annonce à quelqu'un
-     qu'on embauche, c'est ce qu'il touchera — pas ce qui sera
-     déclaré. Les deux doivent se lire d'un seul regard, sinon on
-     recalcule le net de tête, et faux une fois sur deux. */}
-          {form.mode_paiement === 'heure' && field('Salaire net à payer (DH)', (
-            <ChampDecimal
-              value={form.salaire_net} onChange={set('salaire_net')}
-              disabled className={`${inputCls} disabled:bg-slate-100`} placeholder="0"
-            />
-          ))}
+{/* LE BRUT ET LE NET, CÔTE À CÔTE ET LIÉS, dans les deux modes.
+     On tape l'un, l'autre se calcule (C.N.S.S., A.M.O., I.R.). Au
+     mois, c'est toujours le net qui est versé, comme avant. */}
+          <SalaireBrutNet
+            mode={form.mode_paiement === 'heure' ? 'heure' : 'mois'}
+            valeurs={form}
+            onChange={changerSalaire}
+            taux={tauxSalaire}
+            modifiable={estAdmin}
+            inputCls={inputCls}
+            champ={field}
+          />
           
 {/* LES HEURES VIENNENT APRÈS LES DEUX SALAIRES : c'est leur
      rapprochement qui compte, et un champ glissé entre eux les

@@ -81,6 +81,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         compteEnPlace.current = nouveau
         qc.clear()
         setProfile(null)
+        // Le profil du nouveau compte arrive : on attend, plutôt que de
+        // montrer un instant « Profil introuvable ».
+        if (nouveau) setLoading(true)
       }
       setSession(s)
       if (s) setSessionPerdue(false)
@@ -129,8 +132,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // LE POSTE S'ANNONCE À CHAQUE OUVERTURE DE SESSION. Le premier poste
   // d'un compte est autorisé d'office ; les suivants attendent la
   // décision de l'administrateur.
+  /* LE COMPTE, ET NON LA SESSION. Le jeton se renouvelle toutes les
+     heures et la session change alors d'objet : on relisait le profil
+     à chaque fois, l'application repassait sur « Chargement… » et
+     démontait tout ce qui était ouvert — la grille du pointage
+     comprise. Seul un CHANGEMENT DE COMPTE doit tout relire. */
+  const compteId = session?.user?.id ?? null
+
   useEffect(() => {
-    if (!session) { setPoste(null); return }
+    if (!compteId) { setPoste(null); return }
     let annule = false
     supabase
       .rpc('annoncer_poste', {
@@ -143,20 +153,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (ligne) setPoste(ligne as EtatPoste)
       })
     return () => { annule = true }
-  }, [session])
+  }, [compteId])
 
   useEffect(() => {
-    if (!session) {
+    if (!compteId) {
       compteEnPlace.current = null
       return
     }
-    compteEnPlace.current = session.user.id
+    compteEnPlace.current = compteId
     let cancelled = false
     setLoading(true)
     supabase
       .from('profiles')
       .select('user_id, username, full_name, role')
-      .eq('user_id', session.user.id)
+      .eq('user_id', compteId)
       .single()
       .then(({ data }) => {
         if (cancelled) return
@@ -166,7 +176,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [session])
+  }, [compteId])
 
   const signOut = async () => {
     await supabase.auth.signOut()

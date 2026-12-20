@@ -113,6 +113,26 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+/** Les rôles de chaque écran : les mêmes que les gardes des routes ci-dessous. */
+const ROLES_DES_ECRANS: Record<string, UserRole[]> = {
+  pointage: ['agent', 'admin'],
+  validation: ['validator', 'admin', 'rh'],
+  journal: ['owner', 'dev'],
+  employes: ['validator', 'admin', 'rh'],
+  sortie: ['validator', 'paie', 'rh', 'admin'],
+  remplacants: ['validator', 'admin'],
+  sites: ['validator', 'admin'],
+  fiches: ['validator', 'admin', 'rh'],
+  'espace-superviseur': ['validator', 'rh', 'paie', 'admin'],
+  conges: ['validator', 'admin', 'rh', 'paie'],
+  demandes: ['validator', 'admin', 'rh'],
+  parametres: ['admin'],
+  paie: ['paie', 'admin', 'validator'],
+  bulletins: ['paie', 'admin', 'validator'],
+  gestion: ['admin'],
+  feries: ['admin'],
+}
+
 /** Redirige l'index de l'entreprise vers l'onglet par défaut du rôle. */
 function CompanyIndexRedirect() {
   const { profile } = useAuth()
@@ -131,7 +151,16 @@ function CompanyIndexRedirect() {
   const voulu = (reglages.ecranDepart ?? '').trim()
   const permis = aLeDroit(profile?.role, ['validator', 'superviseur', 'paie', 'rh',
                                           'admin', 'owner', 'dev'])
-  const target = voulu && permis ? voulu : parDefaut
+  /* L'ÉCRAN CHOISI DOIT ÊTRE OUVERT AU COMPTE QUI ENTRE. Le réglage tient
+     au POSTE, pas au compte : quelqu'un choisit « Pointage », se
+     déconnecte, et la personne suivante, qui n'a pas le Pointage, était
+     renvoyée ici… qui la renvoyait là-bas. Une boucle, et un écran figé.
+     Un écran que le rôle n'ouvre pas laisse la place au défaut. */
+  const ouvert = (ecran: string) => {
+    const roles = ROLES_DES_ECRANS[ecran.split(/[?/]/)[0]]
+    return !roles || aLeDroit(profile?.role, roles)
+  }
+  const target = voulu && permis && ouvert(voulu) ? voulu : parDefaut
   return <Navigate to={`/c/${companyId}/${target}`} replace />
 }
 

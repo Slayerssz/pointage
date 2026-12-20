@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
-import { COULEUR_STATUT, useMesPermissions } from '../../lib/superviseur'
+import { COULEUR_STATUT, useMesPermissions, useMesSites } from '../../lib/superviseur'
 import { ErrorNote, Spinner } from '../../components/ui'
 import type { StatutFiche } from '../../lib/superviseur'
 
@@ -31,6 +31,13 @@ export default function HistoriqueSuperviseur() {
   const t = useMots()
   const naviguer = useNavigate()
   const { data: permissions } = useMesPermissions()
+  /* UNE FICHE D'UN SITE QU'ON NE LUI CONFIE PLUS reste dans son
+     historique — c'est sa trace — mais ne s'ouvre plus : la base
+     refusait, et le superviseur restait devant « Ce site ne vous a pas
+     été confié » sans comprendre pourquoi. */
+  const { data: mesSites } = useMesSites()
+  const ouvrable = (siteId: string) =>
+    !mesSites || mesSites.some((s) => s.site_id === siteId)
 
   const fiches = useQuery({
     queryKey: ['mes-fiches'],
@@ -71,8 +78,9 @@ export default function HistoriqueSuperviseur() {
         {(fiches.data ?? []).map((f) => (
           <li key={f.fiche_id} className="rounded-xl border border-slate-200 bg-white p-3">
             <button
-              onClick={() => naviguer(`/superviseur/fiche/${f.site_id}`)}
-              className="flex w-full items-start justify-between gap-3 text-left"
+              onClick={() => { if (ouvrable(f.site_id)) naviguer(`/superviseur/fiche/${f.site_id}`) }}
+              disabled={!ouvrable(f.site_id)}
+              className="flex w-full items-start justify-between gap-3 text-left disabled:cursor-default"
             >
               <span className="min-w-0">
                 <span className="block truncate font-medium text-slate-900">{f.site}</span>
@@ -87,6 +95,11 @@ export default function HistoriqueSuperviseur() {
                 {t(f.statut)}
               </span>
             </button>
+            {!ouvrable(f.site_id) && (
+              <p className="mt-2 text-xs text-slate-500">
+                Ce site ne vous est plus confié : la fiche reste ici pour mémoire.
+              </p>
+            )}
             {f.motif_retour && f.statut === 'retournee' && (
               <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 {t('retourneeMotif')} : {f.motif_retour}

@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
 import { ErrorNote, Spinner } from '../../components/ui'
+import { CLE_OPTIONS } from '../../lib/options'
 
 /**
  * LES RÉGLAGES DU LOGICIEL LUI-MÊME.
@@ -49,8 +50,19 @@ export default function ParametresProgramme() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametres-programme'] })
       qc.invalidateQueries({ queryKey: ['champs-obligatoires'] })
+      qc.invalidateQueries({ queryKey: CLE_OPTIONS })
     },
   })
+
+  /* LES OPTIONS DE CONFORT (BLOC 104) À PART : douze interrupteurs,
+     dans l'ordre où on les a décidées. Les réglages d'avant gardent
+     leur place et leur forme. */
+  const toutes = liste.data ?? []
+  const anciens = toutes.filter((r) => !r.cle.startsWith('opt_'))
+  const options = ORDRE_OPTIONS
+    .map((cle) => toutes.find((r) => r.cle === cle))
+    .filter((r): r is Reglage => Boolean(r))
+  const allumees = options.filter((r) => r.genre === 'oui_non' && r.valeur === 'oui').length
 
   return (
     <div>
@@ -66,7 +78,7 @@ export default function ParametresProgramme() {
       )}
 
       <ul className="space-y-5">
-        {(liste.data ?? []).map((r) => (
+        {anciens.map((r) => (
           <li key={r.cle} className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -117,6 +129,98 @@ export default function ParametresProgramme() {
           </li>
         ))}
       </ul>
+
+      {/* ── LES OPTIONS DE CONFORT ── */}
+      <div className="mt-8">
+        <h2 className="text-base font-semibold text-slate-900">Options de confort</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Chaque option s’allume et s’éteint ici, à tout moment. Éteinte, elle est
+          cachée et ses données sont gardées. Aucune ne change le pointage ni la paie.
+        </p>
+        {liste.data && options.length === 0 && (
+          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Les interrupteurs apparaîtront ici après la mise à jour de la base (BLOC 104).
+          </p>
+        )}
+        {options.length > 0 && (
+          <p className="mt-2 text-xs text-slate-500">
+            {allumees === 0 ? 'Toutes éteintes.' : `${allumees} allumée(s) sur ${
+              options.filter((r) => r.genre === 'oui_non').length}.`}
+          </p>
+        )}
+        <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+          {options.map((r) => (
+            <li key={r.cle} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-900">{r.libelle}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{r.aide}</p>
+              </div>
+              {r.genre === 'oui_non' ? (
+                <Interrupteur
+                  allume={r.valeur === 'oui'}
+                  libelle={r.libelle}
+                  occupe={regler.isPending && regler.variables?.cle === r.cle}
+                  onChange={(v) => regler.mutate({ cle: r.cle, valeur: v ? 'oui' : 'non' })}
+                />
+              ) : (
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const f = new FormData(e.currentTarget)
+                    regler.mutate({ cle: r.cle, valeur: String(f.get('v') ?? '').trim() })
+                  }}
+                >
+                  <input
+                    name="v" key={r.valeur ?? ''} defaultValue={r.valeur ?? ''}
+                    inputMode="numeric" pattern="[0-9]*"
+                    className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm"
+                  />
+                  <button className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">
+                    Enregistrer
+                  </button>
+                </form>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
+  )
+}
+
+/** L'ordre dans lequel les options ont été décidées. */
+const ORDRE_OPTIONS = [
+  'opt_impression_periode', 'opt_resume_cloture', 'opt_alertes', 'opt_cin_validite',
+  'opt_journal_admin', 'opt_pointage_position', 'opt_position_distance',
+  'opt_remplacement_absent', 'opt_pointage_hors_ligne', 'opt_sauvegarde_mois',
+  'opt_fiche_historique', 'opt_recherche_rapide', 'opt_annuler_pointage',
+]
+
+/** Un interrupteur : un clic l'allume ou l'éteint, et il le dit. */
+function Interrupteur({ allume, libelle, occupe, onChange }: {
+  allume: boolean; libelle: string; occupe: boolean; onChange: (v: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={allume}
+      aria-label={libelle}
+      disabled={occupe}
+      onClick={() => onChange(!allume)}
+      className="flex shrink-0 items-center gap-2 disabled:opacity-50"
+    >
+      <span className={`text-xs font-semibold ${allume ? 'text-emerald-700' : 'text-slate-400'}`}>
+        {allume ? 'Activée' : 'Désactivée'}
+      </span>
+      <span className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
+        allume ? 'bg-emerald-600' : 'bg-slate-300'
+      }`}>
+        <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${
+          allume ? 'translate-x-5' : 'translate-x-0.5'
+        }`} />
+      </span>
+    </button>
   )
 }
