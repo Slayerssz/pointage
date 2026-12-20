@@ -48,6 +48,9 @@ export default function DocumentsRhPage() {
   const [langue, setLangue] = useState<'' | 'fr' | 'ar'>('')
   const [recherche, setRecherche] = useState('')
   const [avecSortis, setAvecSortis] = useState(true)
+  /* « ÉTABLIR » DEPUIS LA CARTE : la liste des agents s'ouvre par-dessus,
+     au lieu de descendre en bas de page la chercher. */
+  const [aEtablir, setAEtablir] = useState<DocumentRh | null>(null)
   const [choisi, setChoisi] = useState<Employee | null>(null)
   const [importer, setImporter] = useState(false)
   const [aEditer, setAEditer] = useState<ADEditer | null>(null)
@@ -426,7 +429,7 @@ export default function DocumentsRhPage() {
               <button
                 onClick={() => setDoc(actif ? null : d)}
                 className={`h-full w-full rounded-xl border p-3.5 text-left transition ${
-                  estAdmin ? 'pb-11 ' : ''}${
+                  'pb-12 '}${
                   actif
                     ? 'border-slate-900 bg-slate-900 text-white'
                     : 'border-slate-200 bg-white hover:border-slate-400'
@@ -468,13 +471,25 @@ export default function DocumentsRhPage() {
                 </span>
               </button>
 
-              {/* MODIFIER ET RETIRER, DANS LE COIN DE LA CARTE. Réservés à
-                  l'administrateur : le serveur refuse de toute façon,
-                  ces boutons ne sont qu'une commodité. Un clic sur le
-                  stylo ouvre l'éditeur tout de suite, sans choisir le
-                  document ni la personne d'abord. */}
-              {estAdmin && (
-                <span className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+              {/* DANS LE COIN DE LA CARTE : « Établir » ouvre la liste des
+                  agents par-dessus la page ; le stylo ouvre l'éditeur et la
+                  corbeille retire le document. Stylo et corbeille sont
+                  réservés à l'administrateur : le serveur refuse de toute
+                  façon, ces boutons ne sont qu'une commodité. */}
+              <span className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                  <button
+                    onClick={() => { setRecherche(''); setAEtablir(d) }}
+                    title="Choisir l’agent et établir ce document"
+                    aria-label={`Établir ${d.libelleAffiche}`}
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                         className="h-4 w-4" aria-hidden="true">
+                      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9ZM14 3v6h6M9 15h6" />
+                    </svg>
+                    Établir
+                  </button>
+                  {estAdmin && (<>
                   <button
                     onClick={() => setAEditer({
                       cle: d.cle.startsWith('importe:') ? undefined : d.cle,
@@ -504,12 +519,101 @@ export default function DocumentsRhPage() {
                       <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
                     </svg>
                   </button>
+                  </>)}
                 </span>
-              )}
             </li>
           )
         })}
       </ul>
+
+      {aEtablir && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4"
+          onClick={() => setAEtablir(null)}
+        >
+          <div
+            className="my-10 w-full max-w-lg rounded-2xl bg-white p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === 'Escape') setAEtablir(null) }}
+          >
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Établir</p>
+                <h2 className="truncate text-base font-semibold text-slate-900">
+                  {(aEtablir as { libelleAffiche?: string }).libelleAffiche ?? aEtablir.libelle}
+                </h2>
+              </div>
+              <button onClick={() => setAEtablir(null)} className="shrink-0 text-sm text-slate-500">
+                Fermer
+              </button>
+            </div>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                autoFocus
+                value={recherche}
+                onChange={(e) => setRecherche(e.target.value)}
+                onKeyDown={(e) => {
+                  // Entrée prend le premier de la liste : on tape trois
+                  // lettres du nom, Entrée, et le document s'ouvre.
+                  if (e.key === 'Enter' && liste[0]) {
+                    setDoc(aEtablir); setChoisi(liste[0]); setAEtablir(null)
+                  }
+                }}
+                placeholder="Nom, matricule ou C.I.N.…"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <button
+                onClick={() => setAvecSortis(!avecSortis)}
+                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                  avecSortis ? 'border-slate-300 bg-white text-slate-600'
+                    : 'border-amber-300 bg-amber-50 text-amber-900'}`}
+              >
+                {avecSortis ? `Avec les sortis (${sortis})` : 'Sans les sortis'}
+              </button>
+            </div>
+            {employes.isLoading && <Spinner label="Chargement du personnel…" />}
+            {!employes.isLoading && liste.length === 0 && (
+              <p className="py-6 text-center text-sm text-slate-500">
+                {q ? 'Personne de ce nom.' : 'Aucune fiche dans cette société.'}
+              </p>
+            )}
+            <ul className="max-h-[60vh] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+              {liste.map((e) => (
+                <li key={e.id}>
+                  <button
+                    onClick={() => { setDoc(aEtablir); setChoisi(e); setAEtablir(null) }}
+                    className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-emerald-50"
+                  >
+                    <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-600">
+                      {e.matricule ?? '—'}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-slate-900">
+                        {e.nom_prenom}
+                        {e.date_sortie && (
+                          <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700">
+                            sorti
+                          </span>
+                        )}
+                      </span>
+                      <span className="block truncate text-xs text-slate-500">
+                        {[e.cin ? `C.I.N. ${e.cin}` : 'C.I.N. manquant',
+                          e.qualification, e.ville].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {liste.length === 80 && (
+              <p className="mt-2 text-xs text-slate-400">
+                Les 80 premiers. Tapez quelques lettres du nom pour trouver les autres.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {aEditer && (
         <EditeurDocument
