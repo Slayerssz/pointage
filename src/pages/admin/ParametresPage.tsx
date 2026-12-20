@@ -396,15 +396,17 @@ function ParametresPaie() {
 
   const enregistrer = useMutation({
     mutationFn: async (v: Record<string, number>) => {
-      /* La base peut refuser sans le dire : une mise à jour que ses
-         règles écartent touche zéro ligne, sans erreur. On le vérifie,
-         pour ne jamais afficher « enregistré » sur rien. */
-      const { data, error } = await supabase.from('parametres_paie')
-        .update(v).eq('company_id', companyId).select('company_id')
+      /* La table ne s'écrit pas en direct : une mise à jour y touchait
+         zéro ligne, sans un mot. La base a sa fonction (BLOC 102),
+         réservée à l'administrateur. */
+      const { error } = await supabase.rpc('regler_taux_paie', {
+        p_company: companyId,
+        p_smig_horaire: v.smig_horaire ?? null,
+        p_taux_cnss: v.taux_cnss ?? null,
+        p_taux_amo: v.taux_amo ?? null,
+        p_plafond_heures: v.plafond_heures ?? null,
+      })
       if (error) throw error
-      if (!data || data.length === 0) {
-        throw new Error('La base n’a pas enregistré ce taux : son droit de modification manque encore.')
-      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametres-paie-taux', companyId] })

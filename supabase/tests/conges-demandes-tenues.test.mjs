@@ -359,6 +359,36 @@ const fige = await q1(`select majoration_sup_active a, majoration_sup_mode m fro
 ok('le mois recalculé fige l’interrupteur et l’unité', fige.a === true && fige.m === 'dirhams',
    JSON.stringify(fige))
 
+section('BLOC 102 — les taux de paie s’enregistrent')
+{
+  const m117 = fs.readFileSync(path.join(MIGRATIONS, '117_taux_de_paie.sql'), 'utf8')
+  const b102 = fs.readFileSync(path.join(BLOCS, 'BLOC_102_taux_de_paie.sql'), 'utf8')
+  ok('la migration 117 et le BLOC 102 sont le même texte', m117 === b102)
+  await db.exec(`insert into public.periodes_paie (company_id, annee, mois, statut, smig_horaire, taux_cnss)
+                 values ('${co}', 2025, 3, 'ouvert', 17.92, 4.48)`)
+  const avantN = await q1(`select smig_horaire s from public.periodes_paie where id=$1`, [perN])
+  await connecte(bureau)
+  await refuse('le bureau ne change pas les taux',
+    `select public.regler_taux_paie($1, 20)`, [co], /réservée à/)
+  await connecte(admin)
+  await refuse('un taux horaire de 0 est refusé',
+    `select public.regler_taux_paie($1, 0)`, [co], /entre 0 et 1000/)
+  await refuse('une C.N.S.S. de 150 % est refusée',
+    `select public.regler_taux_paie($1, null, 150)`, [co], /entre 0 et 100/)
+  await passe('l’administrateur pose le SMIG à 20 DH', `select public.regler_taux_paie($1, 20)`, [co])
+  const t = await q1(`select smig_horaire s, taux_cnss c, taux_amo a, plafond_heures p
+                        from public.parametres_paie where company_id=$1`, [co])
+  ok('le SMIG est enregistré, le reste ne bouge pas',
+     num(t.s) === 20 && num(t.c) === 4.48 && num(t.a) === 2.26 && num(t.p) === 191, JSON.stringify(t))
+  const oct = await q1(`select smig_horaire s, taux_cnss c from public.periodes_paie
+                         where company_id=$1 and annee=2025 and mois=3`, [co])
+  ok('le mois ouvert oublie l’ancien SMIG et garde sa C.N.S.S.', oct.s === null && num(oct.c) === 4.48,
+     JSON.stringify(oct))
+  const apresN = await q1(`select smig_horaire s from public.periodes_paie where id=$1`, [perN])
+  ok('un mois envoyé à la validation garde son SMIG', String(apresN.s) === String(avantN.s),
+     JSON.stringify([avantN, apresN]))
+}
+
 console.log('\n' + '═'.repeat(68))
 if (F === 0) console.log(`  ✅  ${P} vérifications, toutes réussies`)
 else {

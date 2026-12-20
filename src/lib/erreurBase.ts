@@ -112,6 +112,7 @@ const BLOC_DE: Record<string, string> = {
   tenues_detenues: 'BLOC 101',
   recuperer_tenues_agent: 'BLOC 101',
   enregistrer_inventaire_site: 'BLOC 101',
+  regler_taux_paie: 'BLOC 102',
   inventaires_liste: 'BLOC 101',
   demander_materiel: 'BLOC 101',
   decider_demande_materiel: 'BLOC 101',
