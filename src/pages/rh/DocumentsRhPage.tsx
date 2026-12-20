@@ -419,10 +419,14 @@ export default function DocumentsRhPage() {
         {documents.map((d) => {
           const actif = doc?.cle === d.cle
           return (
-            <li key={d.cle}>
+            /* LE STYLO DANS LA CARTE. Il était posé SOUS la carte, qui
+               prend toute la hauteur de sa case : la carte du dessous le
+               recouvrait, et il fallait viser un bout de bouton. */
+            <li key={d.cle} className="relative">
               <button
                 onClick={() => setDoc(actif ? null : d)}
                 className={`h-full w-full rounded-xl border p-3.5 text-left transition ${
+                  estAdmin ? 'pb-11 ' : ''}${
                   actif
                     ? 'border-slate-900 bg-slate-900 text-white'
                     : 'border-slate-200 bg-white hover:border-slate-400'
@@ -464,11 +468,13 @@ export default function DocumentsRhPage() {
                 </span>
               </button>
 
-              {/* MODIFIER ET RETIRER, SOUS CHAQUE DOCUMENT. Réservés à
+              {/* MODIFIER ET RETIRER, DANS LE COIN DE LA CARTE. Réservés à
                   l'administrateur : le serveur refuse de toute façon,
-                  ces boutons ne sont qu'une commodité. */}
+                  ces boutons ne sont qu'une commodité. Un clic sur le
+                  stylo ouvre l'éditeur tout de suite, sans choisir le
+                  document ni la personne d'abord. */}
               {estAdmin && (
-                <span className="mt-1.5 flex items-center gap-3 px-1">
+                <span className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
                   <button
                     onClick={() => setAEditer({
                       cle: d.cle.startsWith('importe:') ? undefined : d.cle,
@@ -478,22 +484,25 @@ export default function DocumentsRhPage() {
                       dossier: d.dossierAffiche,
                       modele: d.modele(company?.name ?? ''),
                     })}
-                    title="Modifier ce document"
+                    title="Modifier ce document et ses zones à remplir"
                     aria-label={`Modifier ${d.libelleAffiche}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                    className="grid h-8 w-8 place-items-center rounded-full border border-emerald-400 bg-emerald-50 text-emerald-700 shadow-sm hover:bg-emerald-100"
                   >
-                    {/* LE STYLO : on le cherchait sous un lien pointillé. */}
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                          className="h-4 w-4" aria-hidden="true">
                       <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                     </svg>
-                    Modifier
                   </button>
                   <button
                     onClick={() => void retirer(d)}
-                    className="text-xs font-medium text-slate-400 underline decoration-dotted hover:text-red-700"
+                    title="Retirer ce document de la liste"
+                    aria-label={`Supprimer ${d.libelleAffiche}`}
+                    className="grid h-8 w-8 place-items-center rounded-full border border-slate-200 bg-white text-slate-400 shadow-sm hover:border-red-300 hover:text-red-700"
                   >
-                    Supprimer
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                         className="h-4 w-4" aria-hidden="true">
+                      <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                    </svg>
                   </button>
                 </span>
               )}
