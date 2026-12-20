@@ -622,10 +622,11 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
       </label>
       <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
         <strong>Agent payé à l’heure avec son propre total d’heures</strong> (130, 170, 191…) :
-        du lundi au vendredi, ses heures par jour ; son samedi est calculé chaque mois
-        pour que le mois tombe pile sur son total. Ce qui dépasse est de l’heure
-        supplémentaire, majorée selon la règle ci-dessous. La case ci-dessus ne vaut
-        que pour les agents sans total à eux.
+        un mois pointé en entier, repos marqués « R », tombe pile sur son total, quels que
+        soient ses heures par jour et le nombre de dimanches. Une garde double (XX), un repos
+        travaillé (RT) ou un férié travaillé (XF) ajoutent ses heures par jour en heures
+        supplémentaires, majorées selon la règle ci-dessous. La case ci-dessus ne vaut que
+        pour les agents sans total à eux.
       </p>
       {sa && (
         <div className="ms-6 mt-2 flex items-center gap-1.5">

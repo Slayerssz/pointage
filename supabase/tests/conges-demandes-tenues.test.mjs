@@ -93,6 +93,7 @@ try {
 // Le BLOC 101 rejoué a remis sa majoration par société : on remet le
 // BLOC 108 par-dessus (la majoration devient une règle générale).
 await db.exec(fs.readFileSync(path.join(BLOCS, 'BLOC_108_samedi_plafond_agent.sql'), 'utf8'))
+await db.exec(fs.readFileSync(path.join(BLOCS, 'BLOC_109_plafond_agent_pile.sql'), 'utf8'))
 
 const migration = fs.readFileSync(path.join(MIGRATIONS, '116_conges_demandes_tenues.sql'), 'utf8')
 const bloc = fs.readFileSync(path.join(BLOCS, 'BLOC_101_conges_demandes_tenues.sql'), 'utf8')

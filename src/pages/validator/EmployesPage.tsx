@@ -39,7 +39,6 @@ import { estAdministrateur } from '../../lib/roles'
 import { champsManquants } from '../../lib/ficheIncomplete'
 import { lireNombre } from '../../lib/nombreSaisi'
 import { netDepuisBrut } from '../../lib/brutNet'
-import { heuresSamediAgent, heuresTexte, joursDuMois } from '../../lib/samediAgent'
 
 const PAGE_SIZE = 50
 
@@ -1115,16 +1114,10 @@ function EmployeeFormModal({
     const legal = tauxSalaire?.plafond_heures ?? 191
     if (cap > legal) return `Au-dessus du plafond légal (${legal} h) : c’est ${legal} h qui comptent.`
     const parJour = lireNombre(form.heures_par_jour) ?? 8
-    const auj = new Date()
-    const an = auj.getFullYear(), m = auj.getMonth() + 1
-    const sam = heuresSamediAgent(cap, legal, parJour, an, m)
-    const { semaine } = joursDuMois(an, m)
-    if (sam == null) return undefined
-    return `Du lundi au vendredi ${heuresTexte(parJour)} ; ce mois-ci (${MOIS_FR[m - 1]}), `
-      + (sam > 0
-        ? `samedi ${heuresTexte(Math.round(sam * 100) / 100)} pour tomber pile sur ${heuresTexte(cap)}.`
-        : `les ${semaine} jours du lundi au vendredi font déjà ${heuresTexte(parJour * semaine)} : `
-          + `samedi 0 h, et ce qui dépasse ${heuresTexte(cap)} est de l’heure supplémentaire.`)
+    const fr = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
+    return `Un mois pointé en entier (repos marqués « R ») donne pile ${fr(cap)} h, `
+      + 'quel que soit le nombre de dimanches. Une garde double (XX), un repos travaillé (RT) '
+      + `ou un férié travaillé (XF) ajoutent ${fr(parJour)} h d’heures supplémentaires chacun.`
   })()
   const optionCin = useOption('opt_cin_validite')
   const optionHistorique = useOption('opt_fiche_historique')
