@@ -241,6 +241,19 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
     },
   })
 
+  /* UN MOIS OUVERT SE TIENT À JOUR TOUT SEUL. La paie d'un mois ouvert
+     suivait le pointage et les Paramètres seulement quand on pensait à
+     cliquer « Recalculer » : on voyait encore les heures d'il y a dix
+     jours. Elle se recalcule désormais à l'ouverture, une fois, sans
+     bruit. Un mois validé n'est jamais touché. */
+  const [aJour, setAJour] = useState<string | null>(null)
+  useEffect(() => {
+    if (periode.statut !== 'ouvert' || !modifiable || aJour === periode.id) return
+    setAJour(periode.id)
+    void supabase.rpc('generer_lignes_paie', { p_periode: periode.id })
+      .then(({ error }) => { if (!error) invalider() })
+  }, [periode.id, periode.statut, modifiable, aJour, invalider])
+
   /**
    * L'ADMINISTRATEUR N'A PERSONNE À QUI DEMANDER.
    *

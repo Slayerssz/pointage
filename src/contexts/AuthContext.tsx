@@ -93,14 +93,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // L'ordinateur s'est mis en veille, l'onglet revient : si le jeton est
     // mort ou sur le point de l'être, on le renouvelle avant que quelqu'un
     // ne clique — plutôt que de laisser la première requête échouer.
-    const auRetour = () => {
+    const auRetour = async () => {
       if (document.visibilityState !== 'visible') return
-      supabase.auth.getSession().then(({ data }) => {
+      /* LE JETON D'ABORD, LES RELECTURES ENSUITE. Les deux partaient
+         ensemble : les relectures emportaient le jeton mort de la
+         veille, la base répondait par un refus, et un message rouge
+         paraissait « de temps en temps » avant que tout ne rentre dans
+         l'ordre. On attend désormais le jeton neuf. */
+      try {
+        const { data } = await supabase.auth.getSession()
         const s = data.session
         if (!s) return
         const expireDans = (s.expires_at ?? 0) * 1000 - Date.now()
-        if (expireDans < 5 * 60_000) void supabase.auth.refreshSession()
-      })
+        if (expireDans < 5 * 60_000) await supabase.auth.refreshSession()
+      } catch { /* le réseau reviendra : la reprise des requêtes s'en charge */ }
       // Les droits changent sans qu'on soit prévenu : un administrateur
       // ajoute ou retire une société pendant qu'on travaille. On relit
       // donc ce qui en dépend en revenant sur la page, plutôt que de
@@ -110,12 +116,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         qc.invalidateQueries({ queryKey: [cle] })
       }
     }
-    document.addEventListener('visibilitychange', auRetour)
-    window.addEventListener('focus', auRetour)
+    const surRetour = () => { void auRetour() }
+    document.addEventListener('visibilitychange', surRetour)
+    window.addEventListener('focus', surRetour)
     return () => {
       sub.subscription.unsubscribe()
-      document.removeEventListener('visibilitychange', auRetour)
-      window.removeEventListener('focus', auRetour)
+      document.removeEventListener('visibilitychange', surRetour)
+      window.removeEventListener('focus', surRetour)
     }
   }, [])
 

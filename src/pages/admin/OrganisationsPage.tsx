@@ -270,6 +270,7 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametres-paie', company.id] })
+      qc.invalidateQueries({ queryKey: ['lignes-paie'] })
       onClose()
     },
   })

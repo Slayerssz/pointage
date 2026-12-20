@@ -77,7 +77,7 @@ const fetchAvecReprise: typeof fetch = async (entree, init) => {
 
   let corps = ''
   try { corps = await reponse.clone().text() } catch { /* corps illisible */ }
-  if (!/jwt expired|token is expired|invalid jwt/i.test(corps)) return reponse
+  if (!/jwt expired|token is expired|invalid jwt|jwt issued|PGRST30\d/i.test(corps)) return reponse
 
   // Le point de terminaison d'authentification lui-même : ne pas boucler.
   const cible = typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url

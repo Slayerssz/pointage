@@ -138,7 +138,7 @@ export function Automatisations() {
       {liste.isLoading && <Spinner label="Chargement…" />}
       {/* L'erreur de lecture, dite en clair : une fonction absente est
           un bloc SQL qui n'a pas été lancé, pas une panne de l'écran. */}
-      {liste.error && (
+      {liste.error && !liste.data && (
         <div className="mb-4">
           <ErrorNote>{messageErreur(liste.error as Error)}</ErrorNote>
         </div>
@@ -492,7 +492,10 @@ export function AgentsAutomatises() {
       </div>
 
       {liste.isLoading && <Spinner label="Chargement…" />}
-      {liste.error && (
+      {/* Une relecture qui échoue derrière une liste déjà à l'écran ne
+          mérite pas un message rouge : la liste reste, et la prochaine
+          relecture la mettra à jour. Seule une liste jamais lue le dit. */}
+      {liste.error && !liste.data && (
         <div className="mb-4">
           <ErrorNote>Liste illisible : {messageErreur(liste.error as Error)}</ErrorNote>
         </div>

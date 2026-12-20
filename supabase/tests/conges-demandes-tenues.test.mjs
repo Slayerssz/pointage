@@ -389,6 +389,66 @@ section('BLOC 102 — les taux de paie s’enregistrent')
      JSON.stringify([avantN, apresN]))
 }
 
+section('BLOC 103 — le samedi et le plafond de l’agent suivent les Paramètres')
+{
+  const m118 = fs.readFileSync(path.join(MIGRATIONS, '118_samedi_suit_parametres.sql'), 'utf8')
+  const b103 = fs.readFileSync(path.join(BLOCS, 'BLOC_103_samedi_suit_parametres.sql'), 'utf8')
+  ok('la migration 118 et le BLOC 103 sont le même texte', m118 === b103)
+  // Le BLOC 101 a été rejoué plus haut : on remet le BLOC 103 par-dessus.
+  await db.exec(b103)
+  ok('le BLOC 103 ne supprime ni table ni colonne', !/drop\s+table|drop\s+column/i.test(b103))
+  // Un agent à l'heure, 8 h par jour, plafonné à 130 h par mois.
+  const ah = (await q1(`insert into public.employees (company_id, site_id, nom_prenom, salaire,
+      date_embauche, mode_paiement, heures_par_jour, jours_par_semaine, heures_mensuelles_agent)
+    values ($1,$2,'AGENT HEURE',0,'2024-01-01','heure',8,5.5,130) returning id`, [co, siteC])).id
+  // Mars 2025 : 14 jours de semaine et 3 samedis travaillés.
+  const jours = ['01','03','04','05','06','07','08','10','11','12','13','14','15','17','18','19','20']
+  for (const j of jours) {
+    await db.query(`insert into public.pointages (company_id, site_id, employee_id, pointed_on,
+        pointed_at, status, type_garde, agent_id)
+      values ($1,$2,$3,$4::date,$4::date + time '10:00','validated','X',$5)`,
+      [co, siteC, ah, `2025-03-${j}`, bureau])
+  }
+  const mars = (await q1(`select id from public.periodes_paie where company_id=$1 and annee=2025 and mois=3`, [co])).id
+  await connecte(admin)
+  await passe('la paie de mars se calcule', `select public.generer_lignes_paie($1)`, [mars])
+  const ligne = async () => q1(`select heures_effectuees h, heures_sup hs, salaire_brut b
+      from public.lignes_paie where periode_id=$1 and employee_id=$2`, [mars, ah])
+  let l = await ligne()
+  ok('sans samedi fixe : 136 h, soit 130 h + 6 h sup. (plafond de l’agent, pas 191)',
+     num(l.h) === 130 && num(l.hs) === 6, JSON.stringify(l))
+  // Le samedi à 6,25 h, posé dans les Paramètres : le mois ouvert se recalcule seul.
+  const pp0 = await q1(`select heures_sup_actives a, majoration_double d, majoration_repos_travaille r,
+      majoration_heures_sup m from public.parametres_paie where company_id=$1`, [co])
+  await passe('l’administrateur active le samedi à 6,25 h',
+    `select public.regler_heures_sup($1, $2, $3, $4, $5, true, 6.25)`,
+    [co, pp0.a, pp0.d, pp0.r, pp0.m])
+  l = await ligne()
+  if (process.env.DEBUG) {
+    console.log(await q1(`select samedi_actif, samedi_heures from public.parametres_paie where company_id=$1`, [co]))
+    console.log(await q1(`select statut, samedi_actif, samedi_heures from public.periodes_paie where id=$1`, [mars]))
+    try { await db.query(`select public.generer_lignes_paie($1)`, [mars]); console.log('direct', await ligne()) } catch (e) { console.log('ERR', e.message) }
+  }
+  ok('recalcul automatique : 14 × 8 + 3 × 6,25 = 130,75 h, soit 0,75 h sup.',
+     num(l.h) === 130 && num(l.hs) === 0.75, JSON.stringify(l))
+  await passe('il le désactive', `select public.regler_heures_sup($1, $2, $3, $4, $5, false, 0)`,
+    [co, pp0.a, pp0.d, pp0.r, pp0.m])
+  l = await ligne()
+  ok('recalcul automatique : retour à 6 h sup.', num(l.h) === 130 && num(l.hs) === 6, JSON.stringify(l))
+  // La majoration en DH s'applique aussi tout de suite.
+  await passe('majoration de 5 DH par heure au-delà',
+    `select public.regler_majoration_heures_sup($1, true, 'dirhams', 5)`, [co])
+  const smig = num((await q1(`select smig_horaire s from public.parametres_paie where company_id=$1`, [co])).s)
+  l = await ligne()
+  ok('6 h sup. payées (SMIG + 5 DH) chacune',
+     Math.abs(num(l.b) - (130 * smig + 6 * (smig + 5))) < 0.02, JSON.stringify({ l, smig }))
+  // Un mois dont le pointage est validé ne bouge pas.
+  const avantN = await q1(`select coalesce(sum(net_a_payer),0) n from public.lignes_paie where periode_id=$1`, [perN])
+  await passe('un autre réglage', `select public.regler_majoration_heures_sup($1, true, 'pourcent', 25)`, [co])
+  const apresN = await q1(`select coalesce(sum(net_a_payer),0) n from public.lignes_paie where periode_id=$1`, [perN])
+  ok('le mois au pointage validé n’est pas recalculé', String(avantN.n) === String(apresN.n))
+}
+
 console.log('\n' + '═'.repeat(68))
 if (F === 0) console.log(`  ✅  ${P} vérifications, toutes réussies`)
 else {

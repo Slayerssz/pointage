@@ -47,6 +47,28 @@ export interface SiteOuvrable {
  * nombre qu'on lit sous le nom est donc celui qu'on retrouvera sur
  * l'état de paie — et non un compte de cases remplies.
  */
+/* LES HEURES D'UN AGENT À L'HEURE, comptées comme la paie les compte :
+   chaque garde vaut ses heures par jour ; un samedi travaillé vaut les
+   heures fixes du samedi quand elles sont réglées dans les Paramètres. */
+const CODES_SAMEDI = new Set(['X05', 'X', 'X15', 'XX', 'RT', 'F', 'XF'])
+function heuresDuMois(
+  jours: Map<string, DayPointage> | undefined,
+  parJour: number,
+  samediHeures: number | null,
+): number {
+  if (!jours) return 0
+  let h = 0
+  for (const p of jours.values()) {
+    if (p.status !== 'validated') continue
+    const v = gardeInfo(p.type_garde)?.valeur ?? 0
+    const samedi = samediHeures != null && p.pointed_on
+      && new Date(`${p.pointed_on}T12:00:00`).getDay() === 6
+      && CODES_SAMEDI.has(p.type_garde ?? '')
+    h += v * (samedi ? samediHeures : parJour)
+  }
+  return Math.round(h * 100) / 100
+}
+
 function joursTravailles(jours: Map<string, DayPointage> | undefined): number {
   if (!jours) return 0
   let total = 0
@@ -169,16 +191,22 @@ export default function PointageMois({
   /* Le plafond vient des paramètres, pas du code : « 191 » est une loi
      (2 288 heures ÷ 12), et les lois changent. */
   const plafond = useQuery({
-    queryKey: ['plafond-heures', annexes[0]?.company_id],
+    queryKey: ['parametres-paie', annexes[0]?.company_id, 'pointage'],
     enabled: Boolean(annexes[0]?.company_id),
     queryFn: async () => {
       const { data, error } = await supabase.from('parametres_paie')
-        .select('plafond_heures').eq('company_id', annexes[0]!.company_id).maybeSingle()
+        .select('*').eq('company_id', annexes[0]!.company_id).maybeSingle()
       if (error) throw error
-      return Number(data?.plafond_heures ?? 191)
+      const d = (data ?? {}) as { plafond_heures?: number | null;
+        samedi_actif?: boolean | null; samedi_heures?: number | null }
+      return {
+        plafond: Number(d.plafond_heures ?? 191),
+        samedi: d.samedi_actif && Number(d.samedi_heures) > 0 ? Number(d.samedi_heures) : null,
+      }
     },
   })
-  const plafondHeures = plafond.data ?? 191
+  const plafondHeures = plafond.data?.plafond ?? 191
+  const samediHeures = plafond.data?.samedi ?? null
 
   const jours = useMemo(() => {
     const n = new Date(annee, mois, 0).getDate()
@@ -516,10 +544,19 @@ export default function PointageMois({
                                comptées. */
                             if (emp.mode_paiement === 'heure') {
                               const parJour = Number(emp.heures_par_jour ?? 8)
-                              const h = Math.min(j * parJour, plafondHeures)
-                              return `${h.toLocaleString('fr-FR', {
-                                maximumFractionDigits: 2 })} h`
-                                + (j * parJour > plafondHeures ? ' (plafond)' : '')
+                              const h = heuresDuMois(empDays, parJour, samediHeures)
+                              /* Le plafond de l'agent : son total d'heures
+                                 mensuelles, jamais au-dessus du plafond
+                                 légal. Au-delà, ce sont des heures
+                                 supplémentaires, majorées à la paie. */
+                              const propre = Number((emp as { heures_mensuelles_agent?: number | null })
+                                .heures_mensuelles_agent ?? 0)
+                              const cap = propre > 0 ? Math.min(propre, plafondHeures) : plafondHeures
+                              const fr = (n: number) => n.toLocaleString('fr-FR',
+                                { maximumFractionDigits: 2 })
+                              return h > cap
+                                ? `${fr(cap)} h + ${fr(Math.round((h - cap) * 100) / 100)} h sup.`
+                                : `${fr(h)} h`
                             }
                             return `${j} jour${j > 1 ? 's' : ''} travaillé${j > 1 ? 's' : ''}`
                           })()}

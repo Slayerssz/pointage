@@ -565,6 +565,8 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
       setMajActive(null); setMajMode(null); setMajValeur(null)
       qc.invalidateQueries({ queryKey: ['parametres-paie', companyId] })
       qc.invalidateQueries({ queryKey: ['parametres-paie-taux', companyId] })
+      // La base vient de recalculer les mois ouverts.
+      qc.invalidateQueries({ queryKey: ['lignes-paie'] })
     },
   })
 
@@ -626,7 +628,7 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
                 className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
           {enregistrer.isPending ? 'Enregistrement…' : 'Enregistrer'}
         </button>
-        {fait && <span className="text-xs text-emerald-700">Enregistré. Les mois ouverts en tiendront compte au prochain calcul.</span>}
+        {fait && <span className="text-xs text-emerald-700">Enregistré. La paie des mois ouverts est recalculée, et le pointage l’affiche.</span>}
       </div>
     </section>
   )

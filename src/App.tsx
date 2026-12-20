@@ -75,7 +75,15 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
-      retry: 1,
+      /* UNE PANNE PASSAGÈRE SE RÉESSAIE, UN REFUS NON. Un réseau qui
+         hoquette ou un jeton qui se renouvelle donnait un message rouge
+         d'une seconde ; on réessaie deux fois avant de rien dire. Un
+         refus de la base (droits, règle) se montre tout de suite. */
+      retry: (n, e) => {
+        const code = String((e as { code?: string } | null)?.code ?? '')
+        if (code === 'P0001' || /^(23|42)/.test(code) || code === 'PGRST202') return false
+        return n < 2
+      },
       refetchOnWindowFocus: false,
     },
   },

@@ -450,7 +450,7 @@ export default function DocumentsRhPage() {
                   l'administrateur : le serveur refuse de toute façon,
                   ces boutons ne sont qu'une commodité. */}
               {estAdmin && (
-                <span className="mt-1 flex gap-3 px-1">
+                <span className="mt-1.5 flex items-center gap-3 px-1">
                   <button
                     onClick={() => setAEditer({
                       cle: d.cle.startsWith('importe:') ? undefined : d.cle,
@@ -460,8 +460,15 @@ export default function DocumentsRhPage() {
                       dossier: d.dossierAffiche,
                       modele: d.modele(company?.name ?? ''),
                     })}
-                    className="text-xs font-medium text-slate-500 underline decoration-dotted hover:text-emerald-700"
+                    title="Modifier ce document"
+                    aria-label={`Modifier ${d.libelleAffiche}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                   >
+                    {/* LE STYLO : on le cherchait sous un lien pointillé. */}
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                         className="h-4 w-4" aria-hidden="true">
+                      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                    </svg>
                     Modifier
                   </button>
                   <button
