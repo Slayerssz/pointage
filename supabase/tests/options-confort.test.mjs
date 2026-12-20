@@ -475,6 +475,43 @@ section('BLOC 106 — les règles de l’I.R. dans les Paramètres de paie')
   ok('tout éteint de nouveau : la paie des lignes n’a jamais bougé', (await photo()) === paieAvant106)
 }
 
+section('BLOC 107 — la même règle d’accès, plus rapide')
+{
+  const m122 = fs.readFileSync(path.join(MIGRATIONS, '122_acces_rapide.sql'), 'utf8')
+  const b107 = fs.readFileSync(path.join(BLOCS, 'BLOC_107_acces_rapide.sql'), 'utf8')
+  ok('la migration 122 et le BLOC 107 sont le même texte', m122 === b107)
+  await connecte(admin)
+  const co2 = (await q1(`select public.admin_creer_entreprise('AUTRE SARL') as id`)).id
+  const rh = await compte('rh_restreint', 'rh')
+  const libre = await compte('rh_libre', 'rh')
+  await q1(`select public.admin_definir_acces_societes($1, array[$2]::uuid[])`, [rh, co2])
+  const joursAvant = JSON.stringify((await q1(`select public.jours_du_mois($1, 2025, 3) j`, [co])).j)
+  await db.exec(b107)
+  ok('jours_du_mois : même résultat, par dates', JSON.stringify((await q1(
+    `select public.jours_du_mois($1, 2025, 3) j`, [co])).j) === joursAvant)
+  const pol = await rows(`select tablename, qual from pg_policies where policyname in
+    ('pointages_select','employees_select','companies_select','lignes_paie_select')`)
+  ok('les quatre règles lisent la liste des sociétés visibles',
+     pol.length === 4 && pol.every((x) => x.qual.includes('societes_visibles')), JSON.stringify(pol))
+  for (const [nom, u] of [['admin', admin], ['patron', owner], ['bureau', bureau],
+                          ['superviseur', sup], ['rh restreint', rh], ['rh sans restriction', libre]]) {
+    await connecte(u)
+    const r = await q1(`select
+      (select count(*) from public.companies where public.peut_voir_societe(id)) c1,
+      (select count(*) from public.companies where id = any (public.societes_visibles())) c2,
+      (select count(*) from public.pointages where public.peut_voir_societe(company_id)) p1,
+      (select count(*) from public.pointages where company_id = any (public.societes_visibles())) p2,
+      (select count(*) from public.employees where public.peut_voir_societe(company_id)) e1,
+      (select count(*) from public.employees where company_id = any (public.societes_visibles())) e2`)
+    ok(`${nom} : exactement les mêmes sociétés, journées et agents qu’avant`,
+       r.c1 === r.c2 && r.p1 === r.p2 && r.e1 === r.e2, JSON.stringify(r))
+  }
+  await connecte(rh)
+  ok('le compte restreint ne voit que sa société', JSON.stringify(
+    (await q1(`select public.societes_visibles() v`)).v) === JSON.stringify([co2]))
+  await connecte(admin)
+}
+
 console.log('\n' + '═'.repeat(68))
 if (F === 0) console.log(`  ✅  ${P} vérifications, toutes réussies`)
 else {
