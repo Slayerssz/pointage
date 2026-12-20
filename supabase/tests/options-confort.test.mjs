@@ -360,6 +360,53 @@ ok('la paie n’a bougé que de la prime changée à la main',
   ok('option Annuler éteinte : rien ne s’écrit au journal', (await nJ()) === avantJ)
 }
 
+section('BLOC 105 — l’I.R. en marche ou à l’arrêt')
+{
+  const m120 = fs.readFileSync(path.join(MIGRATIONS, '120_ir_interrupteur.sql'), 'utf8')
+  const b105 = fs.readFileSync(path.join(BLOCS, 'BLOC_105_ir_interrupteur.sql'), 'utf8')
+  ok('la migration 120 et le BLOC 105 sont le même texte', m120 === b105)
+  ok('BLOC 105 : rien n’est supprimé ni modifié', !/drop\s+table|drop\s+column|alter\s+column/i.test(b105)
+     && !/function\s+public\.generer_lignes_paie/i.test(b105))
+  await connecte(admin)
+  await db.query(`select public.generer_lignes_paie($1)`, [mars])
+  const paieAvant105 = await photo()
+  const bul = async (brut) => {
+    const r = (await q1(`select public.bulletin_paie($1, $2, $3) b`, [mars, a1, brut])).b
+    const b = Array.isArray(r) ? r[0] : (r.bulletins ? r.bulletins[0] : r)
+    const ir = (b.lignes ?? []).find((l) => l.code === '070')?.retenue ?? 0
+    return { ir: Number(ir), net: Number(b.pied?.net_a_payer), absent: b.bareme_igr_absent }
+  }
+  const avant = await bul(10000)
+  await db.exec(fs.readFileSync(path.join(BLOCS, 'BLOC_105_ir_interrupteur.sql'), 'utf8'))
+  ok('BLOC 105 appliqué : l’I.R. est éteint par défaut',
+     (await q1(`select ir_actif from public.parametres_paie where company_id=$1`, [co])).ir_actif === false)
+  await db.query(`select public.generer_lignes_paie($1)`, [mars])
+  ok('la paie des lignes est identique au centime après le BLOC 105', (await photo()) === paieAvant105)
+  // Un barème rempli : l'interrupteur décide seul.
+  await db.exec(`insert into public.bareme_igr (salaire_min, salaire_max, taux, somme_a_deduire) values
+    (0, 3333.33, 0, 0), (3333.34, 5000, 10, 333.33), (5000.01, 6666.67, 20, 833.33),
+    (6666.68, 8333.33, 30, 1500), (8333.34, 15000, 34, 1833.33), (15000.01, null, 37, 2283.33)`)
+  const eteint = await bul(10000)
+  ok('éteint, barème rempli : aucun I.R. sur le bulletin', eteint.ir === 0, JSON.stringify(eteint))
+  ok('éteint : le net du bulletin ne retient pas d’I.R.', eteint.net > 0
+     && Math.abs(eteint.net - avant.net) < 0.01, JSON.stringify({ eteint, avant }))
+  ok('éteint : pas d’avertissement « barème absent »', !eteint.absent)
+  await connecte(sup)
+  await refuse('le superviseur ne touche pas à l’I.R.', `select public.regler_ir($1, true)`, [co], /réservée|Action/)
+  await connecte(admin)
+  await db.query(`select public.regler_ir($1, true)`, [co])
+  const allume = await bul(10000)
+  ok('allumé : l’I.R. suit le barème', allume.ir > 1000, JSON.stringify(allume))
+  ok('allumé : le net baisse d’autant', Math.abs((eteint.net - allume.net) - allume.ir) < 0.01)
+  const jr = await q1(`select details from public.journal where objet='parametres_paie' order by id desc limit 1`)
+  ok('le changement est noté au journal', JSON.stringify(jr).includes('ir_actif'), JSON.stringify(jr))
+  await db.query(`select public.generer_lignes_paie($1)`, [mars])
+  ok('allumé : la paie des lignes ne bouge pas', (await photo()) === paieAvant105)
+  await db.query(`select public.regler_ir($1, false)`, [co])
+  ok('éteint de nouveau : plus d’I.R.', (await bul(10000)).ir === 0)
+  ok('avant le BLOC 105 et éteint : même bulletin quand le barème était vide', avant.ir === 0)
+}
+
 console.log('\n' + '═'.repeat(68))
 if (F === 0) console.log(`  ✅  ${P} vérifications, toutes réussies`)
 else {

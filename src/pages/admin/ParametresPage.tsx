@@ -473,6 +473,7 @@ function ParametresPaie() {
       )}
 
       {companyId && <SamediEtMajoration companyId={companyId} />}
+      {companyId && <InterrupteurIr companyId={companyId} />}
 
       {p.data && (
         <p className="mt-5 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
@@ -630,6 +631,67 @@ function SamediEtMajoration({ companyId }: { companyId: string }) {
         </button>
         {fait && <span className="text-xs text-emerald-700">Enregistré. La paie des mois ouverts est recalculée, et le pointage l’affiche.</span>}
       </div>
+    </section>
+  )
+}
+
+
+/* L'I.R. EN MARCHE OU À L'ARRÊT (BLOC 105). Éteint par défaut : la
+   plupart des salaires n'en subissent pas. Éteint, aucun I.R. n'est
+   retenu, ni sur le bulletin ni dans le calcul brut ⇄ net. La paie des
+   lignes ne le lit pas. Une base sans le BLOC 105 n'a pas la colonne :
+   la case reste alors grisée et le dit. */
+function InterrupteurIr({ companyId }: { companyId: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({
+    queryKey: ['parametres-paie', companyId, 'ir'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('parametres_paie')
+        .select('*').eq('company_id', companyId).maybeSingle()
+      if (error) throw error
+      return (data ?? {}) as { ir_actif?: boolean | null }
+    },
+  })
+  const regler = useMutation({
+    mutationFn: async (actif: boolean) => {
+      const { error } = await supabase.rpc('regler_ir', { p_company: companyId, p_actif: actif })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['parametres-paie', companyId] })
+      qc.invalidateQueries({ queryKey: ['taux-brut-net', companyId] })
+      qc.invalidateQueries({ queryKey: ['bulletins'] })
+    },
+  })
+
+  if (q.isLoading) return null
+  const disponible = q.data != null && 'ir_actif' in q.data
+  const actif = q.data?.ir_actif === true
+
+  return (
+    <section className="mt-6 rounded-xl border border-slate-200 bg-white p-4">
+      <h2 className="text-sm font-semibold text-slate-900">Impôt sur le revenu (I.R.)</h2>
+      <label className="mt-3 flex items-start gap-2 text-sm text-slate-800">
+        <input type="checkbox" className="mt-0.5" checked={actif}
+               disabled={!disponible || regler.isPending}
+               onChange={(e) => regler.mutate(e.target.checked)} />
+        <span>
+          Retenir l’I.R. sur les salaires
+          <span className="block text-xs text-slate-500">
+            Désactivé : aucun I.R. n’est retenu, ni sur les bulletins ni dans le calcul
+            brut ⇄ net de la fiche employé. Pour l’activer, le barème I.R. doit d’abord
+            être rempli (Gestion &gt; Entreprises &gt; Barème de l’I.G.R.).
+          </span>
+          {!disponible && (
+            <span className="mt-1 block text-xs text-amber-700">
+              La base n’a pas encore la mise à jour BLOC 105.
+            </span>
+          )}
+        </span>
+      </label>
+      {regler.error && (
+        <div className="mt-3"><ErrorNote>{messageErreur(regler.error as Error)}</ErrorNote></div>
+      )}
     </section>
   )
 }

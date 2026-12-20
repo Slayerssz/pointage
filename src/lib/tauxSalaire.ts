@@ -11,6 +11,8 @@ export interface TauxSociete extends TauxBrutNet {
   majoration_heures_sup: number
   majoration_sup_active: boolean
   majoration_sup_mode: 'pourcent' | 'dirhams'
+  /** L'I.R. est-il retenu ? (Paramètres de paie, éteint par défaut) */
+  ir_actif: boolean
 }
 
 
@@ -37,7 +39,10 @@ export function useTauxSalaire(companyId: string | undefined) {
       taux_amo: n(p.taux_amo, 2.26),
       plafond_cnss: p.plafond_cnss == null ? null : Number(p.plafond_cnss),
       seuil_igr: n(p.seuil_igr, 6000),
-      bareme: (bareme.data ?? []).map((t) => ({
+      // I.R. à l'arrêt (BLOC 105, éteint par défaut) : pas de barème,
+      // donc pas d'I.R. Une base sans la colonne compte comme « à l'arrêt ».
+      ir_actif: p.ir_actif === true,
+      bareme: (p.ir_actif === true ? (bareme.data ?? []) : []).map((t) => ({
         salaire_min: Number(t.salaire_min),
         salaire_max: t.salaire_max == null ? null : Number(t.salaire_max),
         taux: Number(t.taux),
