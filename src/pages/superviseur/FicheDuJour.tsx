@@ -1,5 +1,6 @@
 import { useMots } from '../../lib/langue'
-import { useMemo, useState } from 'react'
+import { refusTraduit } from '../../lib/mots'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
@@ -11,6 +12,13 @@ import {
 } from '../../lib/superviseur'
 import { ErrorNote, Spinner } from '../../components/ui'
 import { usePhotoProfil } from '../../lib/documents'
+import { useOption } from '../../lib/options'
+import { useAuth } from '../../contexts/AuthContext'
+import AgentsLibres from '../../components/AgentsLibres'
+import {
+  ajouterALaFile, envoyerLaFile, estErreurReseau, jourDeCasablancaLocal, lireFile,
+  type SaisieEnAttente,
+} from '../../lib/fileHorsLigne'
 
 /**
  * LA PHOTO RONDE DE L'AGENT. Le visage entier : la photo d'identité
@@ -83,7 +91,18 @@ export default function FicheDuJour() {
   const { siteId } = useParams()
   const naviguer = useNavigate()
   const qc = useQueryClient()
-  const { data: jour } = useAujourdhui()
+  const { session } = useAuth()
+  const compte = session?.user?.id ?? ''
+  // BLOC 104 — trois options, éteintes par défaut : rien ne change alors.
+  const optionHorsLigne = useOption('opt_pointage_hors_ligne')
+  const optionPosition = useOption('opt_pointage_position')
+  const optionRemplacement = useOption('opt_remplacement_absent')
+  const { data: jourServeur, error: erreurJour } = useAujourdhui()
+  /* SANS RÉSEAU, LE JOUR SE CALCULE SUR LE TÉLÉPHONE — à l'heure de
+     Casablanca, comme le serveur l'aurait dit. */
+  const jour = jourServeur
+    ?? (optionHorsLigne && erreurJour && estErreurReseau(erreurJour)
+      ? jourDeCasablancaLocal() : undefined)
   const { data: permissions } = useMesPermissions()
 
   const ferie = useQuery({
@@ -105,19 +124,44 @@ export default function FicheDuJour() {
   const [salaireDe, setSalaireDe] = useState<string | null>(null)
   const [remplaceDe, setRemplaceDe] = useState<string | null>(null)
 
+  /* LA FICHE GARDÉE SUR LE TÉLÉPHONE (option hors ligne) : la dernière
+     lue avec du réseau. Le réseau tombe, elle reste à l'écran. */
+  const cleCache = `fiche-hors-ligne:${compte}:${siteId}:${jour}`
   const fiche = useQuery({
     queryKey: ['fiche-du-jour', siteId, jour],
     enabled: Boolean(siteId && jour),
+    retry: optionHorsLigne ? 0 : undefined,
     queryFn: async (): Promise<LigneFiche[]> => {
       const { data, error } = await supabase.rpc('fiche_du_jour', {
         p_site: siteId, p_jour: jour,
       })
-      if (error) throw error
+      if (error) {
+        if (optionHorsLigne && estErreurReseau(error)) {
+          const garde = localStorage.getItem(cleCache)
+          if (garde) return JSON.parse(garde) as LigneFiche[]
+        }
+        throw error
+      }
+      if (optionHorsLigne) {
+        try { localStorage.setItem(cleCache, JSON.stringify(data ?? [])) } catch { /* plein */ }
+      }
       return (data ?? []) as LigneFiche[]
     },
   })
 
-  const lignes = fiche.data ?? []
+  /* LES SAISIES QUI ATTENDENT LE RÉSEAU s'affichent déjà sur la fiche :
+     le superviseur voit ce qu'il a tapé, pas ce que le serveur savait. */
+  const [file, setFile] = useState<SaisieEnAttente[]>(() => (compte ? lireFile(compte) : []))
+  const enAttente = useMemo(() => file.filter((f) => f.site === siteId && f.jour === jour),
+    [file, siteId, jour])
+  const lignes = useMemo(() => {
+    const base = fiche.data ?? []
+    if (enAttente.length === 0) return base
+    return base.map((l) => {
+      const f = enAttente.find((x) => x.employee === l.employee_id)
+      return f ? { ...l, type_garde: f.type, remarque: f.remarque ?? l.remarque } : l
+    })
+  }, [fiche.data, enAttente])
   const entete = lignes[0]
 
   // Les photos des agents de la fiche, d'un seul aller-retour.
@@ -145,22 +189,122 @@ export default function FicheDuJour() {
   const absents = lignes.filter((l) => l.type_garde === 'AJ').length
   const reste = lignes.length - pointes
 
+  /** Envoyer une saisie : ouvrir la fiche du jour, puis poser la lettre. */
+  const envoyerSaisie = useCallback(async (
+    site: string, leJour: string, employee: string, type: string, remarque: string | null,
+  ) => {
+    const { data: fid, error: e1 } = await supabase.rpc('ouvrir_fiche', {
+      p_site: site, p_jour: leJour,
+    })
+    if (e1) throw e1
+    const { error } = await supabase.rpc('fiche_saisir', {
+      p_fiche: fid, p_employee: employee, p_remplacant: null,
+      p_type: type, p_remarque: remarque,
+    })
+    if (error) throw error
+  }, [])
+
+  const mettreEnFile = (employee: string, type: string, remarque?: string) => {
+    ajouterALaFile(compte, { site: siteId!, jour: jour!, employee, type,
+                             remarque: remarque ?? null })
+    setFile(lireFile(compte))
+  }
+
   const saisir = useMutation({
     mutationFn: async (
       { employee, type, remarque }: { employee: string; type: string; remarque?: string },
-    ) => {
-      const { data: fid, error: e1 } = await supabase.rpc('ouvrir_fiche', {
-        p_site: siteId, p_jour: jour,
-      })
-      if (e1) throw e1
-      const { error } = await supabase.rpc('fiche_saisir', {
-        p_fiche: fid, p_employee: employee, p_remplacant: null,
-        p_type: type, p_remarque: remarque ?? null,
-      })
-      if (error) throw error
+    ): Promise<'envoyee' | 'en_file'> => {
+      // Sans réseau, et l'option allumée : la saisie attend sur le téléphone.
+      if (optionHorsLigne && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        mettreEnFile(employee, type, remarque)
+        return 'en_file'
+      }
+      try {
+        await envoyerSaisie(siteId!, jour!, employee, type, remarque ?? null)
+        return 'envoyee'
+      } catch (e) {
+        if (optionHorsLigne && estErreurReseau(e)) {
+          mettreEnFile(employee, type, remarque)
+          return 'en_file'
+        }
+        throw e
+      }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] }),
+    onSuccess: (r) => {
+      if (r === 'envoyee') {
+        qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] })
+        noterPosition()
+      }
+    },
   })
+
+  /* LA FILE PART DÈS QUE LE RÉSEAU REVIENT : au retour de la connexion,
+     à l'ouverture de la fiche, et toutes les vingt secondes tant qu'il
+     reste quelque chose à envoyer. */
+  const [refusees, setRefusees] = useState<{ nom: string; motif: string }[]>([])
+  const envoiEnCours = useRef(false)
+  const viderLaFile = useCallback(async () => {
+    if (!optionHorsLigne || !compte || envoiEnCours.current) return
+    if (lireFile(compte).length === 0) return
+    envoiEnCours.current = true
+    try {
+      const r = await envoyerLaFile(compte,
+        (x) => envoyerSaisie(x.site, x.jour, x.employee, x.type, x.remarque))
+      setFile(lireFile(compte))
+      if (r.refusees.length > 0) {
+        setRefusees((avant) => [...avant, ...r.refusees.map((x) => ({
+          nom: (fiche.data ?? []).find((l) => l.employee_id === x.saisie.employee)?.nom_prenom
+            ?? '—',
+          motif: x.motif,
+        }))])
+      }
+      if (r.envoyees > 0 || r.refusees.length > 0) {
+        void qc.invalidateQueries({ queryKey: ['fiche-du-jour'] })
+      }
+    } finally {
+      envoiEnCours.current = false
+    }
+  }, [optionHorsLigne, compte, envoyerSaisie, qc, fiche.data])
+
+  useEffect(() => {
+    if (!optionHorsLigne) return
+    void viderLaFile()
+    const enLigne = () => { void viderLaFile() }
+    window.addEventListener('online', enLigne)
+    const minuteur = window.setInterval(() => {
+      if (lireFile(compte).length > 0) void viderLaFile()
+    }, 20_000)
+    return () => {
+      window.removeEventListener('online', enLigne)
+      window.clearInterval(minuteur)
+    }
+  }, [optionHorsLigne, compte, viderLaFile])
+
+  /* LA POSITION DU TÉLÉPHONE (option « Pointage avec position »). Notée
+     à l'ouverture de la fiche et avec les saisies, au plus une fois
+     toutes les cinq minutes. Elle ne bloque rien : refusée, la saisie
+     part quand même. */
+  const [position, setPosition] = useState<'notee' | 'refusee' | null>(null)
+  const dernierePosition = useRef(0)
+  const noterPosition = useCallback(() => {
+    if (!optionPosition || !siteId || !jour) return
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return
+    if (Date.now() - dernierePosition.current < 5 * 60_000) return
+    dernierePosition.current = Date.now()
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        void supabase.rpc('noter_position', {
+          p_site: siteId, p_jour: jour,
+          p_latitude: p.coords.latitude, p_longitude: p.coords.longitude,
+          p_precision: p.coords.accuracy ?? null,
+        }).then(({ error }) => { if (!error) setPosition('notee') })
+      },
+      () => setPosition('refusee'),
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
+    )
+  }, [optionPosition, siteId, jour])
+  useEffect(() => { noterPosition() }, [noterPosition])
+  const [libresDe, setLibresDe] = useState<string | null>(null)
 
   const soumettre = useMutation({
     mutationFn: async () => {
@@ -340,6 +484,30 @@ export default function FicheDuJour() {
         className="mb-3 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
       />
 
+      {/* BLOC 104 — ce qui attend le réseau, ce que le serveur a refusé,
+          et la position. Rien de tout cela sans l'option. */}
+      {optionHorsLigne && enAttente.length > 0 && (
+        <p className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {enAttente.length} {t('horsLigneAttente')}
+        </p>
+      )}
+      {refusees.length > 0 && (
+        <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          <p className="font-semibold">{t('horsLigneRefusees')}</p>
+          <ul className="mt-1 list-disc pl-5">
+            {refusees.map((r, i) => <li key={i}>{r.nom} — {refusTraduit(r.motif, t.langue)}</li>)}
+          </ul>
+          <button onClick={() => setRefusees([])} className="mt-1 text-xs font-medium underline">
+            {t('compris')}
+          </button>
+        </div>
+      )}
+      {optionPosition && position && (
+        <p className="mb-2 text-xs text-slate-400">
+          {position === 'notee' ? t('positionNotee') : t('positionRefusee')}
+        </p>
+      )}
+
       {fiche.isLoading && <Spinner label={t('chargement')} />}
       {fiche.error && <ErrorNote>{messageErreur(fiche.error as Error)}</ErrorNote>}
       {saisir.error && (
@@ -432,6 +600,23 @@ export default function FicheDuJour() {
                   >
                     {t('annuler')}
                   </button>
+                )}
+              </div>
+            )}
+
+            {/* UN ABSENT : qui peut venir à sa place ? (option) */}
+            {optionRemplacement && l.type_garde === 'AJ' && jour && (
+              <div className="mt-2">
+                <button
+                  onClick={() => setLibresDe(libresDe === l.employee_id ? null : l.employee_id)}
+                  className="text-xs font-semibold text-emerald-700 underline decoration-dotted"
+                >
+                  {libresDe === l.employee_id ? t('agentsLibresMasquer') : t('agentsLibresVoir')}
+                </button>
+                {libresDe === l.employee_id && (
+                  <div className="mt-2">
+                    <AgentsLibres employeeId={l.employee_id} jour={jour} />
+                  </div>
                 )}
               </div>
             )}
@@ -681,10 +866,12 @@ export default function FicheDuJour() {
                   + 'Vous ne pourrez plus la modifier, sauf si le bureau vous la retourne.',
                 )) soumettre.mutate()
               }}
-              disabled={reste > 0 || soumettre.isPending}
+              disabled={reste > 0 || soumettre.isPending || enAttente.length > 0}
               className="min-h-12 w-full rounded-xl bg-emerald-600 text-base font-semibold text-white disabled:bg-slate-300"
             >
-              {reste > 0
+              {enAttente.length > 0
+                ? t('enAttenteReseau')
+                : reste > 0
                 ? `${reste} ${t('agentsNonPointes')}`
                 : soumettre.isPending ? t('envoi') : t('soumettreFiche')}
             </button>

@@ -16,6 +16,10 @@ import { gardeInfo } from '../lib/gardes'
 import MenuCase from './MenuCase'
 import BandeAnnexes from './BandeAnnexes'
 import { EmptyState, ErrorNote, Spinner } from './ui'
+import { useOption } from '../lib/options'
+import {
+  dansUnChamp, empiler, estCtrlZ, etapesAnnulation, faireGeste, type Geste,
+} from '../lib/annulerPointage'
 
 /**
  * LA GRILLE DU MOIS, PLEIN ÉCRAN.
@@ -153,6 +157,22 @@ export default function PointageMois({
   const tirage = useRef(false)
   const [{ annee, mois }, setMois] = useState(moisInitial)
   const qc = useQueryClient()
+
+  /* LE BOUTON ANNULER (option, éteinte par défaut). La pile ne garde
+     que les gestes de cette grille, pour ce mois et ce site : changer
+     de mois ou de site la vide. */
+  const optionAnnuler = useOption('opt_annuler_pointage')
+  const [pile, setPile] = useState<Geste[]>([])
+  const [annulation, setAnnulation] = useState<string | null>(null)
+  const [enAnnulation, setEnAnnulation] = useState(false)
+  const pileVide = `${annee}-${mois}-${principalId ?? ''}-${annexes[0]?.id ?? ''}`
+  const [clePile, setClePile] = useState(pileVide)
+  if (clePile !== pileVide) { setClePile(pileVide); setPile([]); setAnnulation(null) }
+  const noterGeste = (g: Geste | null) => {
+    if (!optionAnnuler) return
+    setPile((p) => empiler(p, g))
+    setAnnulation(null)
+  }
 
   // On ne va pas pointer un mois qui n'a pas commencé.
   const maintenant = new Date()
@@ -362,6 +382,8 @@ export default function PointageMois({
 
     setRecopie({ faits: 0, total: aFaire.length })
     let faits = 0
+    // Ce que chaque case portait avant le tirage, pour pouvoir le défaire.
+    const avants = aFaire.map((c) => pointages.data?.get(c.employee_id)?.get(c.date) ?? null)
     for (const cible of aFaire) {
       const { error } = vider
         ? await supabase.rpc('supprimer_pointage', { p_pointage_id: cible.pointageId })
@@ -376,9 +398,86 @@ export default function PointageMois({
       setRecopie({ faits, total: aFaire.length })
     }
     setRecopie(null)
+    // Tout le tirage s'annule d'un seul coup — seulement ce qui a été posé.
+    noterGeste(faireGeste(aFaire.slice(0, faits).map((c, i) => ({
+      employee_id: c.employee_id, date: c.date, avant: avants[i],
+      apres: vider ? null : src.type,
+    }))))
     void qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
     void qc.invalidateQueries({ queryKey: ['periode-du-mois'] })
   }
+
+  /**
+   * DÉFAIRE LE DERNIER GESTE. Chaque case reprend sa lettre d'avant
+   * (ou redevient vide), par les mêmes fonctions qu'un clic : un mois
+   * clôturé refuse, et l'on s'arrête là sans rien forcer. Chaque case
+   * remise est notée au journal.
+   */
+  const annulerDernier = async () => {
+    if (!optionAnnuler || enAnnulation || recopie) return
+    const g = pile[pile.length - 1]
+    if (!g) return
+    setEnAnnulation(true)
+    setAnnulation(null)
+    const etapes = etapesAnnulation(g)
+    let faites = 0
+    let erreur: string | null = null
+    for (const e of etapes) {
+      let r: { error: { message: string } | null }
+      if (e.remettre === null) {
+        // La case redevient vide : on retrouve la journée posée par le geste.
+        const { data, error } = await supabase.from('pointages')
+          .select('id, status').eq('employee_id', e.employee_id).eq('pointed_on', e.date)
+        if (error) { erreur = error.message; break }
+        const vivante = ((data ?? []) as { id: string; status: string }[])
+          .find((x) => x.status !== 'refused')
+        r = vivante
+          ? await supabase.rpc('supprimer_pointage', { p_pointage_id: vivante.id })
+          : { error: null }
+      } else {
+        r = await supabase.rpc('marquer_present', {
+          p_employee_id: e.employee_id, p_date: e.date, p_type: e.remettre,
+        })
+      }
+      if (r.error) { erreur = r.error.message; break }
+      await supabase.rpc('noter_annulation_pointage', {
+        p_employee: e.employee_id, p_jour: e.date, p_avant: e.etait, p_apres: e.remettre,
+      })
+      faites += 1
+    }
+    // Ce qui n'a pas pu être défait reste dans la pile.
+    setPile((p) => {
+      const reste = p.slice(0, -1)
+      if (faites === etapes.length) return reste
+      const restantes = g.cases.slice(0, g.cases.length - faites)
+      return [...reste, { cases: restantes, ignorees: g.ignorees }]
+    })
+    if (erreur) {
+      setAnnulation(`Annulation impossible : ${erreur}`)
+    } else if (g.ignorees > 0) {
+      setAnnulation(`${g.ignorees} case(s) en attente ou en congé n’ont pas été touchées.`)
+    }
+    setEnAnnulation(false)
+    void qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
+    void qc.invalidateQueries({ queryKey: ['site-week-pointages'] })
+    void qc.invalidateQueries({ queryKey: ['site-pointages'] })
+    void qc.invalidateQueries({ queryKey: ['periode-du-mois'] })
+  }
+
+  /* Ctrl+Z (Cmd+Z sur Mac) défait le dernier geste — sauf dans un
+     champ, où il défait la frappe comme partout ailleurs. */
+  const annulerRef = useRef(annulerDernier)
+  annulerRef.current = annulerDernier
+  useEffect(() => {
+    if (!optionAnnuler) return
+    const touche = (e: KeyboardEvent) => {
+      if (!estCtrlZ(e) || dansUnChamp(e.target)) return
+      e.preventDefault()
+      void annulerRef.current()
+    }
+    window.addEventListener('keydown', touche)
+    return () => window.removeEventListener('keydown', touche)
+  }, [optionAnnuler])
 
   // On relâche la souris n'importe où : le tirage s'arrête là, même si
   // la main a quitté le tableau.
@@ -460,6 +559,17 @@ export default function PointageMois({
           + Agent
         </button>
 
+        {optionAnnuler && (
+          <button
+            onClick={() => void annulerDernier()}
+            disabled={pile.length === 0 || enAnnulation || Boolean(recopie)}
+            title="Défaire le dernier pointage (Ctrl+Z)"
+            className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+          >
+            {enAnnulation ? 'Annulation…' : `↶ Annuler${pile.length > 0 ? ` (${pile.length})` : ''}`}
+          </button>
+        )}
+
         <button
           onClick={onClose}
           className="shrink-0 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -467,6 +577,14 @@ export default function PointageMois({
           Fermer
         </button>
       </header>
+      {annulation && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          <span>{annulation}</span>
+          <button onClick={() => setAnnulation(null)} className="text-xs font-medium underline">
+            Fermer
+          </button>
+        </div>
+      )}
 
       {/* ── La grille ──────────────────────────────────────────────── */}
       <div
@@ -737,6 +855,9 @@ export default function PointageMois({
             remplacements.data?.get(selection.employee.id)?.get(selection.date) ?? null
           }
           onFerme={() => setSelection(null)}
+          onGeste={(avant, apres) => noterGeste(faireGeste([{
+            employee_id: selection.employee.id, date: selection.date, avant, apres,
+          }]))}
         />
       )}
 

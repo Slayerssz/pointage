@@ -359,6 +359,10 @@ begin
   if not public.peut_pointer(v_e.company_id) then
     raise exception 'Le pointage de cette société ne vous a pas été confié.';
   end if;
+  -- Option éteinte : rien ne s'écrit.
+  if not public.option_active('opt_annuler_pointage') then
+    return;
+  end if;
 
   insert into public.journal
     (user_id, auteur, action, objet, objet_id, company_id, resume, lien, details)
@@ -645,7 +649,7 @@ begin
       raise exception 'Ce site ne vous a pas été confié.';
     end if;
     v_tel := public.superviseur_peut('voir_agents');
-  elsif v_role in ('validator', 'admin', 'rh', 'paie', 'agent') then
+  elsif v_role in ('validator', 'admin', 'rh', 'paie') then
     v_tel := true;
   else
     raise exception 'Action réservée au bureau et aux superviseurs.';

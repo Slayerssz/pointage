@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useOption } from '../../lib/options'
 import { supabase } from '../../lib/supabase'
 import { formatDateFr } from '../../lib/dates'
 import { messageErreur } from '../../lib/erreurBase'
@@ -78,6 +79,27 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
       })
       if (error) throw error
       return (data ?? []) as FicheListe[]
+    },
+  })
+
+  /* OÙ ÉTAIT LE TÉLÉPHONE (option « Pointage avec position »). Une
+     fiche remplie loin du site est marquée en orange. Rien n'est
+     bloqué : c'est une information pour le bureau. */
+  const optionPosition = useOption('opt_pointage_position')
+  const positions = useQuery({
+    queryKey: ['positions-des-fiches', companyId, leJour],
+    enabled: Boolean(optionPosition && companyId && leJour),
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('positions_des_fiches', {
+        p_company: companyId, p_du: leJour, p_au: leJour,
+      })
+      if (error) throw error
+      const m = new Map<string, { distance_m: number | null; loin: boolean }>()
+      for (const p of (data ?? []) as { site_id: string; jour: string; distance_m: number | null; loin: boolean }[]) {
+        m.set(`${p.site_id}|${String(p.jour).slice(0, 10)}`,
+          { distance_m: p.distance_m == null ? null : Number(p.distance_m), loin: Boolean(p.loin) })
+      }
+      return m
     },
   })
 
@@ -235,6 +257,26 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
                       </span>
                     )}
                   </span>
+                  {optionPosition && (() => {
+                    const pos = positions.data?.get(`${f.site_id}|${String(f.jour).slice(0, 10)}`)
+                    // Un site sans position enregistrée : pas de distance à montrer.
+                    if (!pos || pos.distance_m == null) return null
+                    const km = pos.distance_m >= 1000
+                      ? `${(pos.distance_m / 1000).toFixed(1).replace('.', ',')} km`
+                      : `${Math.round(pos.distance_m)} m`
+                    return pos.loin ? (
+                      <span
+                        title="Le téléphone du superviseur était loin du site quand la fiche a été remplie"
+                        className="shrink-0 rounded-lg bg-orange-100 px-2 py-1 text-xs font-semibold text-orange-800"
+                      >
+                        Loin du site · {km}
+                      </span>
+                    ) : (
+                      <span className="shrink-0 text-xs text-slate-400" title="Distance du téléphone au site">
+                        Sur place · {km}
+                      </span>
+                    )
+                  })()}
                   <span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-semibold ${
                     COULEUR_STATUT[f.statut]
                   }`}>

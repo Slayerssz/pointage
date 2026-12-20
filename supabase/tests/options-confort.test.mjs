@@ -353,6 +353,12 @@ ok('la paie n’a bougé que de la prime changée à la main',
    JSON.stringify(apres.map((l) => (l.employee_id === a2 ? { ...l, prime: '150.00',
      net_a_payer: (num(l.net_a_payer) - 50).toFixed(2) } : l))) === paieAvant
    && num(prime.prime) === 200, JSON.stringify(prime))
+{
+  await connecte(bureau)
+  const avantJ = await nJ()
+  await db.query(`select public.noter_annulation_pointage($1, '2025-03-12', 'X', 'AJ')`, [a1])
+  ok('option Annuler éteinte : rien ne s’écrit au journal', (await nJ()) === avantJ)
+}
 
 console.log('\n' + '═'.repeat(68))
 if (F === 0) console.log(`  ✅  ${P} vérifications, toutes réussies`)

@@ -188,6 +188,29 @@ const MOTS: Record<string, [string, string]> = {
                  'هذه الشاشة تستدعي دالة غير موجودة بعد في القاعدة.'],
   droitRefuse: ['Vous n’avez pas le droit de faire cela.', 'ليس لديك الحق في القيام بذلك.'],
 
+  // ── Les options de confort (BLOC 104) ──
+  horsLigneAttente: ['saisie(s) en attente d’envoi, faute de réseau. Elles partiront toutes seules dès que la connexion revient.',
+                     'إدخال(ات) في انتظار الإرسال بسبب انقطاع الشبكة. ستُرسَل تلقائيًا فور عودة الاتصال.'],
+  horsLigneRefusees: ['Le bureau n’a pas accepté ces saisies faites sans réseau :',
+                      'لم يقبل المكتب هذه الإدخالات التي تمت دون شبكة:'],
+  compris: ['Compris', 'فهمت'],
+  unAgent: ['Un agent', 'عون'],
+  enAttenteReseau: ['En attente du réseau…', 'في انتظار الشبكة…'],
+  positionNotee: ['Position notée avec la fiche.', 'تم تسجيل الموقع مع الورقة.'],
+  positionRefusee: ['Position non partagée : autorisez la localisation dans le navigateur.',
+                    'الموقع غير مُشارَك: اسمح بتحديد الموقع في المتصفح.'],
+  agentsLibresVoir: ['Agents libres pour le remplacer', 'أعوان متاحون لتعويضه'],
+  agentsLibresMasquer: ['Masquer les agents libres', 'إخفاء الأعوان المتاحين'],
+  agentsLibresRecherche: ['Recherche des agents libres…', 'جارٍ البحث عن الأعوان المتاحين…'],
+  agentsLibresAucun: ['Aucun agent libre du même site ou de la même ville.',
+                      'لا يوجد عون متاح في نفس الموقع أو نفس المدينة.'],
+  appeler: ['Appeler', 'اتصال'],
+  memeSite: ['même site', 'نفس الموقع'],
+  memePrincipal: ['même site principal', 'نفس الموقع الرئيسي'],
+  memeVille: ['même ville', 'نفس المدينة'],
+  auRepos: ['au repos', 'في راحة'],
+  pasEncorePointe: ['pas encore pointé', 'لم يُسجَّل بعد'],
+
   // ── Le reste ──
   chargement: ['Chargement…', 'جارٍ التحميل…'],
   ajouterNote: ['Ajouter une note', 'إضافة ملاحظة'],
@@ -411,6 +434,8 @@ const REFUS: [string, string][] = [
   ['Un inventaire vide ne s’enregistre pas.', 'الجرد الفارغ لا يُحفَظ.'],
   ['Chaque ligne d’inventaire a un nom et une quantité.', 'كل سطر في الجرد له اسم وكمية.'],
   ['Dites ce dont vous avez besoin.', 'حدِّد ما تحتاجه.'],
+  // BLOC 104
+  ['Position illisible.', 'الموقع غير مقروء.'],
 ]
 
 /** Les refus de la base, pour l'essai : on vérifie qu'aucun ne manque. */

@@ -7,6 +7,8 @@ import type { DayPointage, SiteEmployee } from '../lib/queries'
 import type { Site } from '../lib/types'
 import { gardeCouleur, gardeSymbole } from '../lib/gardes'
 import { ErrorNote } from './ui'
+import { useOption } from '../lib/options'
+import AgentsLibres from './AgentsLibres'
 
 /**
  * LE MENU D'UNE CASE — AU CURSEUR, COMME UN CLIC DROIT.
@@ -73,6 +75,7 @@ export default function MenuCase({
   ancre = null,
   onFerme,
   onPose,
+  onGeste,
 }: {
   employee: SiteEmployee
   site: Site
@@ -81,6 +84,9 @@ export default function MenuCase({
   /** La lettre qui vient d'être posée : la grille s'en sert comme
    *  source de la poignée de recopie. */
   onPose?: (type: string) => void
+  /** Ce que le clic a changé, pour le bouton Annuler (option) :
+   *  la case d'avant et la lettre d'après (null = vidée). */
+  onGeste?: (avant: DayPointage | null, apres: string | null) => void
   /** Le remplaçant déjà posé sur cette case, s'il y en a un. */
   remplacant: { nom: string; montant: number } | null
   /** La personne était déjà partie ce jour-là. */
@@ -90,7 +96,9 @@ export default function MenuCase({
   onFerme: () => void
 }) {
   const qc = useQueryClient()
-  const [vue, setVue] = useState<'menu' | 'remplacement' | 'sortie' | 'annulation'>('menu')
+  const [vue, setVue] = useState<'menu' | 'remplacement' | 'sortie' | 'annulation' | 'libres'>('menu')
+  // BLOC 104 — option « Remplacement d'un absent » : éteinte, rien ne change.
+  const optionRemplacement = useOption('opt_remplacement_absent')
   const [recherche, setRecherche] = useState('')
   const remplacants = useRemplacants(vue === 'remplacement')
 
@@ -134,7 +142,10 @@ export default function MenuCase({
       })
       if (error) throw error
     },
-    onSuccess: (_d, type) => { rafraichirPointage(); onPose?.(type); onFerme() },
+    onSuccess: (_d, type) => {
+      onGeste?.(pointage, type)
+      rafraichirPointage(); onPose?.(type); onFerme()
+    },
   })
 
   const effacer = useMutation({
@@ -142,7 +153,7 @@ export default function MenuCase({
       const { error } = await supabase.rpc('supprimer_pointage', { p_pointage_id: pointage!.id })
       if (error) throw error
     },
-    onSuccess: () => { rafraichirPointage(); onFerme() },
+    onSuccess: () => { onGeste?.(pointage, null); rafraichirPointage(); onFerme() },
   })
 
   const remplacer = useMutation({
@@ -347,6 +358,18 @@ export default function MenuCase({
                 )}
               </li>
 
+              {/* Qui peut venir à la place d'un absent (option) */}
+              {optionRemplacement && actuel === 'AJ' && (
+                <li>
+                  <button
+                    onClick={() => setVue('libres')}
+                    className="w-full px-3 py-1.5 text-left text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+                  >
+                    Agents libres ce jour-là…
+                  </button>
+                </li>
+              )}
+
               {!sorti && pointage?.status === 'validated' && !estConge
                 && !pointage.photo_path && (
                 <li>
@@ -382,6 +405,19 @@ export default function MenuCase({
               )}
             </ul>
           </>
+        )}
+
+        {/* ── Les agents libres pour couvrir l'absent (option) ───── */}
+        {vue === 'libres' && (
+          <div className="max-h-80 overflow-y-auto p-3">
+            <AgentsLibres employeeId={employee.id} jour={date} />
+            <button
+              onClick={() => setVue('menu')}
+              className="mt-2 text-xs font-medium text-slate-500 underline"
+            >
+              Retour
+            </button>
+          </div>
         )}
 
         {/* ── Choisir un remplaçant ──────────────────────────────── */}

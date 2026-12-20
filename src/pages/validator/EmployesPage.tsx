@@ -1,5 +1,6 @@
 import { COLONNES_EMPLOYE, colonneManquante, lireEmployesAvecRepli } from '../../lib/colonnesEmploye'
 import SalaireBrutNet from '../../components/SalaireBrutNet'
+import FicheHistoriquePrint from '../../components/FicheHistoriquePrint'
 import { useTauxSalaire } from '../../lib/tauxSalaire'
 import { useOption } from '../../lib/options'
 import Explication from '../../components/Explication'
@@ -1086,6 +1087,8 @@ function EmployeeFormModal({
     setForm((f) => ({ ...f, ...v })), [])
   const tauxSalaire = useTauxSalaire(companyId)
   const optionCin = useOption('opt_cin_validite')
+  const optionHistorique = useOption('opt_fiche_historique')
+  const [historique, setHistorique] = useState(false)
 
   // Les sites arrivent après le premier rendu : on retrouve alors le
   // site principal de l'annexe déjà enregistrée.
@@ -1342,6 +1345,23 @@ function EmployeeFormModal({
             ? 'Fiche, contrats, congés et dettes de cet employé.'
             : 'Laissez le matricule vide : le prochain numéro disponible sera attribué automatiquement.'}
         </p>
+
+        {/* BLOC 104 — la fiche historique, imprimable (option). */}
+        {employee && !ficheSeule && optionHistorique && (
+          <div className="-mt-2 mb-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setHistorique(true)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Fiche historique (12 mois)
+            </button>
+          </div>
+        )}
+        {historique && employee && (
+          <FicheHistoriquePrint employeeId={employee.id} entreprise={entreprise}
+                                onClose={() => setHistorique(false)} />
+        )}
 
         {employee && !ficheSeule && (
           <div className="mb-5 flex gap-1 rounded-xl bg-slate-100 p-1">
