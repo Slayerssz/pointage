@@ -149,11 +149,6 @@ const ICONS = {
       <path d="M4 4h16v12H8l-4 4V4Zm4 5h8m-8 3h5" />
     </svg>
   ),
-  tenues: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
-      <path d="M8 3 3 6l2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0Z" />
-    </svg>
-  ),
   entreprises: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
       <path d="M3 21h18M5 21V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14M9 9h2m2 0h2M9 13h2m2 0h2M9 17h2m2 0h2" />
@@ -197,8 +192,6 @@ export function ongletsDuRole(
           { to: `/c/${companyId}/conges`, label: 'Suivi des congés', court: 'Congés',
             icon: ICONS.conges },
           { to: `/c/${companyId}/demandes`, label: 'Demandes', icon: ICONS.demandes },
-          { to: `/c/${companyId}/tenues`, label: 'Tenues et matériel', court: 'Tenues',
-            icon: ICONS.tenues },
           { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
           { to: `/c/${companyId}/documents`, label: 'Documents RH',
             court: 'Documents', icon: ICONS.documents },
@@ -229,8 +222,6 @@ export function ongletsDuRole(
             { to: `/c/${companyId}/conges`, label: 'Suivi des congés', court: 'Congés',
               icon: ICONS.conges },
             { to: `/c/${companyId}/demandes`, label: 'Demandes', icon: ICONS.demandes },
-            { to: `/c/${companyId}/tenues`, label: 'Tenues et matériel', court: 'Tenues',
-              icon: ICONS.tenues },
             { to: `/c/${companyId}/notes`, label: 'Notes', icon: ICONS.notes },
             { to: `/c/${companyId}/documents`, label: 'Documents RH',
               court: 'Documents', icon: ICONS.documents },

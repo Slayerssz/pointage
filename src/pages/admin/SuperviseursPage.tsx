@@ -300,10 +300,13 @@ function Permissions({ superviseur, nom }: { superviseur: string; nom: string })
         <div className="mb-2"><ErrorNote>{messageErreur(regler.error as Error)}</ErrorNote></div>
       )}
       <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
-        {(liste.data ?? []).map((p) => (
+        {(liste.data ?? [])
+          // Retirées de l'écran avec la section Tenues et matériel.
+          .filter((p) => p.permission !== 'remettre_tenues' && p.permission !== 'inventaire_site')
+          .map((p) => (
           <li key={p.permission} className="flex flex-wrap items-center gap-2 px-3 py-2">
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm text-slate-800">{p.libelle}</span>
+              <span className="block truncate text-sm text-slate-800">{p.permission === 'demander_materiel' ? 'Demander des tenues' : p.libelle}</span>
               <span className="block text-xs text-slate-400">
                 défaut : {p.defaut ? 'ouvert' : 'fermé'} · global : {p.global}
                 {' · '}

@@ -145,7 +145,6 @@ export default function MesDemandes() {
   })
   const peutDemander = Boolean(permissions?.demander_conge || permissions?.demander_avance
     || permissions?.demander_materiel)
-  const peutTenues = Boolean(permissions?.remettre_tenues || permissions?.inventaire_site)
 
   const erreur = sorties.error ?? salaires.error ?? retirer.error
   const rien = (sorties.data?.length ?? 0) === 0 && (salaires.data?.length ?? 0) === 0
@@ -158,18 +157,12 @@ export default function MesDemandes() {
         {t('cequeVousAvezDemande')}
       </p>
 
-      {(peutDemander || peutTenues) && (
+      {peutDemander && (
         <div className="mt-4 grid gap-2">
           {peutDemander && (
             <Link to="nouvelle"
                   className="block rounded-xl bg-emerald-600 px-4 py-3 text-center text-base font-semibold text-white">
               {t('nouvelleDemande')}
-            </Link>
-          )}
-          {peutTenues && (
-            <Link to="../tenues"
-                  className="block rounded-xl border border-slate-300 bg-white px-4 py-3 text-center text-base font-medium text-slate-800">
-              {t('tenuesDuSite')}
             </Link>
           )}
         </div>

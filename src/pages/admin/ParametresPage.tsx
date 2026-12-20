@@ -396,9 +396,15 @@ function ParametresPaie() {
 
   const enregistrer = useMutation({
     mutationFn: async (v: Record<string, number>) => {
-      const { error } = await supabase.from('parametres_paie')
-        .update(v).eq('company_id', companyId)
+      /* La base peut refuser sans le dire : une mise à jour que ses
+         règles écartent touche zéro ligne, sans erreur. On le vérifie,
+         pour ne jamais afficher « enregistré » sur rien. */
+      const { data, error } = await supabase.from('parametres_paie')
+        .update(v).eq('company_id', companyId).select('company_id')
       if (error) throw error
+      if (!data || data.length === 0) {
+        throw new Error('La base n’a pas enregistré ce taux : son droit de modification manque encore.')
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametres-paie-taux', companyId] })
@@ -464,6 +470,8 @@ function ParametresPaie() {
         </ul>
       )}
 
+      {companyId && <SamediEtMajoration companyId={companyId} />}
+
       {p.data && (
         <p className="mt-5 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
           Avec ces taux, {Number(p.data.plafond_heures ?? 191)} heures donnent un brut
@@ -480,5 +488,144 @@ function ParametresPaie() {
         </p>
       )}
     </div>
+  )
+}
+
+
+interface ReglesHeures {
+  heures_sup_actives: boolean | null
+  majoration_double: number | null
+  majoration_repos_travaille: number | null
+  majoration_heures_sup: number | null
+  majoration_sup_active: boolean | null
+  majoration_sup_mode: string | null
+  samedi_actif: boolean | null
+  samedi_heures: number | null
+}
+
+/* LE SAMEDI ET LA MAJORATION, ICI, À LA VUE. Ces réglages vivaient
+   dans la fenêtre de la société, sous Gestion : personne ne les
+   trouvait. Ils passent par les mêmes fonctions de la base. */
+function SamediEtMajoration({ companyId }: { companyId: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({
+    queryKey: ['parametres-paie', companyId, 'samedi'],
+    queryFn: async (): Promise<ReglesHeures | null> => {
+      const { data, error } = await supabase.from('parametres_paie')
+        .select('*').eq('company_id', companyId).maybeSingle()
+      if (error) throw error
+      return data as ReglesHeures | null
+    },
+  })
+  const [samediActif, setSamediActif] = useState<boolean | null>(null)
+  const [samediHeures, setSamediHeures] = useState<string | null>(null)
+  const [majActive, setMajActive] = useState<boolean | null>(null)
+  const [majMode, setMajMode] = useState<'pourcent' | 'dirhams' | null>(null)
+  const [majValeur, setMajValeur] = useState<string | null>(null)
+  const [fait, setFait] = useState(false)
+
+  const d = q.data
+  const sa = samediActif ?? d?.samedi_actif === true
+  const sh = samediHeures ?? (d?.samedi_heures ? String(d.samedi_heures) : '')
+  const ma = majActive ?? d?.majoration_sup_active !== false
+  const mm = majMode ?? (d?.majoration_sup_mode === 'dirhams' ? 'dirhams' : 'pourcent')
+  const mv = majValeur ?? String(d?.majoration_heures_sup ?? 0)
+
+  const enregistrer = useMutation({
+    mutationFn: async () => {
+      const heures = Number(sh.replace(',', '.'))
+      if (sa && !(heures > 0 && heures <= 24)) {
+        throw new Error('Dites combien d’heures fait un samedi (entre 0 et 24), ou décochez la case.')
+      }
+      const valeur = Number(mv.replace(',', '.'))
+      if (!Number.isFinite(valeur) || valeur < 0) {
+        throw new Error('La majoration doit être un nombre positif.')
+      }
+      // Les autres majorations restent telles qu'elles sont.
+      const { error } = await supabase.rpc('regler_heures_sup', {
+        p_company: companyId,
+        p_actives: d?.heures_sup_actives !== false,
+        p_majoration_double: Number(d?.majoration_double ?? 0),
+        p_majoration_repos: Number(d?.majoration_repos_travaille ?? 0),
+        p_majoration_sup: valeur,
+        p_samedi_actif: sa,
+        p_samedi_heures: sa ? heures : 0,
+      })
+      if (error) throw error
+      const { error: e2 } = await supabase.rpc('regler_majoration_heures_sup', {
+        p_company: companyId, p_active: ma, p_mode: mm, p_valeur: valeur,
+      })
+      if (e2) throw e2
+    },
+    onSuccess: () => {
+      setFait(true)
+      setSamediActif(null); setSamediHeures(null)
+      setMajActive(null); setMajMode(null); setMajValeur(null)
+      qc.invalidateQueries({ queryKey: ['parametres-paie', companyId] })
+      qc.invalidateQueries({ queryKey: ['parametres-paie-taux', companyId] })
+    },
+  })
+
+  if (q.isLoading) return <Spinner label="Chargement…" />
+  if (q.error) return <ErrorNote>{messageErreur(q.error as Error)}</ErrorNote>
+
+  const toucher = () => setFait(false)
+  return (
+    <section className="mt-6 rounded-xl border border-slate-200 bg-white p-4">
+      <h2 className="text-sm font-semibold text-slate-900">Samedi et heures au-delà du plafond</h2>
+
+      <label className="mt-3 flex items-start gap-2 text-sm text-slate-800">
+        <input type="checkbox" className="mt-0.5" checked={sa}
+               onChange={(e) => { setSamediActif(e.target.checked); toucher() }} />
+        <span>
+          Heures fixes le samedi
+          <span className="block text-xs text-slate-500">
+            Un samedi travaillé compte ce nombre d’heures, et non une journée ordinaire.
+          </span>
+        </span>
+      </label>
+      {sa && (
+        <div className="ms-6 mt-2 flex items-center gap-1.5">
+          <input value={sh} onChange={(e) => { setSamediHeures(e.target.value); toucher() }}
+                 inputMode="decimal" placeholder="ex. 6,25"
+                 className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm tabular-nums" />
+          <span className="text-xs text-slate-500">heures le samedi</span>
+        </div>
+      )}
+
+      <label className="mt-4 flex items-start gap-2 text-sm text-slate-800">
+        <input type="checkbox" className="mt-0.5" checked={ma}
+               onChange={(e) => { setMajActive(e.target.checked); toucher() }} />
+        <span>
+          Majorer les heures au-delà du plafond
+          <span className="block text-xs text-slate-500">
+            Décoché, ces heures se paient au taux normal.
+          </span>
+        </span>
+      </label>
+      {ma && (
+        <div className="ms-6 mt-2 flex items-center gap-1.5">
+          <input value={mv} onChange={(e) => { setMajValeur(e.target.value); toucher() }}
+                 inputMode="decimal"
+                 className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm tabular-nums" />
+          <select value={mm} onChange={(e) => { setMajMode(e.target.value as 'pourcent' | 'dirhams'); toucher() }}
+                  className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+            <option value="pourcent">% du taux horaire</option>
+            <option value="dirhams">DH de plus par heure</option>
+          </select>
+        </div>
+      )}
+
+      {enregistrer.error && (
+        <div className="mt-3"><ErrorNote>{messageErreur(enregistrer.error as Error)}</ErrorNote></div>
+      )}
+      <div className="mt-4 flex items-center gap-3">
+        <button onClick={() => enregistrer.mutate()} disabled={enregistrer.isPending}
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
+          {enregistrer.isPending ? 'Enregistrement…' : 'Enregistrer'}
+        </button>
+        {fait && <span className="text-xs text-emerald-700">Enregistré. Les mois ouverts en tiendront compte au prochain calcul.</span>}
+      </div>
+    </section>
   )
 }

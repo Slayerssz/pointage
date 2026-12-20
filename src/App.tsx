@@ -62,9 +62,7 @@ const SectionPaie = charger(() => import('./pages/paie/SectionPaie'))
 const BulletinsPage = charger(() => import('./pages/paie/BulletinsPage'))
 const SuiviCongesPage = charger(() => import('./pages/rh/SuiviCongesPage'))
 const DemandesPage = charger(() => import('./pages/rh/DemandesPage'))
-const TenuesPage = charger(() => import('./pages/rh/TenuesPage'))
 const NouvelleDemande = charger(() => import('./pages/superviseur/NouvelleDemande'))
-const TenuesSuperviseur = charger(() => import('./pages/superviseur/TenuesSuperviseur'))
 
 /** Ce qu'on voit le temps qu'une section arrive : une fraction de seconde. */
 const Attente = () => (
@@ -204,7 +202,6 @@ export default function App() {
               <Route path="planning/:siteId" element={<PlanningSite />} />
               <Route path="demandes" element={<MesDemandes />} />
               <Route path="demandes/nouvelle" element={<NouvelleDemande />} />
-              <Route path="tenues" element={<TenuesSuperviseur />} />
               <Route path="historique" element={<HistoriqueSuperviseur />} />
               <Route path="notes" element={<NotesSuperviseur />} />
               <Route path="compte" element={<CompteSuperviseur />} />
@@ -339,9 +336,11 @@ export default function App() {
                   adresse y mène. */}
               <Route path="reglages"
                      element={<Navigate to="../parametres?vue=reglages" replace />} />
-              {/* BLOC 101 — les congés comptés, les demandes, les tenues.
-                  La base garde les mêmes portes : l'administrateur seul
-                  tranche une demande, le bureau tient le stock. */}
+              {/* BLOC 101 — les congés comptés et les demandes. Les
+                  demandes de tenues des superviseurs se traitent dans
+                  l'Espace superviseur. L'ancienne adresse y mène. */}
+              <Route path="tenues"
+                     element={<Navigate to="../espace-superviseur?vue=tenues" replace />} />
               <Route
                 path="conges"
                 element={
@@ -355,14 +354,6 @@ export default function App() {
                 element={
                   <RequireRole roles={['validator', 'admin', 'rh']}>
                     <DemandesPage />
-                  </RequireRole>
-                }
-              />
-              <Route
-                path="tenues"
-                element={
-                  <RequireRole roles={['validator', 'admin']}>
-                    <TenuesPage />
                   </RequireRole>
                 }
               />

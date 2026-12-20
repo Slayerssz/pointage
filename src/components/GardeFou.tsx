@@ -41,6 +41,30 @@ function detailBrut(e: unknown): string {
   try { return JSON.stringify(e, null, 2) } catch { return String(e) }
 }
 
+/* UN MORCEAU DU LOGICIEL INTROUVABLE. Après une mise en ligne, un
+   navigateur qui garde l'ancienne version demande des fichiers qui
+   n'existent plus. Ce n'est pas une panne de l'écran : il suffit de
+   repartir sur la version nouvelle. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function estMorceauIntrouvable(e: unknown): boolean {
+  const m = e instanceof Error ? `${e.name} ${e.message}` : String(e ?? '')
+  return /dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError|Loading chunk|Failed to load module script|valid JavaScript MIME type/i.test(m)
+}
+
+/** Repart sur la version en ligne : sans l'ancien cache, sans l'ancien service. */
+// eslint-disable-next-line react-refresh/only-export-components
+export async function repartirSurLaVersionNouvelle() {
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations?.()
+    await Promise.all((regs ?? []).map((r) => r.unregister()))
+  } catch { /* rien à défaire */ }
+  try {
+    const cles = await globalThis.caches?.keys?.()
+    await Promise.all((cles ?? []).map((k) => caches.delete(k)))
+  } catch { /* rien à vider */ }
+  window.location.reload()
+}
+
 export default class GardeFou extends Component<
   { children: ReactNode; nom?: string },
   Etat
@@ -54,6 +78,13 @@ export default class GardeFou extends Component<
   componentDidCatch(erreur: Error, infos: ErrorInfo) {
     // La console garde la pile entière : c'est elle qui dit la ligne.
     console.error('Panne dans', this.props.nom ?? 'une section', erreur, infos)
+    // Une seule fois par session : si la version nouvelle échoue aussi,
+    // on montre la panne au lieu de recharger sans fin.
+    if (estMorceauIntrouvable(erreur) && !sessionStorage.getItem('repartir-version')) {
+      sessionStorage.setItem('repartir-version', '1')
+      void repartirSurLaVersionNouvelle()
+      return
+    }
     this.setState({ ou: premierComposant(infos?.componentStack) })
   }
 
@@ -103,6 +134,13 @@ export default class GardeFou extends Component<
             className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
           >
             {t('reessayer')}
+          </button>
+          {/* Le remède des pannes après mise en ligne, à portée de main. */}
+          <button
+            onClick={() => { void repartirSurLaVersionNouvelle() }}
+            className="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-800"
+          >
+            {t('rechargerPage')}
           </button>
           {/* De quoi envoyer la panne à quelqu'un qui peut la réparer. */}
           <button

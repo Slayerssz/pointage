@@ -8,6 +8,7 @@ import FichesSuperviseursPage from '../validator/FichesSuperviseursPage'
 import PropositionsSalairePage from '../rh/PropositionsSalairePage'
 import SuperviseursPage from './SuperviseursPage'
 import ReglagesSuperviseurs from './ReglagesSuperviseurs'
+import DemandesTenues from './DemandesTenues'
 
 /**
  * ESPACE SUPERVISEUR — TOUT CE QUI REGARDE LE TERRAIN, D'UN SEUL CÔTÉ.
@@ -39,6 +40,9 @@ export const CARTES: CarteSuperviseur[] = [
   { cle: 'propositions', titre: 'Propositions de salaires',
     aide: 'Les montants proposés depuis le terrain, à approuver ou refuser.',
     admin: true },
+  { cle: 'tenues', titre: 'Demandes de tenues',
+    aide: 'Les tenues demandées par les superviseurs, à accepter, refuser ou livrer.',
+    admin: false },
   { cle: 'comptes', titre: 'Superviseurs',
     aide: 'Les comptes, les lieux qu’on leur confie et leurs permissions.',
     admin: true },
@@ -138,6 +142,7 @@ export default function SectionSuperviseurs() {
       <GardeFou nom={titre} key={courante}>
         {courante === 'fiches' && <FichesSuperviseursPage dansSection />}
         {courante === 'propositions' && <PropositionsSalairePage dansSection />}
+        {courante === 'tenues' && <DemandesTenues />}
         {courante === 'comptes' && <SuperviseursPage dansSection />}
         {courante === 'reglages' && <ReglagesSuperviseurs />}
       </GardeFou>

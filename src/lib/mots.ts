@@ -219,7 +219,8 @@ const MOTS: Record<string, [string, string]> = {
   perm_voir_soldes_conges: ['Voir les soldes de congé', 'الاطلاع على أرصدة العطل'],
   perm_remettre_tenues: ['Remettre et récupérer des tenues', 'تسليم واسترجاع البذلات'],
   perm_inventaire_site: ['Faire l’inventaire du site', 'جرد الموقع'],
-  perm_demander_materiel: ['Demander du matériel', 'طلب المعدات'],
+  rechargerPage: ['Recharger la page', 'إعادة تحميل الصفحة'],
+  perm_demander_materiel: ['Demander des tenues', 'طلب البذلات'],
 
   // ── Les types de note, lus en arabe ──
   note_remplacement: ['Remplacement', 'تعويض'],
@@ -241,7 +242,7 @@ const MOTS: Record<string, [string, string]> = {
   nouvelleDemande: ['Nouvelle demande', 'طلب جديد'],
   demandeConge: ['Congé', 'عطلة'],
   demandeAvance: ['Avance', 'تسبيق'],
-  demandeMateriel: ['Matériel', 'معدات'],
+  demandeMateriel: ['Tenue', 'بذلة'],
   choisirAgent: ['Choisir un agent…', 'اختر عونًا…'],
   choisirSite: ['Choisir un site…', 'اختر موقعًا…'],
   dateDu: ['Du', 'من'],
@@ -260,7 +261,7 @@ const MOTS: Record<string, [string, string]> = {
   photoAjoutee: ['Photo ajoutée', 'تمت إضافة الصورة'],
   retirerPhoto: ['Retirer la photo', 'حذف الصورة'],
   congesDemandes: ['Congés et avances demandés', 'العطل والتسبيقات المطلوبة'],
-  materielDemande: ['Matériel demandé', 'المعدات المطلوبة'],
+  materielDemande: ['Tenue demandée', 'البذلة المطلوبة'],
   annulerDemande: ['Retirer la demande', 'سحب الطلب'],
   st_en_attente: ['En attente', 'في الانتظار'],
   st_approuvee: ['Approuvée', 'مقبولة'],
