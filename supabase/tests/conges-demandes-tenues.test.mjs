@@ -94,6 +94,7 @@ try {
 // BLOC 108 par-dessus (la majoration devient une règle générale).
 await db.exec(fs.readFileSync(path.join(BLOCS, 'BLOC_108_samedi_plafond_agent.sql'), 'utf8'))
 await db.exec(fs.readFileSync(path.join(BLOCS, 'BLOC_109_plafond_agent_pile.sql'), 'utf8'))
+await db.exec(fs.readFileSync(path.join(BLOCS, 'BLOC_110_salaire_net_au_mois.sql'), 'utf8'))
 
 const migration = fs.readFileSync(path.join(MIGRATIONS, '116_conges_demandes_tenues.sql'), 'utf8')
 const bloc = fs.readFileSync(path.join(BLOCS, 'BLOC_101_conges_demandes_tenues.sql'), 'utf8')
@@ -280,8 +281,11 @@ ok('… reste « à déduire »',
    (await q1(`select public.decider_demande_avance($1, true) as r`, [da2.id])).r === 'a_deduire')
 
 section('La ligne modifiée à la main garde ses cotisations')
+// Le net suit le brut moins ces cotisations (au mois, depuis le BLOC 110,
+// le brut est tiré du net : on repart de lui, pas de l'ancien net).
 await db.query(`update public.lignes_paie set retenue_cnss = 100, retenue_amo = 50,
-                  net_a_payer = net_a_payer - 150 where id=$1`, [apres.id])
+                  net_a_payer = round(salaire_brut - 150 + prime + frais_transport + frais_panier
+                                      - retenue_dette - autres_retenues, 2) where id=$1`, [apres.id])
 const avantPrime = await ligne()
 await q1(`select public.maj_ligne_paie($1, 200, null, null, null)`, [apres.id])
 ok('une prime de 200 ajoute 200 au net, pas 350',
