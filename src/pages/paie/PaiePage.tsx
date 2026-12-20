@@ -42,6 +42,8 @@ import { lireNombre } from '../../lib/nombreSaisi'
 import { useModeleSociete } from '../../lib/modeleSociete'
 import { useSociete } from '../../lib/queries'
 import { estAdministrateur } from '../../lib/roles'
+import { useTauxSalaire, type TauxSociete } from '../../lib/tauxSalaire'
+import { brutDepuisNet, netDepuisBrut } from '../../lib/brutNet'
 
 export default function PaiePage({ dansSection }: { dansSection?: boolean }) {
   const { companyId } = useParams()
@@ -165,6 +167,7 @@ function titreDuChoix(mode: string, ou: string): string {
 }
 
 function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId: string | undefined }) {
+  const tauxSalaire = useTauxSalaire(companyId)
   const { profile } = useAuth()
   const { data: lignes, isLoading } = useLignesPaie(periode.id)
   const { data: totaux } = useTotauxPeriode(periode.id)
@@ -1090,6 +1093,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 <CartePaie
                   key={l.id}
                   ligne={l}
+                  taux={tauxSalaire}
                   dateSortie={sorties?.get(l.employee_id) ?? null}
                   modifiable={modifiable}
                   resteDette={dettes?.get(l.employee_id) ?? 0}
@@ -1108,10 +1112,10 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
             <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
               <th className="fige-gauche px-3 py-3 font-medium">Employé</th>
               <th className="px-3 py-3 font-medium">Annexe</th>
-              {/* Le salaire de la fiche : au mois, c'est le net à payer
-                  (BLOC 110) ; à l'heure, le brut. Il s'appelait « Salaire
-                  Brut » et montrait le net des agents au mois. */}
-              <th className="px-3 py-3 text-right font-medium">Salaire (fiche)</th>
+              {/* Le brut et le net de la fiche employé, chacun à sa place :
+                  la colonne « Salaire Brut » montrait le net des agents
+                  au mois. */}
+              <th className="px-3 py-3 text-right font-medium">Salaire brut</th>
               <th className="px-3 py-3 text-center font-medium">Jours</th>
               <th className="px-3 py-3 text-center font-medium">C / M</th>
               <th className="px-3 py-3 text-center font-medium">J. payés</th>
@@ -1119,7 +1123,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
               {/* À PART des heures normales : mêlées, on ne saurait
                   plus lesquelles sont plafonnées. */}
               <th className="px-3 py-3 text-right font-medium">Heures supplémentaires</th>
-              <th className="px-3 py-3 text-right font-medium">Salaire brut</th>
+              <th className="px-3 py-3 text-right font-medium">Salaire net</th>
               <th className="px-3 py-3 text-right font-medium">Transport</th>
               <th className="px-3 py-3 text-right font-medium">Panier</th>
               <th className="px-3 py-3 text-right font-medium">Prime</th>
@@ -1196,6 +1200,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 <LigneRow
                   key={l.id}
                   ligne={l}
+                  taux={tauxSalaire}
                   dateSortie={sorties?.get(l.employee_id) ?? null}
                   modifiable={modifiable}
                   resteDette={dettes?.get(l.employee_id) ?? 0}
@@ -1510,6 +1515,19 @@ function useSaisieLigne(ligne: LignePaie, modifiable: boolean, onSaved: () => vo
  * qu'a-t-il fait, jour par jour ? Le nom y mène, sur son site et sur lui
  * seul, au lieu de rouvrir le pointage et d'y retrouver le lieu à la main.
  */
+/**
+ * LE SALAIRE BRUT ET LE SALAIRE NET, COMME SUR LA FICHE EMPLOYÉ.
+ * Au mois, le salaire de la fiche est le net et le brut en est tiré ;
+ * à l'heure, c'est l'inverse. Mêmes règles que la fiche (brutNet.ts).
+ */
+function salairesDeLaFiche(l: LignePaie, taux: TauxSociete | null) {
+  const base = Number(l.salaire_base ?? 0)
+  if (l.mode_paiement === 'heure') {
+    return { brut: base, net: taux ? netDepuisBrut(base, taux).net : null }
+  }
+  return { brut: taux ? brutDepuisNet(base, taux).brut : null, net: base }
+}
+
 function NomVersPointage({ ligne }: { ligne: LignePaie }) {
   /* L'ADRESSE DE DÉPART VOYAGE AVEC LE LIEN : on revient sur le mois
      et les filtres qu'on avait, pas sur une Paie remise à zéro. */
@@ -1527,9 +1545,11 @@ function NomVersPointage({ ligne }: { ligne: LignePaie }) {
 }
 
 function LigneRow({
-  ligne, dateSortie, modifiable, resteDette, onSaved,
+  ligne, taux, dateSortie, modifiable, resteDette, onSaved,
 }: {
   ligne: LignePaie
+  /** Les taux de la société : le brut et le net de la fiche employé. */
+  taux: TauxSociete | null
   /** Le jour où il a quitté la société, s'il est parti dans ce mois. */
   dateSortie?: string | null
   modifiable: boolean
@@ -1541,6 +1561,7 @@ function LigneRow({
     transport, setTransport, panier, setPanier, champ, enregistrer, complet,
     heures, setHeures, heuresModifiees, enregistrerHeures,
   } = useSaisieLigne(ligne, modifiable, onSaved)
+  const fiche = useMemo(() => salairesDeLaFiche(ligne, taux), [ligne, taux])
 
   return (
     <tr className={enregistrer.isError ? 'bg-red-50' : 'bg-white'}>
@@ -1572,10 +1593,7 @@ function LigneRow({
         )}
       </td>
       <td className="px-3 py-2 text-right tabular-nums text-slate-600">
-        {formatDH(ligne.salaire_base)}
-        <span className="block text-[11px] text-slate-400">
-          {ligne.mode_paiement === 'heure' ? 'brut' : 'net'}
-        </span>
+        {fiche.brut == null ? '—' : formatDH(fiche.brut)}
       </td>
       <td className="px-3 py-2 text-center tabular-nums text-slate-700">
         {formatNombre(ligne.gardes_travaillees)}
@@ -1622,11 +1640,7 @@ function LigneRow({
         )}
       </td>
       <td className="px-3 py-2 text-right tabular-nums text-slate-700">
-        {/* Le brut du mois, pour tous : au mois, il est tiré du net
-            (BLOC 110) ; les cotisations sont dans l'infobulle. */}
-        <span title={`C.N.S.S. ${formatDH(Number(ligne.retenue_cnss ?? 0))} · A.M.O. ${formatDH(Number(ligne.retenue_amo ?? 0))}`}>
-          {formatDH(ligne.salaire_brut)}
-        </span>
+        {fiche.net == null ? '—' : formatDH(fiche.net)}
       </td>
       <td className="px-3 py-2 text-right">{champ(transport, setTransport)}</td>
       <td className="px-3 py-2 text-right">{champ(panier, setPanier)}</td>
@@ -1659,9 +1673,11 @@ function LigneRow({
  * seulement lu — jours, brut, net — se lit au-dessus.
  */
 function CartePaie({
-  ligne, dateSortie, modifiable, resteDette, onSaved,
+  ligne, taux, dateSortie, modifiable, resteDette, onSaved,
 }: {
   ligne: LignePaie
+  /** Les taux de la société : le brut et le net de la fiche employé. */
+  taux: TauxSociete | null
   /** Le jour où il a quitté la société, s'il est parti dans ce mois. */
   dateSortie?: string | null
   modifiable: boolean
@@ -1672,6 +1688,7 @@ function CartePaie({
     prime, setPrime, dette, setDette, autres, setAutres,
     transport, setTransport, panier, setPanier, champ, enregistrer, complet,
   } = useSaisieLigne(ligne, modifiable, onSaved)
+  const fiche = useMemo(() => salairesDeLaFiche(ligne, taux), [ligne, taux])
 
   const chiffre = (etiquette: string, valeur: React.ReactNode) => (
     <div>
@@ -1714,7 +1731,7 @@ function CartePaie({
       </div>
 
       <dl className="mt-2.5 grid grid-cols-4 gap-2 border-y border-slate-100 py-2">
-        {chiffre(ligne.mode_paiement === 'heure' ? 'Fiche (brut)' : 'Fiche (net)', formatMontant(ligne.salaire_base))}
+        {chiffre('Salaire brut', fiche.brut == null ? '—' : formatMontant(fiche.brut))}
         {chiffre('Jours', formatNombre(ligne.gardes_travaillees))}
         {chiffre('Payés', (
           <span className={`inline-block rounded px-1.5 font-semibold ${
@@ -1723,7 +1740,7 @@ function CartePaie({
             {formatNombre(ligne.jours_payes)}
           </span>
         ))}
-        {chiffre('Salaire brut', formatMontant(ligne.salaire_brut))}
+        {chiffre('Salaire net', fiche.net == null ? '—' : formatMontant(fiche.net))}
       </dl>
 
       <div className="mt-2 grid grid-cols-2 gap-2">

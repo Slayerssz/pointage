@@ -46,7 +46,7 @@ section('Chaque total tombe sous SA colonne')
   ok('… et rien sous « Règlement »', sous('Règlement') === undefined, String(sous('Règlement')))
   ok('le brut sous « Salaire brut »', sous('Salaire brut') === 5601.92)
   ok('… et non sous « Frais transport »', sous('Frais transport') === 200)
-  ok('le salaire de la fiche sous « Salaire (fiche) »', sous('Salaire (fiche)') === 5000)
+  ok('le salaire de la fiche sous « Salaire net »', sous('Salaire net') === 5000)
   ok('les primes sous « Prime »', sous('Prime') === 50)
   ok('les retenues sous leurs colonnes',
      sous('Retenue dette') === 30 && sous('Autres retenues') === 20)

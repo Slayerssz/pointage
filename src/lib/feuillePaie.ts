@@ -15,7 +15,7 @@ export const MONTANT = { type: Number, format: '#,##0.00' } as const
 /** Les colonnes de l'export de la paie, dans l'ordre de la feuille. */
 export const COLONNES_PAIE_EXCEL: string[] = [
     'Matricule', 'Nom & Prénom', 'Annexe', 'Site principal', 'Qualification', 'CIN', 'CNSS',
-    'Salaire (fiche)', 'Base (j)', 'Jours', 'Congé', 'Malade',
+    'Salaire net', 'Base (j)', 'Jours', 'Congé', 'Malade',
     'Jours payés', 'Fériés trav.', 'Heures', 'Heures sup.', 'Montant h. sup.',
     'Salaire brut', 'Frais transport',
     'Frais panier', 'Prime', 'Retenue dette',
@@ -43,7 +43,7 @@ export function ligneDeTotal(
   const somme = (f: (l: LignePaie) => number) =>
     lignes.reduce((s, l) => s + Number(f(l) ?? 0), 0)
   const totaux: Record<string, (l: LignePaie) => number> = {
-    'Salaire (fiche)': (l) => Number(l.salaire_base),
+    'Salaire net': (l) => Number(l.salaire_base),
     'Heures sup.': (l) => Number(l.heures_sup ?? 0),
     'Montant h. sup.': (l) => Number(l.montant_heures_sup ?? 0),
     'Salaire brut': (l) => Number(l.salaire_brut),
