@@ -103,12 +103,14 @@ export interface Employee {
   personnes_a_charge?: number | null
 }
 
-export type Horaire = 'MATIN' | 'NUIT' | 'JOURNEE'
+export type Horaire = 'MATIN' | 'NUIT' | 'JOURNEE' | 'JOUR_NUIT'
 
 export const HORAIRES: { code: Horaire; label: string }[] = [
   { code: 'MATIN', label: 'Matin' },
   { code: 'NUIT', label: 'Nuit' },
   { code: 'JOURNEE', label: 'Journée' },
+  // BLOC 115 — l'agent qui alterne jour et nuit.
+  { code: 'JOUR_NUIT', label: 'Jour/Nuit' },
 ]
 
 export type SituationFamiliale = 'Célibataire' | 'Marié(e)' | 'Divorcé(e)' | 'Veuf/Veuve'

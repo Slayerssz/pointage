@@ -116,9 +116,9 @@ export default function SalaireBrutNet({
       {champ('Salaire net à payer (DH)', (
         <ChampDecimal value={netTexte} onChange={netTape} disabled={verrou}
                       className={`${inputCls} disabled:bg-slate-100`} placeholder="0" />
-      ), mode === 'mois'
-        ? 'C’est le net qui est versé chaque mois, comme avant. Tapez le brut ou le net : l’autre se calcule.'
-        : undefined)}
+      ))}
+      {/* Au mois, plus de consigne sous le net : AYOUB n'en veut pas
+          (21 déc.). Le calcul, lui, ne change pas. */}
       {detail && (
         <p className="text-xs text-slate-500 sm:col-span-2">
           Brut {dh(detail.brut)} − C.N.S.S. {dh(detail.cnss)} ({taux!.taux_cnss} %)

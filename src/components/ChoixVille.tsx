@@ -66,13 +66,24 @@ export default function ChoixVille({ value, onChange, className }: {
         <>
           {/* Un clic à côté referme : sur un écran de bureau on ouvre
               dix listes par heure, et aucune ne doit rester collée. */}
-          <div className="fixed inset-0 z-30" onClick={() => setOuvert(false)} />
-          <div className="absolute left-0 right-0 z-40 mt-1 overflow-hidden rounded-xl border border-slate-300 bg-white shadow-lg">
+          {/* LE preventDefault EST INDISPENSABLE. Dans la fiche, la liste
+              est rangée dans un <label> : sans lui, le navigateur renvoyait
+              ce clic au bouton du champ, qui rouvrait aussitôt la liste —
+              on ne pouvait plus en sortir qu'en choisissant une ville. */}
+          <div className="fixed inset-0 z-30"
+               onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOuvert(false) }} />
+          <div className="absolute left-0 right-0 z-40 mt-1 overflow-hidden rounded-xl border border-slate-300 bg-white shadow-lg"
+               onClick={(e) => {
+                 // Un clic dans le cadre, hors d'un bouton ou du champ de
+                 // recherche, ne doit pas non plus repasser par le label.
+                 if (!(e.target as HTMLElement).closest('button, input')) e.preventDefault()
+               }}>
             <div className="border-b border-slate-200 p-2">
               <input
                 autoFocus
                 value={filtre}
                 onChange={(e) => setFiltre(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setOuvert(false) } }}
                 placeholder="Chercher une ville…"
                 className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
               />

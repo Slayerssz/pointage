@@ -83,10 +83,13 @@ export function DateInputFr({
   value,
   onChange,
   className,
+  erreur,
 }: {
   value: string
   onChange: (iso: string) => void
   className?: string
+  /** Un refus à montrer en rouge sous le champ, dès la saisie. */
+  erreur?: string | null
 }) {
   const [text, setText] = useState(value ? isoToFr(value) : '')
   const [invalid, setInvalid] = useState(false)
@@ -129,10 +132,14 @@ export function DateInputFr({
         value={text}
         onChange={(e) => handleChange(e.target.value)}
         onBlur={handleBlur}
-        className={`${className ?? ''} ${invalid ? '!border-red-400' : ''}`}
+        aria-invalid={invalid || Boolean(erreur)}
+        className={`${className ?? ''} ${invalid || erreur ? '!border-red-500 bg-red-50 !text-red-700' : ''}`}
       />
       {invalid && (
         <p className="mt-1 text-xs text-red-600">{mot('dateInvalide', langueDuPoste())}</p>
+      )}
+      {!invalid && erreur && (
+        <p className="mt-1 text-xs font-medium text-red-600">{erreur}</p>
       )}
     </div>
   )

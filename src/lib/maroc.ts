@@ -75,12 +75,38 @@ export function ageA(naissance: string, le: Date = new Date()): number | null {
  * enregistrée est une preuve écrite. Mieux vaut un refus net à la
  * saisie qu'une régularisation après un contrôle.
  */
-export function refusMineur(naissance: string): string | null {
-  const age = ageA(naissance)
+export function refusMineur(naissance: string, le: Date = new Date()): string | null {
+  const age = ageA(naissance, le)
   if (age === null) return null
+  // Une date à venir donnerait « −3 ans » : on dit plutôt ce qui cloche.
+  if (naissance > isoDuJour(le)) {
+    return 'La date de naissance est dans le futur. Vérifiez la date de naissance.'
+  }
   if (age < 18) {
     return `Cet agent a ${age} ans : un mineur ne peut pas être enregistré. `
       + 'Vérifiez la date de naissance.'
+  }
+  return null
+}
+
+/** La date du jour, au format de la base (aaaa-mm-jj), à l'heure du poste. */
+export function isoDuJour(le: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${le.getFullYear()}-${p(le.getMonth() + 1)}-${p(le.getDate())}`
+}
+
+/**
+ * UNE C.I.N. DÉJÀ EXPIRÉE NE S'ENREGISTRE PAS (21 déc.).
+ *
+ * La date de validité qu'on tape doit être aujourd'hui ou plus tard :
+ * une date passée, c'est une pièce périmée ou une faute de frappe. La
+ * base refuse la même chose (BLOC 115).
+ */
+export function refusCinExpiree(valideJusquAu: string, le: Date = new Date()): string | null {
+  if (!valideJusquAu || !/^\d{4}-\d{2}-\d{2}$/.test(valideJusquAu)) return null
+  if (valideJusquAu < isoDuJour(le)) {
+    const [a, m, j] = valideJusquAu.split('-')
+    return `La C.I.N. a expiré le ${j}/${m}/${a}. Saisissez la date de validité de la nouvelle C.I.N.`
   }
   return null
 }

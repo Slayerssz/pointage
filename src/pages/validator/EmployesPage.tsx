@@ -4,7 +4,7 @@ import FicheHistoriquePrint from '../../components/FicheHistoriquePrint'
 import { useTauxSalaire } from '../../lib/tauxSalaire'
 import { useOption } from '../../lib/options'
 import Explication from '../../components/Explication'
-import { refusMineur, telephoneMarocain } from '../../lib/maroc'
+import { refusCinExpiree, refusMineur, telephoneMarocain } from '../../lib/maroc'
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -1185,6 +1185,14 @@ function EmployeeFormModal({
       // la modification.
       const mineur = refusMineur(form.date_naissance)
       if (mineur) refuser('identite', mineur)
+      // UNE C.I.N. DÉJÀ EXPIRÉE ne s'enregistre pas (21 déc.). Seulement
+      // quand on la tape : la date qu'une fiche porte déjà, et qui a
+      // passé depuis, s'affiche en rouge sans bloquer le reste de la
+      // fiche — la base suit la même règle.
+      if (form.cin_valide_jusqu_au !== (employee?.cin_valide_jusqu_au ?? '')) {
+        const cin = refusCinExpiree(form.cin_valide_jusqu_au)
+        if (cin) refuser('identite', cin)
+      }
 
       // L'exigence ne vaut QUE pour une fiche qu'on crée.
       if (toutObligatoire) {
@@ -1474,6 +1482,7 @@ function EmployeeFormModal({
      allumée. Éteinte, le champ se cache et la date reste en base. */}
           {optionCin && field('Date de validité de la C.I.N.', (
             <DateInputFr value={form.cin_valide_jusqu_au} onChange={set('cin_valide_jusqu_au')}
+                         erreur={refusCinExpiree(form.cin_valide_jusqu_au)}
                          className={inputCls} />
           ), 'Les alertes préviennent 30 jours avant qu’elle expire.')}
           
@@ -1482,7 +1491,8 @@ function EmployeeFormModal({
           ))}
           
 {field('Date de naissance', (
-            <DateInputFr value={form.date_naissance} onChange={set('date_naissance')} className={inputCls} />
+            <DateInputFr value={form.date_naissance} onChange={set('date_naissance')}
+                         erreur={refusMineur(form.date_naissance)} className={inputCls} />
           ))}
           
 {field('Situation familiale', (

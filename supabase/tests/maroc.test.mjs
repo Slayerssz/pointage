@@ -60,6 +60,23 @@ ok('… et le message dit son âge', /ans/.test(refusMineur('2015-06-01') ?? '')
 ok('un majeur passe', refusMineur('1990-06-01') === null)
 ok('une date vide ne bloque pas une fiche ancienne', refusMineur('') === null)
 
+section('Rouge dès la saisie : naissance et C.I.N. (21 déc.)')
+{
+  const { refusCinExpiree, isoDuJour } = await import('../../src/lib/maroc.ts')
+  const jour = new Date(2026, 11, 21, 10)
+  ok('la date du jour s’écrit comme en base', isoDuJour(jour) === '2026-12-21', isoDuJour(jour))
+  ok('une naissance dans le futur est refusée, sans « −1 an »',
+     /futur/.test(refusMineur('2027-03-01', jour) ?? ''), String(refusMineur('2027-03-01', jour)))
+  ok('17 ans la veille de ses 18 ans : refusé', refusMineur('2008-12-22', jour) !== null)
+  ok('18 ans le jour même : accepté', refusMineur('2008-12-21', jour) === null)
+  ok('une C.I.N. expirée hier est refusée', refusCinExpiree('2026-12-20', jour) !== null)
+  ok('… et le message donne la date en jj/mm/aaaa',
+     /20\/12\/2026/.test(refusCinExpiree('2026-12-20', jour) ?? ''))
+  ok('une C.I.N. valable jusqu’à aujourd’hui passe', refusCinExpiree('2026-12-21', jour) === null)
+  ok('une C.I.N. valable plus tard passe', refusCinExpiree('2031-05-01', jour) === null)
+  ok('une date vide ne bloque rien', refusCinExpiree('', jour) === null)
+}
+
 section('Les heures affichées ne dépassent jamais le plafond')
 {
   const { heuresAffichees, PLAFOND_HEURES_DEFAUT } = await import('../../src/lib/heures.ts')
