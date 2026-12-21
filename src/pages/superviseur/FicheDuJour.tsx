@@ -70,8 +70,9 @@ const AUTRES = [
   { code: 'M', libelle: 'Malade' },
   { code: 'C', libelle: 'Congé' },
   { code: 'XX', libelle: 'Double garde' },
-  { code: 'X05', libelle: 'Demi-journée' },
-  { code: 'X15', libelle: 'Journée et demie' },
+  /* La demi-garde (X05) et la garde et demie (X15) ne se proposent plus
+     au superviseur (demande du 21 déc. 2026) ; la base les lui refuse
+     aussi (BLOC 116). Le bureau les garde. */
   { code: 'RT', libelle: 'Repos travaillé' },
   { code: 'XF', libelle: 'Férié travaillé' },
 ]
