@@ -16,6 +16,42 @@ export interface Societe {
   patente?: string
   if?: string
   ice?: string
+  // ── Ce que la fiche « Infos de la société » (Gestion) ajoute ──
+  formeJuridique?: string
+  capital?: string
+  ville?: string
+  villeAr?: string
+  telephone?: string
+  email?: string
+  rcTribunal?: string
+  cnss?: string
+  gerant?: string
+  gerantQualite?: string
+  gerantCin?: string
+  /** Vrai quand le siège arabe vient de la fiche saisie, pas du code. */
+  siegeArSaisi?: boolean
+}
+
+/** La fiche telle que la base la garde (companies.infos_legales). */
+export interface InfosLegales {
+  raison_sociale?: string
+  forme_juridique?: string
+  capital?: string
+  siege?: string
+  siege_ar?: string
+  ville?: string
+  ville_ar?: string
+  telephone?: string
+  email?: string
+  rc?: string
+  rc_tribunal?: string
+  patente?: string
+  identifiant_fiscal?: string
+  ice?: string
+  cnss?: string
+  gerant?: string
+  gerant_qualite?: string
+  gerant_cin?: string
 }
 
 const SOCIETES: Record<string, Societe> = {
@@ -96,8 +132,57 @@ for (const [autre, officiel] of Object.entries(ALIAS)) {
   if (s2) PAR_CLE.set(cle(autre), s2)
 }
 
-/** L'identité légale d'une société. La clé de modèle prime sur le nom. */
-export function societeDe(
+/**
+ * LA FICHE SAISIE DANS GESTION. Chargée au démarrage (useInfosSocietes),
+ * rangée ici sous le nom de la société et sous sa clé de modèle. Ce qui
+ * y est saisi prime sur ce que le code savait ; ce qui est laissé vide
+ * garde la valeur du code — un document ne perd rien parce qu'une
+ * case n'a pas encore été remplie.
+ */
+const SAISIES = new Map<string, InfosLegales>()
+
+export function definirInfosSocietes(
+  lignes: { name: string; modele_document?: string | null; infos_legales?: InfosLegales | null }[],
+): void {
+  SAISIES.clear()
+  for (const l of lignes) {
+    const infos = l.infos_legales ?? {}
+    if (!Object.keys(infos).length) continue
+    SAISIES.set(cle(l.name), infos)
+    if (l.modele_document) SAISIES.set('modele:' + cle(l.modele_document), infos)
+  }
+}
+
+function fusionner(base: Societe | null, f: InfosLegales | undefined): Societe | null {
+  if (!f) return base
+  const b: Societe = base ?? { raisonSociale: '', siege: '' }
+  const v = (x?: string) => (x && x.trim() ? x.trim() : undefined)
+  return {
+    ...b,
+    raisonSociale: v(f.raison_sociale) ?? b.raisonSociale,
+    siege: v(f.siege) ?? b.siege,
+    siegeAr: v(f.siege_ar) ?? b.siegeAr,
+    siegeArSaisi: Boolean(v(f.siege_ar)),
+    rc: v(f.rc) ?? b.rc,
+    patente: v(f.patente) ?? b.patente,
+    if: v(f.identifiant_fiscal) ?? b.if,
+    ice: v(f.ice) ?? b.ice,
+    formeJuridique: v(f.forme_juridique) ?? b.formeJuridique,
+    capital: v(f.capital) ?? b.capital,
+    ville: v(f.ville) ?? b.ville,
+    villeAr: v(f.ville_ar) ?? b.villeAr,
+    telephone: v(f.telephone) ?? b.telephone,
+    email: v(f.email) ?? b.email,
+    rcTribunal: v(f.rc_tribunal) ?? b.rcTribunal,
+    cnss: v(f.cnss) ?? b.cnss,
+    gerant: v(f.gerant) ?? b.gerant,
+    gerantQualite: v(f.gerant_qualite) ?? b.gerantQualite,
+    gerantCin: v(f.gerant_cin) ?? b.gerantCin,
+  }
+}
+
+/** Ce que le code seul sait d'une société (sans la fiche saisie). */
+export function societeDuCode(
   nom: string | null | undefined,
   modeleDocument?: string | null,
 ): Societe | null {
@@ -107,4 +192,18 @@ export function societeDe(
   }
   if (!nom) return null
   return PAR_CLE.get(cle(nom)) ?? null
+}
+
+/** L'identité légale d'une société. La clé de modèle prime sur le nom ;
+ *  la fiche saisie dans Gestion prime sur le code. */
+export function societeDe(
+  nom: string | null | undefined,
+  modeleDocument?: string | null,
+): Societe | null {
+  const base = societeDuCode(nom, modeleDocument)
+  const saisie = (nom ? SAISIES.get(cle(nom)) : undefined)
+    ?? (modeleDocument ? SAISIES.get('modele:' + cle(modeleDocument)) : undefined)
+  const s = fusionner(base, saisie)
+  if (s && !s.raisonSociale) s.raisonSociale = nom ?? ''
+  return s
 }

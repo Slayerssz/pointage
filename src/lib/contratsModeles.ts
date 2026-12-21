@@ -9,6 +9,16 @@
  * notaire pour légalisation, et c'est la signature qui les authentifie.
  */
 
+/** Ce qu'un champ peut reprendre de la fiche légale de la société
+ *  (Gestion → Entreprises → « Infos de la société »). */
+export type DepuisSociete =
+  | 'societe_raison' | 'societe_forme' | 'societe_capital'
+  | 'societe_siege' | 'societe_siege_ar' | 'societe_ville' | 'societe_ville_ar'
+  | 'societe_tel' | 'societe_email'
+  | 'societe_rc' | 'societe_rc_tribunal' | 'societe_patente' | 'societe_if'
+  | 'societe_ice' | 'societe_cnss'
+  | 'societe_gerant' | 'societe_gerant_qualite' | 'societe_gerant_cin'
+
 export type TypeChamp = 'texte' | 'date' | 'nombre' | 'long'
 
 export interface ChampContrat {
@@ -17,6 +27,7 @@ export interface ChampContrat {
   type: TypeChamp
   /** Ce que le champ vaut au départ, quand on peut le déduire du dossier. */
   depuis?: 'nom_prenom' | 'cin' | 'date_naissance' | 'adresse' | 'salaire' | 'ville' | 'mode_reglement'
+    | DepuisSociete
   aide?: string
 }
 

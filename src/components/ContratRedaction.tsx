@@ -11,6 +11,8 @@ import {
   type Selection,
 } from '../lib/zonesDocument'
 import type { Employee } from '../lib/types'
+import { CHAMPS_SOCIETE, estDepuisSociete, valeursSociete } from '../lib/champsSociete'
+import { useInfosSocietes } from '../lib/infosSocietes'
 
 /**
  * RÉDIGER UN CONTRAT — le modèle de la société de l'employé.
@@ -154,6 +156,21 @@ export function RedactionDocument({
     setTimeout(() => document.getElementById(`saisie-${champ.id}`)?.focus(), 50)
   }
 
+  /* UNE ZONE QUI REPREND LA FICHE DE LA SOCIÉTÉ : le R.C., l'I.C.E.,
+     le siège… Elle se remplit seule, pour la société ouverte. */
+  const creerZoneSociete = (id: string) => {
+    const m = modeleRef.current
+    const champ = CHAMPS_SOCIETE.find((c) => c.id === id)
+    if (!m || !sel || typeof sel === 'string' || !champ) return
+    void garder(creerZone(m, sel, champ),
+      `Zone « ${champ.label} » créée : elle reprend la fiche de la société.`)
+    setSel(null)
+    setNomZone('')
+    setZoneDate(false)
+    document.getSelection()?.removeAllRanges()
+    setActif(champ.id)
+  }
+
   const renommer = (c: ChampContrat) => {
     const m = modeleRef.current
     const label = window.prompt('Nouveau nom de la zone :', c.label)?.trim()
@@ -170,6 +187,7 @@ export function RedactionDocument({
     setValeurs((v) => { const x = { ...v }; delete x[c.id]; return x })
   }
   const [valeurs, setValeurs] = useState<Record<string, string>>({})
+  const versionFiche = useInfosSocietes()
   const [imprime, setImprime] = useState(false)
   // Le champ où l'on tape : sa place s'éclaire sur la page.
   const [actif, setActif] = useState<string | null>(null)
@@ -194,6 +212,8 @@ export function RedactionDocument({
       salaire: employee.salaire != null ? String(employee.salaire) : '',
       ville: employee.ville ?? '',
       mode_reglement: employee.mode_reglement ?? '',
+      // La fiche de la société ouverte, saisie dans Gestion.
+      ...valeursSociete(entreprise),
     }
     const initial: Record<string, string> = { ...(modele.defauts ?? {}) }
     for (const c of modele.champs) {
@@ -203,8 +223,18 @@ export function RedactionDocument({
     }
     /* Ce qu'on a déjà tapé reste : créer une zone change le modèle,
        et l'on ne doit pas perdre pour autant les champs remplis. */
-    setValeurs((avant) => ({ ...initial, ...(valeursInitiales ?? {}), ...avant }))
-  }, [modele, employee, valeursInitiales, preremplirEnArabe])
+    setValeurs((avant) => {
+      const v = { ...initial, ...(valeursInitiales ?? {}), ...avant }
+      /* La fiche de la société arrive parfois après l'ouverture : une
+         zone société encore vide prend alors sa valeur. */
+      for (const c of modele.champs) {
+        if (estDepuisSociete(c.depuis) && !(avant[c.id] ?? '').trim() && initial[c.id]) {
+          v[c.id] = initial[c.id]
+        }
+      }
+      return v
+    })
+  }, [modele, employee, valeursInitiales, preremplirEnArabe, entreprise, versionFiche])
 
   if (!modele) {
     return (
@@ -392,6 +422,17 @@ export function RedactionDocument({
                   >
                     Créer la zone
                   </button>
+                  <select
+                    value=""
+                    onChange={(e) => creerZoneSociete(e.target.value)}
+                    aria-label="Zone reprise de la fiche de la société"
+                    className="h-8 rounded-lg border border-amber-300 bg-white px-2 text-xs text-slate-800"
+                  >
+                    <option value="">ou une info de la société…</option>
+                    {CHAMPS_SOCIETE.map((c) => (
+                      <option key={c.id} value={c.id}>{c.label.replace('Société — ', '')}</option>
+                    ))}
+                  </select>
                   <button type="button" onClick={() => setSel(null)}
                           className="h-8 px-2 text-xs text-amber-900 underline decoration-dotted">
                     Annuler

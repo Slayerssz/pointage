@@ -1,4 +1,5 @@
 import type { Bloc, ChampContrat, ModeleContrat } from './contratsModeles'
+import { CHAMPS_SOCIETE } from './champsSociete'
 
 /**
  * DONNER À CHAQUE CHAMP SA PLACE DANS LE TEXTE.
@@ -249,6 +250,7 @@ export const CHAMPS_COURANTS: ChampContrat[] = [
   { id: 'montant', label: 'Montant (DH)', type: 'texte' },
   { id: 'fait_a', label: 'Fait à', type: 'texte', depuis: 'ville' },
   { id: 'fait_le', label: 'Le', type: 'date' },
+  ...CHAMPS_SOCIETE,
 ]
 
 /** Les identifiants dans l'ordre où le texte les cite, sans doublon. */

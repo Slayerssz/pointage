@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { useSociete } from '../../lib/queries'
+import { useInfosSocietes } from '../../lib/infosSocietes'
 import { lireTout } from '../../lib/pagination'
 import { formatDateFr } from '../../lib/dates'
 import { DOCUMENTS_RH, type DocumentRh } from '../../lib/documentsRh'
@@ -227,9 +228,13 @@ export default function DocumentsRhPage() {
   const docCourant = doc ? (tousRanges.find((x) => x.cle === doc.cle) ?? doc) : null
   // Le modèle est calculé UNE fois par version : l'écran de saisie
   // repart de zéro chaque fois qu'il en reçoit un nouveau.
+  // La fiche de la société ouverte : le siège, la ville, le R.C. des
+  // documents viennent d'elle, et le modèle se refait quand elle arrive.
+  const versionFiche = useInfosSocietes()
   const modeleCourant = useMemo(
     () => (docCourant ? docCourant.modele(company?.name ?? '') : null),
-    [docCourant, company?.name])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [docCourant, company?.name, versionFiche])
 
   const documents = useMemo(() => tousRanges
     .filter((d) => !d.masque)

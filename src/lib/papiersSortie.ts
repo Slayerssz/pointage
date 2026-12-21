@@ -5,6 +5,7 @@ import { modeleSolde } from './soldeToutCompte'
 import { documentRhDe } from './documentsRh'
 import { relierChamps } from './relierChamps'
 import { useModeleSociete } from './modeleSociete'
+import { useInfosSocietes } from './infosSocietes'
 import type { ModeleContrat } from './contratsModeles'
 
 /**
@@ -59,12 +60,22 @@ export function useModeleSortie(
     return l.find((d) => d.company_id === companyId) ?? l.find((d) => !d.company_id) ?? null
   }, [retouches.data, cle, companyId])
 
+  const versionFiche = useInfosSocietes()
   const modele = useMemo<ModeleContrat | null>(() => {
-    if (retouche) return relierChamps(retouche.modele)
-    if (papier === 'solde') return modeleSolde(entreprise, cleModele)
     const d = documentRhDe('demission')
-    return d ? relierChamps(d.modele(entreprise)) : null
-  }, [retouche, papier, entreprise, cleModele])
+    const base = papier === 'solde' ? modeleSolde(entreprise, cleModele)
+      : d ? relierChamps(d.modele(entreprise)) : null
+    if (retouche) {
+      /* Une version retouchée garde son texte, mais ce que la société
+         y met (raison sociale, siège, patente, R.C.) vient toujours de
+         sa fiche du jour : on ne fige pas une adresse d'hier. */
+      const frais = Object.fromEntries(Object.entries(base?.defauts ?? {}).filter(([, v]) => v))
+      const r = relierChamps(retouche.modele)
+      return { ...r, defauts: { ...(r.defauts ?? {}), ...frais } }
+    }
+    return base
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retouche, papier, entreprise, cleModele, versionFiche])
 
   return { modele, retouche, cle, chargement: retouches.isLoading }
 }

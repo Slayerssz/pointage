@@ -1,5 +1,5 @@
 import type { ChampContrat, ModeleContrat } from './contratsModeles'
-import { societeDe } from './societes'
+import { societeDe, societeDuCode } from './societes'
 
 /**
  * LES DOCUMENTS RH — ceux qu'on demande au bureau toute l'année.
@@ -52,14 +52,31 @@ export interface DocumentRh {
   dossier?: string
 }
 
-/** Ce que la société apporte au document, quand on le sait d'elle. */
+/** Ce que la société apporte au document, quand on le sait d'elle.
+ *
+ * LA SOCIÉTÉ OUVERTE, ET ELLE SEULE. Le siège et la ville viennent de
+ * sa fiche (Gestion → Entreprises → « Infos de la société »). Les
+ * textes d'origine portaient l'adresse de GROUPE TRIPLE AAA écrite en
+ * dur : elle ne s'imprime plus que pour GROUPE TRIPLE AAA, tant que sa
+ * fiche ne dit pas autre chose. Une autre société sans siège en arabe
+ * sort des pointillés, à compléter à la main — jamais l'adresse d'une
+ * autre. */
 function mentions(nomSociete: string) {
   const s = societeDe(nomSociete)
+  const code = societeDuCode(nomSociete)
+  const gta = code?.raisonSociale === 'GROUPE TRIPLE AAA'
   return {
     raison: s?.raisonSociale ?? nomSociete,
     siege: s?.siege ?? '',
     siegeAr: s?.siegeAr ?? s?.siege ?? '',
     patente: s?.patente ?? '',
+    /** Le siège en arabe, là où le texte d'origine écrivait celui de GTA. */
+    adresseAr: (texteOrigine: string) =>
+      s?.siegeArSaisi && s.siegeAr ? s.siegeAr
+        : gta ? texteOrigine
+          : s?.siegeAr || '…………',
+    /** La ville de la société en arabe ; Tanger tant que la fiche ne dit rien. */
+    villeAr: s?.villeAr || 'طنجة',
   }
 }
 
@@ -324,11 +341,11 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `إشعار بإحداث لجنة السلامة وحفظ الصحة` },
-          { type: 'para', texte: `الى السيد المدير الجهوي للشغل بطنجة،` },
+          { type: 'para', texte: `الى السيد المدير الجهوي للشغل ب${m.villeAr}،` },
           { type: 'para', texte: `الموضوع إشعار بإحداث لجنة السلامة وحفظ الصحة` },
           { type: 'para', texte: `سلام تام بوجود مولانا الإمام،` },
           { type: 'para', texte: `يشرفني أن أخبركم أنه تطبيقا لمقتضيات مدونة الشغل، ولاسيما المواد المتعلقة بإحداث لجنة السلامة وحفظ الصحة بالمقاولات التي تشغل خمسين (50) أجيرا فأكثر، فقد قامت شركتنا بإحداث لجنة السلامة وحفظ الصحة.` },
-          { type: 'para', texte: `وفي هذا الإطار، تم عقد اجتماع بتاريخ ………… بمقر الشركة الكائن بـ بتجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة، أسفر عن تشكيل لجنة السلامة وحفظ الصحة وفق المقتضيات القانونية الجاري بها العمل.` },
+          { type: 'para', texte: `وفي هذا الإطار، تم عقد اجتماع بتاريخ ………… بمقر الشركة الكائن بـ ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}، أسفر عن تشكيل لجنة السلامة وحفظ الصحة وفق المقتضيات القانونية الجاري بها العمل.` },
           { type: 'para', texte: `وتتكون اللجنة من رئيس أي المشغل و منذوبي الاجراء و طبيب الشغل` },
           { type: 'para', texte: `وستتولى اللجنة ممارسة الاختصاصات المنصوص عليها قانونا، لاسيما ما يتعلق بالكشف عن المخاطر المهنية، وتتبع ظروف العمل، واقتراح تدابير الوقاية، والبحث في أسباب حوادث الشغل.` },
           { type: 'para', texte: `نوافيكم بهذا الإشعار قصد الإخبار، مع استعدادنا لمد مصالحكم بكل الوثائق أو المعطيات الإضافية عند الطلب.` },
@@ -364,7 +381,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
           { type: 'para', texte: `السيد/ة : {{nom}} الحاملة لبطاقة التعريف الوطنية : {{cin}}` },
           { type: 'para', texte: `بموجب هذه الوثيقة وبكافة الضمانات الفعلية والقانونية أشهد على نفسي وأصرح وأنا بكامل قواي` },
           { type: 'para', texte: `العقلية والجسدية بأنني قد توصلت من شركة ${m.raison} الكائن مقرها` },
-          { type: 'para', texte: `بتجزئة فلورينسيا عمارة 10 الطابق الأول رقم 2 شارع الرباط طنجة. بمبلغ {{montant}} درهم.` },
+          { type: 'para', texte: `ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 الطابق الأول رقم 2 شارع الرباط طنجة')}. بمبلغ {{montant}} درهم.` },
           { type: 'para', texte: `عبارة عن جميع مستحقاتي وليس لدي أي متابعة قانونية او مادية اتجاه الشركة.` },
           { type: 'para', texte: `اشهاد بتوصل تام وصحيح متحملا بذلك كافة المسؤوليات القانونية الناتجة عنه.` },
           { type: 'para', texte: `حرر بتاريخ {{fait_le}}` },
@@ -395,7 +412,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `نحن الموقعين اسفله` },
-          { type: 'para', texte: `شركة ${m.raison} الكائن مقرها الكائن بتجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة.` },
+          { type: 'para', texte: `شركة ${m.raison} الكائن مقرها الكائن ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}.` },
           { type: 'para', texte: `نقر على أن السيد/ة : {{nom}} الحامل لبطاقة التعريف الوطنية رقم …………` },
           { type: 'para', texte: `بصفته )حارس أمن خاص(.` },
           { type: 'para', texte: `تعرض لحادث بتاريخ………… وذلك خارج مكان العمل وخارج إطار العمل.` },
@@ -420,7 +437,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
     modele: (societe) => {
       const m = mentions(societe)
       return {
-        titre: "طنجة في",
+        titre: `${m.villeAr} في`,
         langue: 'ar',
         champs: [NOM, CIN, ADRESSE, FAIT_LE, MONTANT],
         defauts: { societe: m.raison },
@@ -460,7 +477,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `الحمد لله وحده` },
-          { type: 'para', texte: `بتاريخ ………… بمدينة طنجة.` },
+          { type: 'para', texte: `بتاريخ ………… بمدينة ${m.villeAr}.` },
           { type: 'para', texte: `أنا الموقع أسفله السيد/ة : {{nom}} المغربي الراشد الحامل لبطاقة التعريف الوطنية عدد: ………… عنوانه زنقة المعدنوس رقم 46 طنجة.` },
           { type: 'para', texte: `أقر وأعترف، وانا في كامل قواي العقلية وبإرادتي الحرة، بأني مدين للسيد: عمر بنسلامة السواني رقم بطاقته الوطنية عدد: K210738 المغربي الراشد عنوانه حي المجاهدين تجزئة الفتح رقم 11 طنجة. بمبلغ مالي قدره:` },
           { type: 'para', texte: `بالأرقام ………… درهم بالحروف) ………… درهم (.` },
@@ -537,7 +554,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
           { type: 'para', texte: `رقم البطاقة التعريف الوطنية` },
           { type: 'para', texte: `الساكن` },
           { type: 'para', texte: `أصرح بشرفي وأنا في كامل قواي العقلية بأنني استفدت من عطلتي السنوية طيلة مدة عملي في شركة ${m.raison}` },
-          { type: 'para', texte: `طنجة في {{fait_le}}` },
+          { type: 'para', texte: `${m.villeAr} في {{fait_le}}` },
           { type: 'para', texte: `التوقيع` },
           { type: 'espace' },
         ],
@@ -634,10 +651,10 @@ export const DOCUMENTS_RH: DocumentRh[] = [
           { type: 'para', texte: `السيد/ة : {{nom}}` },
           { type: 'para', texte: `رقم البطاقة التعريف الوطنية : {{cin}}` },
           { type: 'para', texte: `الساكن : {{adresse}}` },
-          { type: 'para', texte: `أعمل لصالح شركة ${m.raison} الكائن تجزئة فلورينسيا عمارة 10 الطابق الأول رقم 2 شارع الرباط طنجة.` },
+          { type: 'para', texte: `أعمل لصالح شركة ${m.raison} الكائن ${m.adresseAr('تجزئة فلورينسيا عمارة 10 الطابق الأول رقم 2 شارع الرباط طنجة')}.` },
           { type: 'para', texte: `أشتغل لمدة شهر كامل دون أخذ يوم راحة اسبوعية. ودالك بمحض ارادتي وبرغبة مني دون أي اكراه او اجبار من الشركة.` },
           { type: 'para', texte: `هذا ما ألتزم به وأعترف به وأنا عن حسن نية وفي كامل الوعي والإدراك.` },
-          { type: 'para', texte: `طنجة في {{fait_le}}` },
+          { type: 'para', texte: `${m.villeAr} في {{fait_le}}` },
           { type: 'para', texte: `التوقيع` },
           { type: 'espace' },
         ],
@@ -723,7 +740,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
     modele: (societe) => {
       const m = mentions(societe)
       return {
-        titre: "طنجة في .................",
+        titre: `${m.villeAr} في .................`,
         langue: 'ar',
         champs: [NOM, CIN, FAIT_LE],
         defauts: { societe: m.raison },
@@ -731,7 +748,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `إنذار` },
-          { type: 'para', texte: `الى السيد المدير الجهوي للشغل بطنجة` },
+          { type: 'para', texte: `الى السيد المدير الجهوي للشغل ب${m.villeAr}` },
           { type: 'para', texte: `من إدارة شركة: …………` },
           { type: 'para', texte: `الموضوع: عدم ارتداء الزي الرسمي للشركة` },
           { type: 'para', texte: `نخبرك سيدي المدير بخصوص الاجير السيد/ة : {{nom}} الحامل لبطاقة التعريف الوطنية رقم …………` },
@@ -837,7 +854,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         blocs: [
           { type: 'para', texte: `انا الموقع اسفله` },
           { type: 'para', texte: `السيد/ة : {{nom}} الحامل لبطاقة التعريف الوطنية رقم …………` },
-          { type: 'para', texte: `اعمل لصالح شركة ${m.raison} الكائن بتجزئة فلورينسيا عمارة 10 الطابق الأول رقم 2 طريق الرباط طنجة.` },
+          { type: 'para', texte: `اعمل لصالح شركة ${m.raison} الكائن ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 الطابق الأول رقم 2 طريق الرباط طنجة')}.` },
           { type: 'para', texte: `الموضوع: مغادرة مكان العمل دون اذن` },
           { type: 'para', texte: `أصرح بشرفي وانا في كامل قواي العقلية انني اتحمل المسؤولية القانونية في حالة وقوع أي حادث خارج مكان وأوقات العمل.` },
           { type: 'para', texte: `حيث لن أقوم بمغادرة العمل الا في حالة الضرورة مع أخذ اذن من المسؤول المباشر.` },
@@ -867,7 +884,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         gauche: '',
         droite: 'التوقيع',
         blocs: [
-          { type: 'para', texte: `إلى السيد/ة : {{nom}} مفتشة الشغل بطنجة` },
+          { type: 'para', texte: `إلى السيد/ة : {{nom}} مفتشة الشغل ب${m.villeAr}` },
           { type: 'para', texte: `الموضوع: إشعار بتسوية الوضعية القانونية` },
           { type: 'para', texte: `سلام تام بوجود مولانا الإمام،` },
           { type: 'para', texte: `تبعا للملاحظات المسجلة في محضر الزيارة، يشرفنا أن نخبركم أننا شرعنا في تسوية جميع الملاحظات المتعلقة بتطبيق مقتضيات مدونة الشغل، وذلك على الشكل التالي:` },
@@ -908,7 +925,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         blocs: [
           { type: 'para', texte: `من:` },
           { type: 'para', texte: `اسم المقاولة…………` },
-          { type: 'para', texte: `العنوان: بتجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة` },
+          { type: 'para', texte: `العنوان: ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}` },
           { type: 'para', texte: `رقم الانخراط بالصندوق الوطني للضمان الاجتماعي …………` },
           { type: 'para', texte: `إلى السيد المدير الجهوي للشغل بـ: (مكان)` },
           { type: 'para', texte: `الموضوع: إشعار بتأسيس لجنة المقاولة طبقًا لمدونة الشغل` },
@@ -940,7 +957,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
     modele: (societe) => {
       const m = mentions(societe)
       return {
-        titre: "طنجة في...................",
+        titre: `${m.villeAr} في...................`,
         langue: 'ar',
         champs: [NOM, FAIT_LE],
         defauts: { societe: m.raison },
@@ -948,7 +965,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `بلاغ` },
-          { type: 'para', texte: `الى السيد المدير الجهوي للشغل بطنجة` },
+          { type: 'para', texte: `الى السيد المدير الجهوي للشغل ب${m.villeAr}` },
           { type: 'para', texte: `تحية طيبة.` },
           { type: 'para', texte: `نحن الموقعين اسفله شركة ${m.raison}نبلغك سيد بالنسبة للأجراء:` },
           { type: 'para', texte: `السيد` },
@@ -975,7 +992,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
     modele: (societe) => {
       const m = mentions(societe)
       return {
-        titre: "طنجة في .....................",
+        titre: `${m.villeAr} في .....................`,
         langue: 'ar',
         champs: [NOM, CIN, FAIT_LE],
         defauts: { societe: m.raison },
@@ -983,11 +1000,11 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `إشعار` },
-          { type: 'para', texte: `الى السيد المدير الجهوي للشغل بطنجة` },
+          { type: 'para', texte: `الى السيد المدير الجهوي للشغل ب${m.villeAr}` },
           { type: 'para', texte: `الموضوع: اشعار بالالتحاق بمقر الشركة` },
           { type: 'para', texte: `نحن الموقعين أسفله شركة ${m.raison}` },
-          { type: 'para', texte: `نخبرك سيدي بالنسبة للأجيرالسيد الخالدي ادريس رقم البطاقة : {{cin}}` },
-          { type: 'para', texte: `نخبرك سيدي أنه يجب عليه الالتحاق بمقر الشركة الكائن بتجزئة فلورينسيا عمارة 10 الطابق الأول رقم 2 طريق الرباط طنجة. داخل أجل لا يتعدى 48 ساعة قصد إخباره بمكان عمله الجديد كحارس أمن خاص تابع للشركة.` },
+          { type: 'para', texte: `نخبرك سيدي بالنسبة للأجير السيد/ة : {{nom}} رقم البطاقة : {{cin}}` },
+          { type: 'para', texte: `نخبرك سيدي أنه يجب عليه الالتحاق بمقر الشركة الكائن ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 الطابق الأول رقم 2 طريق الرباط طنجة')}. داخل أجل لا يتعدى 48 ساعة قصد إخباره بمكان عمله الجديد كحارس أمن خاص تابع للشركة.` },
           { type: 'para', texte: `توقيع` },
           { type: 'espace' },
         ],
@@ -1052,7 +1069,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `التاريخ {{fait_le}}` },
-          { type: 'para', texte: `المكان: تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة.الجهة المشغِّلة: شركة ${m.raison}الأجير المعني:` },
+          { type: 'para', texte: `المكان: ${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}.الجهة المشغِّلة: شركة ${m.raison}الأجير المعني:` },
           { type: 'para', texte: `الاسم الكامل: …………` },
           { type: 'para', texte: `رقم بطاقة التعريف الوطنية : {{cin}}` },
           { type: 'para', texte: `موضوع الجلسة: الاستماع إلى الأجير بخصوص …………` },
@@ -1095,7 +1112,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         blocs: [
           { type: 'para', texte: `أنا الموقع أسفله` },
           { type: 'para', texte: `السيد: بنسلامة السواني عمر الحامل لبطاقة التعريف الوطنية رقم K210738` },
-          { type: 'para', texte: `صاحب شركة ${m.raison} الكائن بتجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة.` },
+          { type: 'para', texte: `صاحب شركة ${m.raison} الكائن ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}.` },
           { type: 'para', texte: `أشهد وأصرح أنني أوكل السيد: وفي عماد الحامل لبطاقة التعريف الوطنية رقم: M444879.` },
           { type: 'para', texte: `وذلك لينوب عن الشركة ويقوم مقامها بتمثيلها لدى الإدارات العمومية والشبه العمومية، وجميع الجهات التي يهمها الأمر سواء تعلق الأمر بالشواهد الإدارية كما له حق التكلم باسم الشركة لدى جميع المصالح الإدارية عامة، بما فيها المحاكم والهيئات القضائية بمختلف درجاتها وأصنافها في حالة حدوث أي نزاع.` },
           { type: 'para', texte: `إثباتا لما ذكر أعلاه، أوقع بخط يدي على هذا التوكيل قصد الإدلاء به لدى المصالح الإدارية العامة عند الحاجة والضرورة.` },
@@ -1131,7 +1148,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
           { type: 'para', texte: `رقم البطاقة التعريف الوطنية` },
           { type: 'para', texte: `الساكن` },
           { type: 'para', texte: `أصرح بشرفي وأنا في كامل قواي العقلية بأنني استفدت من عطلتي السنوية طيلة مدة عملي في شركة ${m.raison} SARL` },
-          { type: 'para', texte: `طنجة في {{fait_le}}` },
+          { type: 'para', texte: `${m.villeAr} في {{fait_le}}` },
           { type: 'para', texte: `التوقيع` },
           { type: 'espace' },
         ],
@@ -1151,7 +1168,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
     modele: (societe) => {
       const m = mentions(societe)
       return {
-        titre: "طنجة في 16/11/2026",
+        titre: `${m.villeAr} في 16/11/2026`,
         langue: 'ar',
         champs: [NOM, FAIT_LE],
         defauts: { societe: m.raison },
@@ -1160,7 +1177,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         blocs: [
           { type: 'para', texte: `من إدارة شركة ${m.raison}` },
           { type: 'para', texte: `المراقب {{nom}}` },
-          { type: 'para', texte: `الى السيد رئيس المجلس الجماعي طنجة` },
+          { type: 'para', texte: `الى السيد رئيس المجلس الجماعي ${m.villeAr}` },
           { type: 'para', texte: `الموضوع تقرير حول حادثة سرقة بالمركز الثقافي بوكماخ` },
           { type: 'para', texte: `سلام تام بوجود مولانا الامام` },
           { type: 'para', texte: `اما بعد` },
@@ -1189,14 +1206,14 @@ export const DOCUMENTS_RH: DocumentRh[] = [
     modele: (societe) => {
       const m = mentions(societe)
       return {
-        titre: "طنجة في 2023/09/18",
+        titre: `${m.villeAr} في 2023/09/18`,
         langue: 'ar',
         champs: [NOM, FAIT_LE],
         defauts: { societe: m.raison },
         gauche: '',
         droite: 'التوقيع',
         blocs: [
-          { type: 'para', texte: `الى السيد المحترم رئيس جماعة طنجة` },
+          { type: 'para', texte: `الى السيد المحترم رئيس جماعة ${m.villeAr}` },
           { type: 'para', texte: `الموضوع: محضر اثبات محاولة السرقة التي تعرض لها المركز الثقافي بوكماخ.` },
           { type: 'para', texte: `سلام تام بوجود مولانا الامام` },
           { type: 'para', texte: `وبعد` },
@@ -1224,7 +1241,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
     modele: (societe) => {
       const m = mentions(societe)
       return {
-        titre: "حرر في طنجة بتاريخ 16/11/2026",
+        titre: `حرر في ${m.villeAr} بتاريخ 16/11/2026`,
         langue: 'ar',
         champs: [NOM, FAIT_LE],
         defauts: { societe: m.raison },
@@ -1232,7 +1249,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `من الشركة ${m.raison}` },
-          { type: 'para', texte: `إلى السيد رئيس المجلس الجماعي لمدينة طنجة` },
+          { type: 'para', texte: `إلى السيد رئيس المجلس الجماعي لمدينة ${m.villeAr}` },
           { type: 'para', texte: `الموضوع: تقرير حول حادثة سرقة بالمركز الثقافي بوكماخ` },
           { type: 'para', texte: `سلام تام بوجود مولانا الإمام،` },
           { type: 'para', texte: `وبعد،` },
@@ -1272,7 +1289,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `: الى السيد` },
-          { type: 'para', texte: `نحن شركة${m.raison} الكائنة تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة.` },
+          { type: 'para', texte: `نحن شركة${m.raison} الكائنة ${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}.` },
           { type: 'para', texte: `بصفتنا الشركة المكلفة بالصفقة العمومية لأعمال الحراسة ب…………` },
           { type: 'para', texte: `نود أن نخبرك بأننا سنتخذ في حقك اجراءات قانونية طبقا لما يتماشى مع طبيعة العمل في شركتنا،` },
           { type: 'para', texte: `ونحيطك علما، فإننا قمنا باستبدال وقت عملك لمرة بسبب ترك مكان عملك فارغا والتجول في` },
@@ -1309,7 +1326,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
           { type: 'para', texte: `إشعار` },
           { type: 'para', texte: `الموضوع: إحترام مواقيت العمل` },
           { type: 'para', texte: `نحن الموقعين أسفله` },
-          { type: 'para', texte: `شركة ${m.raison} الكائن بتجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة.` },
+          { type: 'para', texte: `شركة ${m.raison} الكائن ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}.` },
           { type: 'para', texte: `يشرفني أن أتقدم بإبلاغ كافة حراس الأمن الخاص بالقصر البلدي بالالتزام بساعات العمل المحددة من الساعة السابعة صباحا إلى الساعة السابعة مساءا.وذلك ضمن إجراءاتنا المستمرة لضمان أعلى معايير الأمن والانضباط داخل العمل. جاء هذا القرار بعد مراجعة داخلية للتأكد من التزام جميع العاملين بالمسؤوليات الموكلة إليهم، وحرصًا منا على تقديم خدمة آمنة وموثوقة لعملائنا.` },
           { type: 'para', texte: `والسلام` },
           { type: 'para', texte: `التوقيع` },
@@ -1339,7 +1356,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         droite: 'التوقيع',
         blocs: [
           { type: 'para', texte: `إلى السيد المحترم` },
-          { type: 'para', texte: `رئيس جماعة طنجة` },
+          { type: 'para', texte: `رئيس جماعة ${m.villeAr}` },
           { type: 'para', texte: `الموضوع: إشعار بشأن فصل حارس أمن المرآب بالقصر البلدية` },
           { type: 'para', texte: `سلام تام بوجود مولانا الإمام وبعد،` },
           { type: 'para', texte: `يشرفني أن أتقدم إلى سيادتكم بإبلاغكم بأنه قد تم فصل حارس أمن المرآب، السيد الخالدي إدريس، من عمله، وذلك ضمن إجراءاتنا المستمرة لضمان أعلى معايير الأمن والانضباط داخل المرآب. جاء هذا القرار بعد مراجعة داخلية للتأكد من التزام جميع العاملين بالمسؤوليات الموكلة إليهم، وحرصًا منا على تقديم خدمة آمنة وموثوقة لعملائنا.` },
@@ -1375,7 +1392,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         blocs: [
           { type: 'para', texte: `اسم الشركة ${m.raison}.` },
           { type: 'para', texte: `رقم السجل التجاري 79751` },
-          { type: 'para', texte: `المقر الاجتماعي بتجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة.` },
+          { type: 'para', texte: `المقر الاجتماعي ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}.` },
           { type: 'para', texte: `تاريخ الاجتماع : {{fait_le}}` },
           { type: 'para', texte: `مكان الاجتماع: المقر الاجتماعي للشركة` },
           { type: 'para', texte: `أولاً: الإطار القانوني` },
@@ -1431,7 +1448,7 @@ export const DOCUMENTS_RH: DocumentRh[] = [
         blocs: [
           { type: 'para', texte: `إنه في يوم {{fait_le}} ، على الساعة التاسعة صباحا،` },
           { type: 'para', texte: `شركة: ${m.raison}` },
-          { type: 'para', texte: `الكائن بـ: بتجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة.` },
+          { type: 'para', texte: `الكائن بـ: ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}.` },
           { type: 'para', texte: `انعقد الاجتماع التأسيسي لإحداث لجنة المقاولة طبقًا لمقتضيات مدونة الشغل المغربية.` },
           { type: 'para', texte: `أولاً: الحاضرون` },
           { type: 'para', texte: `السيد: بنسلامة السواني عمر (المشغل) – رئيسًا` },

@@ -6,6 +6,9 @@ import { formatNombre, useParametresPaie } from '../../lib/paie'
 import type { Company } from '../../lib/types'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import BaremeIgr from '../../components/BaremeIgr'
+import { societeDuCode, type InfosLegales } from '../../lib/societes'
+import { enteteDe } from '../../lib/entetes'
+import { CASES_FICHE } from '../../lib/infosSocietes'
 
 /**
  * Entreprises — réservé à l'administrateur.
@@ -17,13 +20,14 @@ export default function OrganisationsPage() {
   const [ajoute, setAjoute] = useState(false)
   const [renomme, setRenomme] = useState<Company | null>(null)
   const [parametres, setParametres] = useState<Company | null>(null)
+  const [infos, setInfos] = useState<Company | null>(null)
 
   const { data: companies, isLoading, error } = useQuery({
     queryKey: ['companies', 'avec-nombres'],
     queryFn: async (): Promise<(Company & { sites: { count: number }[]; employees: { count: number }[] })[]> => {
       const { data, error } = await supabase
         .from('companies')
-        .select('id, name, sites(count), employees(count)')
+        .select('id, name, modele_document, infos_legales, sites(count), employees(count)')
         .order('name')
       if (error) throw error
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -76,6 +80,12 @@ export default function OrganisationsPage() {
                     Ouvrir
                   </button>
                   <button
+                    onClick={() => setInfos(c)}
+                    className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                  >
+                    Infos de la société
+                  </button>
+                  <button
                     onClick={() => setParametres(c)}
                     className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
                   >
@@ -107,6 +117,10 @@ export default function OrganisationsPage() {
       <div className="mt-8">
         <BaremeIgr />
       </div>
+
+      {infos && (
+        <InfosSocieteModal company={infos} onClose={() => setInfos(null)} />
+      )}
 
       {parametres && (
         <ParametresPaieModal company={parametres} onClose={() => setParametres(null)} />
@@ -426,11 +440,112 @@ function ParametresPaieModal({ company, onClose }: { company: Company; onClose: 
   )
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+/**
+ * LA FICHE LÉGALE D'UNE SOCIÉTÉ — raison sociale, siège, R.C., patente,
+ * I.F., I.C.E., C.N.S.S., gérant, contacts. Saisie une fois ici, elle
+ * remplit les documents RH, la démission et le solde de tout compte de
+ * cette société, et d'elle seule. L'administrateur seul l'enregistre
+ * (la base refuse tout autre compte) et chaque changement va au journal.
+ *
+ * À la première ouverture, les cases reprennent ce que le logiciel
+ * savait déjà de la société : rien n'est à retaper.
+ */
+function InfosSocieteModal({ company, onClose }: { company: Company; onClose: () => void }) {
+  const qc = useQueryClient()
+  const [f, setF] = useState<InfosLegales>(() => {
+    const saisi = company.infos_legales ?? {}
+    if (Object.keys(saisi).length) return { ...saisi }
+    const code = societeDuCode(company.name, company.modele_document)
+    const pied = enteteDe(company.name, company.modele_document).pied
+    const depart: InfosLegales = {
+      raison_sociale: code?.raisonSociale ?? company.name,
+      siege: code?.siege ?? pied?.siegeSocial,
+      siege_ar: code?.siegeAr,
+      rc: code?.rc ?? pied?.rc,
+      patente: code?.patente ?? pied?.patente,
+      identifiant_fiscal: code?.if ?? pied?.if,
+      ice: code?.ice ?? pied?.ice,
+      cnss: pied?.cnss,
+      telephone: pied?.tel,
+      email: pied?.mail,
+    }
+    return Object.fromEntries(Object.entries(depart).filter(([, v]) => v)) as InfosLegales
+  })
+  const dejaSaisie = Object.keys(company.infos_legales ?? {}).length > 0
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('admin_definir_infos_societe', {
+        p_company: company.id,
+        p_infos: f,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['companies'] })
+      qc.invalidateQueries({ queryKey: ['infos-societes'] })
+      onClose()
+    },
+  })
+
+  const groupes = [...new Set(CASES_FICHE.map((c) => c.groupe))]
+
+  return (
+    <Modal title={`Infos de la société — ${company.name}`} onClose={onClose} large>
+      <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        Saisies une fois, ces informations remplissent les documents de <strong>{company.name}</strong> :
+        Documents RH, démission, solde de tout compte. Une case vide laisse des pointillés à
+        compléter à la main.
+        {!dejaSaisie && ' Les cases déjà remplies reprennent ce que le logiciel savait de la société : vérifiez-les puis enregistrez.'}
+      </p>
+      {groupes.map((g) => (
+        <fieldset key={g} className="mb-4">
+          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{g}</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {CASES_FICHE.filter((c) => c.groupe === g).map((c) => (
+              <label key={c.cle} className={c.cle === 'siege' || c.cle === 'siege_ar' ? 'sm:col-span-2' : ''}>
+                <span className="mb-1 block text-sm font-medium text-slate-700">{c.label}</span>
+                <input
+                  type={c.cle === 'email' ? 'email' : 'text'}
+                  dir={c.ar ? 'rtl' : undefined}
+                  value={f[c.cle] ?? ''}
+                  onChange={(e) => setF((x) => ({ ...x, [c.cle]: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
+                {c.aide && <span className="mt-0.5 block text-xs text-slate-400">{c.aide}</span>}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      {save.error && (
+        <div className="mb-4">
+          <ErrorNote>{save.error.message}</ErrorNote>
+        </div>
+      )}
+      <div className="flex justify-end gap-2">
+        <button onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700">
+          Annuler
+        </button>
+        <button
+          onClick={() => save.mutate()}
+          disabled={save.isPending}
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {save.isPending ? 'Enregistrement…' : 'Enregistrer'}
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+function Modal({ title, onClose, children, large = false }: {
+  title: string; onClose: () => void; children: React.ReactNode; large?: boolean
+}) {
   return (
     <div className="modale fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div
-        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+        className={`max-h-[90vh] w-full ${large ? 'max-w-2xl' : 'max-w-sm'} overflow-y-auto rounded-2xl bg-white p-6 shadow-xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="mb-5 text-lg font-semibold text-slate-900">{title}</h2>

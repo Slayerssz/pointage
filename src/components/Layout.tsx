@@ -3,6 +3,7 @@ import Cloche from './Cloche'
 import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { useInfosSocietes } from '../lib/infosSocietes'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer, useSociete } from '../lib/queries'
@@ -267,6 +268,8 @@ export function ongletsDuRole(
 }
 
 export default function Layout() {
+  // La fiche légale des sociétés, chargée une fois pour tous les papiers.
+  useInfosSocietes()
   const { companyId } = useParams()
   const { profile, signOut, sessionPerdue, reprendreSession, poste } = useAuth()
   const { pathname } = useLocation()

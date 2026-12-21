@@ -20,6 +20,10 @@ export interface Company {
   name: string
   /** Le compte de la société, en tête de l'ordre de virement. */
   rib_ordinateur?: string | null
+  /** Clé du jeu de documents (contrat, en-tête), indépendante du nom. */
+  modele_document?: string | null
+  /** La fiche légale saisie dans Gestion → Entreprises. */
+  infos_legales?: import('./societes').InfosLegales | null
 }
 
 /** Une « annexe » : c'est là que les employés sont rattachés. */
