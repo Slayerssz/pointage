@@ -1,26 +1,59 @@
-# Construit l'application de bureau « Pointage » pour Windows et macOS.
+# Construit l'application de bureau « Pointage » pour Windows et macOS,
+# puis la PUBLIE : chaque poste déjà équipé de la version 1.0.2 ou plus la
+# télécharge tout seul, propose « Redémarrer maintenant » et se rouvre à
+# jour (voir src-tauri/src/mise_a_jour.rs).
 #
 # Elle n'embarque pas le site : elle l'ouvre depuis Vercel. Il n'y a donc
 # à relancer cette construction QUE si l'on touche à l'enveloppe
 # (src-tauri) — pas à chaque mise à jour du site, qui arrive toute seule.
 #
-# Pour lancer : onglet Actions → « Application de bureau » → Run workflow.
+# Pour publier une nouvelle version de l'application :
+#   1. augmenter le numéro dans src-tauri/tauri.conf.json ET
+#      src-tauri/Cargo.toml (ex. 1.0.2 → 1.0.3) ;
+#   2. onglet Actions → « Application de bureau » → Run workflow.
+# Le workflow refuse de republier un numéro déjà publié.
 
 name: Application de bureau
 
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: "Numéro de version (ex. 1.0.0)"
+      publier:
+        description: "Publier la version (les postes la recevront automatiquement)"
+        type: boolean
         required: false
-        default: "1.0.0"
+        default: true
 
 permissions:
   contents: write
 
 jobs:
+  version:
+    name: Numéro de version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLIER: ${{ inputs.publier }}
+        run: |
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          C=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
+          if [ "$V" != "$C" ]; then
+            echo "::error::Numéros différents : tauri.conf.json $V, Cargo.toml $C."
+            exit 1
+          fi
+          if [ "$PUBLIER" = "true" ] && gh release view "bureau-v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::La version $V est déjà publiée : augmentez le numéro."
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
   construire:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -83,3 +116,48 @@ jobs:
             src-tauri/target/**/release/bundle/macos/*.app
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
+
+  publier:
+    name: Publication
+    needs: [version, construire]
+    if: ${{ inputs.publier && !cancelled() && needs.version.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: fichiers
+
+      - name: Publier la version et le fichier de mise à jour
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir sortie
+          EXE=$(find fichiers -name "*_x64-setup.exe" | head -1)
+          DMG=$(find fichiers -name "*.dmg" | head -1)
+          MSI=$(find fichiers -name "*.msi" | head -1)
+          if [ -z "$EXE" ]; then echo "::error::Installateur Windows introuvable."; exit 1; fi
+          cp "$EXE" sortie/
+          [ -n "$MSI" ] && cp "$MSI" sortie/
+          [ -n "$DMG" ] && cp "$DMG" sortie/
+          BASE="https://github.com/$GITHUB_REPOSITORY/releases/download/bureau-v$V"
+          python3 - "$V" "$BASE" sortie <<'PY'
+          import hashlib, json, os, sys
+          v, base, d = sys.argv[1:4]
+          def entree(suffixe):
+              for n in sorted(os.listdir(d)):
+                  if n.endswith(suffixe):
+                      h = hashlib.sha256(open(os.path.join(d, n), 'rb').read()).hexdigest()
+                      return {"url": f"{base}/{n}", "sha256": h}
+              return None
+          m = {"version": v, "windows": entree("_x64-setup.exe"), "macos": entree(".dmg")}
+          json.dump(m, open(os.path.join(d, "maj-bureau.json"), "w"), indent=2)
+          print(json.dumps(m, indent=2))
+          PY
+          gh release create "bureau-v$V" sortie/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Pointage bureau $V" \
+            --notes "Application de bureau Pointage $V. Les postes en 1.0.2 ou plus se mettent à jour tout seuls. Première installation : Pointage_${V}_x64-setup.exe (Windows) ou le fichier .dmg (Mac)." \
+            --latest

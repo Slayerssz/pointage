@@ -1,6 +1,6 @@
 [package]
 name = "pointage"
-version = "1.0.1"
+version = "1.0.2"
 description = "Pointage — Groupe Triple A"
 authors = ["Groupe Triple A"]
 edition = "2021"
@@ -15,6 +15,12 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
+# Mise à jour automatique (mise_a_jour.rs)
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls", "system-proxy"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
 
 [profile.release]
 codegen-units = 1

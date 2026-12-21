@@ -1,0 +1,101 @@
+# ESSAI DE BOUT EN BOUT de la mise à jour automatique, sur un vrai Windows.
+#
+# Construit deux versions d'essai de l'application (1.0.90 et 1.0.91),
+# installe la 1.0.90, la lance en lui indiquant un fichier de version local
+# qui annonce la 1.0.91, puis vérifie que l'application télécharge,
+# contrôle, installe la 1.0.91 et se rouvre. Ne publie rien, ne touche ni
+# au site ni à la base. Se lance à la main (Actions → Run workflow) ou à
+# chaque envoi sur la branche essai/maj-bureau.
+
+name: Essai mise à jour bureau
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["essai/maj-bureau"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows - 1.0.90 vers 1.0.91
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+      - name: Outils Tauri
+        run: |
+          npm install --no-save @tauri-apps/cli@^2
+          npx tauri icon src-tauri/icone-source.png
+
+      - name: Construire les versions 1.0.90 et 1.0.91
+        run: |
+          New-Item -ItemType Directory -Force essai | Out-Null
+          foreach ($v in @('1.0.90', '1.0.91')) {
+            Set-Content -Encoding utf8 "essai-$v.json" "{`"version`": `"$v`"}"
+            npx tauri build --bundles nsis --config "essai-$v.json"
+            if ($LASTEXITCODE -ne 0) { throw "construction $v" }
+            Copy-Item "src-tauri/target/release/bundle/nsis/Pointage_${v}_x64-setup.exe" "essai/"
+          }
+          Get-ChildItem essai | Format-Table Name, Length
+
+      - name: Fichier de version local annonçant la 1.0.91
+        run: |
+          $f = "Pointage_1.0.91_x64-setup.exe"
+          $h = (Get-FileHash "essai/$f" -Algorithm SHA256).Hash.ToLower()
+          @{ version = '1.0.91'; windows = @{ url = "http://127.0.0.1:8765/$f"; sha256 = $h } } |
+            ConvertTo-Json | Set-Content -Encoding utf8 essai/maj-bureau.json
+          Get-Content essai/maj-bureau.json
+          Start-Process python -ArgumentList '-m', 'http.server', '8765', '--directory', 'essai' -WindowStyle Hidden
+          Start-Sleep 3
+          (Invoke-WebRequest http://127.0.0.1:8765/maj-bureau.json -UseBasicParsing).StatusCode
+
+      - name: Installer la 1.0.90
+        run: |
+          Start-Process "essai/Pointage_1.0.90_x64-setup.exe" -ArgumentList '/S' -Wait
+          $cle = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Pointage'
+          $v = (Get-ItemProperty $cle).DisplayVersion
+          echo "::notice title=Installée::version $v"
+          if ($v -ne '1.0.90') { throw "installée : $v" }
+
+      - name: Lancer la 1.0.90 et attendre la mise à jour automatique
+        run: |
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Pointage\*.exe" | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+          echo "Application : $($exe.FullName)"
+          $env:POINTAGE_MAJ_URL = 'http://127.0.0.1:8765/maj-bureau.json'
+          $env:POINTAGE_MAJ_AUTO = '1'
+          $p = Start-Process $exe.FullName -PassThru
+          echo "::notice title=Lancée::1.0.90, processus $($p.Id)"
+          $cle = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Pointage'
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 3
+            $v = (Get-ItemProperty $cle).DisplayVersion
+            if ($v -eq '1.0.91') { $ok = $true; break }
+          }
+          $journal = Join-Path $env:TEMP 'pointage-maj\journal.txt'
+          if (Test-Path $journal) {
+            $texte = (Get-Content $journal) -join ' | '
+            echo "::notice title=Journal de mise à jour::$texte"
+          }
+          if (-not $ok) { throw "toujours en $v après 3 minutes" }
+          echo "::notice title=Mise à jour::version installée 1.0.91 après $((($i+1)*3)) s"
+          Start-Sleep 15
+          $apres = Get-Process | Where-Object { $_.Path -eq $exe.FullName }
+          $ancien = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          echo "::notice title=Après la mise à jour::ancienne 1.0.90 encore ouverte : $([bool]$ancien) ; Pointage rouvert : $([bool]$apres) $(($apres | ForEach-Object { $_.Id }) -join ',')"
+          $fv = (Get-Item $exe.FullName).VersionInfo.ProductVersion
+          echo "::notice title=Fichier installé::$($exe.Name) version $fv"
+          $entrees = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like 'Pointage*' })
+          echo "::notice title=Programmes installés::$($entrees.Count) entrée(s) Pointage"
+          if (-not $apres) { throw "Pointage ne s'est pas rouvert" }
