@@ -530,7 +530,11 @@ function DocumentImpression({
 
   return (
     <PortailImpression>
-      <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-800/60 print:static print:bg-white">
+      {/* UN FOND PLEIN, ET LA PAGE AU MILIEU. Le fond transparent
+          laissait voir la liste de derrière (les « Sorti le… »), et la
+          page, sans largeur propre, se collait à gauche : l'aperçu ne
+          ressemblait pas à ce qui sort de l'imprimante. */}
+      <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-700 print:static print:bg-white">
         <BarreImpression
           titre={titre}
           pret={pret}
@@ -538,7 +542,7 @@ function DocumentImpression({
           nomFichier={nomFichier}
           onClose={onClose}
         />
-        <div className="document-imprimable mx-auto my-6 shadow-xl print:my-0 print:shadow-none">
+        <div className="document-imprimable mx-auto my-6 w-fit shadow-xl print:my-0 print:w-auto print:shadow-none">
           <ContratDocument modele={modele} valeurs={valeurs} />
         </div>
       </div>
