@@ -65,14 +65,17 @@ export default function OrganisationsPage() {
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <ul className="divide-y divide-slate-100">
             {companies.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              /* Le nom en haut, les boutons dessous, pour toutes les
+                 sociétés : une raison sociale longue ne décale plus sa
+                 ligne, et toutes les lignes se lisent de la même façon. */
+              <li key={c.id} className="flex flex-col gap-2 px-4 py-3">
                 <div className="min-w-0">
                   <p className="font-medium text-slate-900">{c.name}</p>
                   <p className="text-xs text-slate-500">
                     {c.sites?.[0]?.count ?? 0} site(s) · {c.employees?.[0]?.count ?? 0} employé(s)
                   </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <button
                     onClick={() => navigate(`/c/${c.id}`)}
                     className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
