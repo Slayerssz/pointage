@@ -18,6 +18,7 @@ import {
   usePeriodeDuMois,
   useTotauxPeriode,
   heuresAffichees,
+  clotureParPaiements,
 } from '../../lib/paie'
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
@@ -209,6 +210,26 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   const attendAdmin = periode.statut === 'validation_demandee'
   // Rien ne se saisit tant que l'administrateur n'a pas répondu.
   const modifiable = estPaie && !verrouille && !enDemande && !attendAdmin
+  /* BLOC 112 : à partir de décembre 2026, le mois ne se clôture qu'en
+     validant ses paiements. */
+  const parPaiements = clotureParPaiements(periode.annee, periode.mois)
+  const etapePaiements = parPaiements && verrouille
+  const [, setVue] = useParamUrl('vue', 'paie')
+  const etatPaiements = useQuery({
+    queryKey: ['etat-paiement', periode.id],
+    enabled: etapePaiements,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('etat_cloture_paiements', {
+        p_periode: periode.id,
+      })
+      if (error) throw error
+      const l = Array.isArray(data) ? data[0] : data
+      return l as {
+        statut: string; validee_par_nom: string | null; mois_cloture?: boolean
+        payes: number; non_payes: number
+      }
+    },
+  })
   // La validation ne s'ouvre qu'une fois le mois terminé.
   const dernierJour = new Date(periode.annee, periode.mois, 0)
   const moisTermine = new Date() >= new Date(
@@ -1331,6 +1352,12 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                   + 'plus de pointage ni de saisie dessus, le temps que l’administrateur '
                   + 'l’examine. C’est lui qui la valide pour de bon.'}
             </p>
+            {parPaiements && (
+              <p className="mt-1 text-sm text-emerald-800">
+                Ensuite vient la validation des paiements : le mois n’est clôturé qu’une fois
+                les paiements validés par un administrateur.
+              </p>
+            )}
             <button
               onClick={() => demanderValidation.mutate()}
               disabled={demanderValidation.isPending}
@@ -1403,7 +1430,66 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         </div>
       )}
 
+      {/* BLOC 112 : l'étape obligatoire qui clôture le mois. */}
+      {etapePaiements && etatPaiements.data && (
+        <EtapePaiements
+          mois={moisLabel(periode.annee, periode.mois)}
+          estAdmin={estAdmin}
+          etat={etatPaiements.data}
+          onOuvrir={() => setVue('paiements')}
+        />
+      )}
+
    </div>
+  )
+}
+
+/**
+ * LA VALIDATION DES PAIEMENTS, ÉTAPE OBLIGATOIRE (à partir de décembre
+ * 2026). Le mois n'est clôturé qu'une fois ses paiements validés par un
+ * administrateur ; tant que ce n'est pas le cas, le mois suivant ne peut
+ * pas se clôturer.
+ */
+function EtapePaiements({ mois, estAdmin, etat, onOuvrir }: {
+  mois: string
+  estAdmin: boolean
+  etat: { statut: string; validee_par_nom: string | null; mois_cloture?: boolean
+          payes: number; non_payes: number }
+  onOuvrir: () => void
+}) {
+  const cloture = Boolean(etat.mois_cloture)
+  return (
+    <div className={`mt-4 rounded-2xl border p-4 ${
+      cloture ? 'border-emerald-200 bg-emerald-50' : 'border-sky-200 bg-sky-50'
+    }`}>
+      <p className={`text-sm font-semibold ${cloture ? 'text-emerald-900' : 'text-sky-900'}`}>
+        {cloture
+          ? `${mois} est clôturé`
+          : 'Étape obligatoire : la validation des paiements'}
+      </p>
+      <p className={`mt-1 text-sm ${cloture ? 'text-emerald-800' : 'text-sky-800'}`}>
+        {cloture
+          ? `Paiements validés${etat.validee_par_nom ? ` par ${etat.validee_par_nom}` : ''}`
+            + ` : ${etat.payes} payé(s), ${etat.non_payes} non payé(s).`
+          : etat.statut === 'demandee'
+            ? (estAdmin
+              ? 'La validation des paiements est demandée : vérifiez-la, puis validez pour clôturer le mois.'
+              : 'La validation des paiements est demandée : elle attend l’administrateur.')
+            : (estAdmin
+              ? 'Une fois les agents payés et cochés, validez les paiements : c’est ce qui '
+                + 'clôture le mois, même s’il reste des agents non cochés.'
+              : 'Cochez les agents payés au fur et à mesure, puis demandez la validation des '
+                + 'paiements. L’administrateur clôturera le mois.')}
+      </p>
+      <button
+        onClick={onOuvrir}
+        className={`mt-3 rounded-lg px-4 py-2 text-sm font-semibold text-white ${
+          cloture ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-sky-600 hover:bg-sky-700'
+        }`}
+      >
+        Aller à la validation de paiement
+      </button>
+    </div>
   )
 }
 

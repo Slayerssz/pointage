@@ -46,7 +46,7 @@ interface LigneChecklist {
 }
 
 interface EtatPaiement {
-  statut: 'en_cours' | 'validee' | 'reouverture_demandee'
+  statut: 'en_cours' | 'demandee' | 'validee' | 'reouverture_demandee'
   validee_par_nom: string | null
   validee_le: string | null
   motif_reouverture: string | null
@@ -56,6 +56,16 @@ interface EtatPaiement {
   total_paye: number
   total_non_paye: number
   mois_valide: boolean
+  /* À partir de décembre 2026 (BLOC 112) : l'utilisateur demande,
+     l'administrateur valide, et c'est cette validation qui clôture le
+     mois. Absents tant que le BLOC 112 n'est pas passé. */
+  nouvelle_regle?: boolean
+  liste_ouverte?: boolean
+  statut_mois?: string
+  demandee_par_nom?: string | null
+  demandee_le?: string | null
+  motif_refus?: string | null
+  mois_cloture?: boolean
 }
 
 export default function PaiementsPage({ dansSection }: { dansSection?: boolean }) {
@@ -112,7 +122,7 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
     queryKey: ['etat-paiement', periode?.id],
     enabled: Boolean(periode?.id),
     queryFn: async (): Promise<EtatPaiement> => {
-      const { data, error } = await supabase.rpc('etat_validation_paiement', {
+      const { data, error } = await supabase.rpc('etat_cloture_paiements', {
         p_periode: periode!.id,
       })
       if (error) throw error
@@ -141,7 +151,23 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
       const { error } = await supabase.rpc('valider_paiements', { p_periode: periode!.id })
       if (error) throw error
     },
-    onSuccess: rafraichir,
+    onSuccess: () => {
+      rafraichir()
+      // La paie du mois change d'état quand l'administrateur clôture.
+      qc.invalidateQueries({ queryKey: ['periode-du-mois'] })
+    },
+  })
+
+  /* Retirer sa demande (l'utilisateur) ou la refuser (l'administrateur) :
+     les coches se rouvrent. */
+  const renvoyer = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('renvoyer_validation_paiements', {
+        p_periode: periode!.id, p_motif: motif || null,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => { setMotif(''); rafraichir() },
   })
 
   const rouvrir = useMutation({
@@ -164,7 +190,15 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
     onSuccess: rafraichir,
   })
 
+  const nouvelleRegle = Boolean(etat.data?.nouvelle_regle)
   const verrouille = etat.data?.statut === 'validee'
+    || etat.data?.statut === 'demandee'
+    || (nouvelleRegle && etat.data?.liste_ouverte === false)
+  const raisonVerrou = etat.data?.statut === 'validee'
+    ? 'Vérification validée : demandez sa réouverture'
+    : etat.data?.statut === 'demandee'
+      ? 'L’administrateur examine la demande : retirez-la pour corriger'
+      : 'Les paiements se cochent une fois la clôture du mois demandée'
 
   const sites = useMemo(
     () => [...new Set((liste.data ?? [])
@@ -245,10 +279,13 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
           motif={motif}
           setMotif={setMotif}
           onValider={() => valider.mutate()}
+          onRenvoyer={() => renvoyer.mutate()}
           onRouvrir={() => rouvrir.mutate()}
           onRepondre={(ok) => repondre.mutate(ok)}
-          enCours={valider.isPending || rouvrir.isPending || repondre.isPending}
-          erreur={(valider.error ?? rouvrir.error ?? repondre.error) as Error | null}
+          enCours={valider.isPending || renvoyer.isPending || rouvrir.isPending
+            || repondre.isPending}
+          erreur={(valider.error ?? renvoyer.error ?? rouvrir.error ?? repondre.error) as
+            Error | null}
         />
       )}
 
@@ -337,7 +374,7 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
                   employee: l.employee_id, paye: e.target.checked,
                 })}
                 title={verrouille
-                  ? 'Vérification validée : demandez sa réouverture'
+                  ? raisonVerrou
                   : l.paye ? 'Décocher' : 'Marquer comme payé'}
                 className="size-5 shrink-0"
               />
@@ -402,7 +439,7 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
  */
 function EnTetePaiement({
   etat, mois, estAdmin, motif, setMotif,
-  onValider, onRouvrir, onRepondre, enCours, erreur,
+  onValider, onRenvoyer, onRouvrir, onRepondre, enCours, erreur,
 }: {
   etat: EtatPaiement
   mois: string
@@ -410,6 +447,7 @@ function EnTetePaiement({
   motif: string
   setMotif: (v: string) => void
   onValider: () => void
+  onRenvoyer: () => void
   onRouvrir: () => void
   onRepondre: (approuver: boolean) => void
   enCours: boolean
@@ -438,7 +476,10 @@ function EnTetePaiement({
         </span>
 
         <span className="ml-auto flex flex-wrap items-center gap-2">
-          {etat.statut === 'validee' ? (
+          {etat.nouvelle_regle ? (
+            <ActionsNouvelleRegle etat={etat} mois={mois} estAdmin={estAdmin}
+                                  onValider={onValider} enCours={enCours} />
+          ) : etat.statut === 'validee' ? (
             <span className="rounded-lg bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-900">
               Validée{etat.validee_par_nom ? ` par ${etat.validee_par_nom}` : ''}
               {etat.validee_le ? ` le ${formatDateFr(etat.validee_le.slice(0, 10))}` : ''}
@@ -463,6 +504,47 @@ function EnTetePaiement({
           )}
         </span>
       </div>
+
+      {etat.nouvelle_regle && etat.statut === 'en_cours' && etat.motif_refus && (
+        <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-red-800">
+          Demande refusée par l’administrateur : <strong>{etat.motif_refus}</strong>
+        </p>
+      )}
+
+      {etat.nouvelle_regle && etat.statut === 'demandee' && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+          {estAdmin ? (
+            <>
+              <input
+                value={motif}
+                onChange={(e) => setMotif(e.target.value)}
+                placeholder="Motif du refus (facultatif)"
+                className="w-full max-w-md rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <button
+                onClick={onRenvoyer}
+                disabled={enCours}
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-semibold text-amber-900 disabled:opacity-40"
+              >
+                Refuser
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-slate-600">
+                Les coches sont figées le temps que l’administrateur examine la demande.
+              </p>
+              <button
+                onClick={onRenvoyer}
+                disabled={enCours}
+                className="rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-40"
+              >
+                Retirer la demande
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {etat.statut === 'validee' && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
@@ -516,5 +598,81 @@ function EnTetePaiement({
 
       {erreur && <div className="mt-3"><ErrorNote>{erreur.message}</ErrorNote></div>}
     </div>
+  )
+}
+
+/**
+ * À PARTIR DE DÉCEMBRE 2026 : LA VALIDATION DES PAIEMENTS CLÔTURE LE MOIS.
+ *
+ * L'utilisateur coche, puis DEMANDE la validation. L'administrateur
+ * VALIDE — demandée ou non, tout coché ou non : c'est lui qui juge que
+ * l'étape est satisfaisante. Sa validation clôture le mois, et le mois
+ * suivant peut alors se clôturer à son tour.
+ */
+function ActionsNouvelleRegle({
+  etat, mois, estAdmin, onValider, enCours,
+}: {
+  etat: EtatPaiement
+  mois: string
+  estAdmin: boolean
+  onValider: () => void
+  enCours: boolean
+}) {
+  if (etat.statut === 'validee') {
+    return (
+      <span className="rounded-lg bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-900">
+        Paiements validés{etat.validee_par_nom ? ` par ${etat.validee_par_nom}` : ''}
+        {etat.validee_le ? ` le ${formatDateFr(etat.validee_le.slice(0, 10))}` : ''}
+        {etat.mois_cloture ? ` — ${mois} clôturé` : ''}
+      </span>
+    )
+  }
+  if (etat.statut === 'reouverture_demandee') {
+    return (
+      <span className="rounded-lg bg-amber-100 px-3 py-1.5 text-sm font-semibold text-amber-900">
+        Réouverture demandée
+      </span>
+    )
+  }
+  if (!etat.liste_ouverte) {
+    return (
+      <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm text-slate-600">
+        {etat.statut_mois === 'validation_demandee'
+          ? `La paie de ${mois} attend la validation de l’administrateur`
+          : `La clôture de ${mois} n’est pas encore demandée (fenêtre « La Paie »)`}
+      </span>
+    )
+  }
+  const bouton = estAdmin ? (
+    <button
+      onClick={onValider}
+      disabled={enCours}
+      title="Même s’il reste des agents non cochés : ils resteront visibles comme non payés"
+      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+    >
+      {enCours ? '…' : `Valider les paiements et clôturer ${mois}`}
+    </button>
+  ) : null
+  if (etat.statut === 'demandee') {
+    return (
+      <>
+        <span className="rounded-lg bg-amber-100 px-3 py-1.5 text-sm font-semibold text-amber-900">
+          Validation demandée{etat.demandee_par_nom ? ` par ${etat.demandee_par_nom}` : ''}
+          {etat.demandee_le ? ` le ${formatDateFr(etat.demandee_le.slice(0, 10))}` : ''}
+          {estAdmin ? '' : ' — attend l’administrateur'}
+        </span>
+        {bouton}
+      </>
+    )
+  }
+  return bouton ?? (
+    <button
+      onClick={onValider}
+      disabled={enCours}
+      title="L’administrateur vérifie ensuite et clôture le mois"
+      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+    >
+      {enCours ? '…' : 'Demander la validation des paiements'}
+    </button>
   )
 }

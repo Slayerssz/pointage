@@ -362,3 +362,13 @@ export function useSortiesDuMois(
 // --- Bulletin journalier ------------------------------------------------------
 
 export { heuresAffichees, PLAFOND_HEURES_DEFAUT } from './heures'
+
+/**
+ * BLOC 112 — À PARTIR DE DÉCEMBRE 2026, LA VALIDATION DES PAIEMENTS
+ * CLÔTURE LE MOIS. Les mois d'avant gardent leur règle d'avant. La base
+ * tranche (cloture_par_paiements) ; ceci n'en est que le reflet à l'écran.
+ */
+export function clotureParPaiements(annee: number, mois: number): boolean {
+  return annee * 100 + mois >= 202612
+}
+
