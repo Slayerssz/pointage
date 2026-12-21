@@ -12,6 +12,7 @@ import {
 } from '../../lib/superviseur'
 import { ErrorNote, Spinner } from '../../components/ui'
 import { usePhotoProfil } from '../../lib/documents'
+import PhotoAgrandie from '../../components/PhotoAgrandie'
 import { useOption } from '../../lib/options'
 import { useAuth } from '../../contexts/AuthContext'
 import AgentsLibres from '../../components/AgentsLibres'
@@ -27,13 +28,17 @@ import {
  */
 function PhotoRonde({ chemin, nom }: { chemin: string | null | undefined; nom: string }) {
   const { data: url } = usePhotoProfil(chemin)
+  const t = useMots()
   const initiales = nom.split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join('')
+  // Un toucher sur la photo l'ouvre en grand ; sans photo, rien à agrandir.
   return (
-    <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-sm font-semibold text-slate-500 ring-2 ring-white shadow-sm">
-      {url
-        ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover object-top" />
-        : initiales}
-    </span>
+    <PhotoAgrandie url={url} nom={nom} fermerLabel={t('fermer')}>
+      <span className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-sm font-semibold text-slate-500 ring-2 ring-white shadow-sm">
+        {url
+          ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover object-top" />
+          : initiales}
+      </span>
+    </PhotoAgrandie>
   )
 }
 

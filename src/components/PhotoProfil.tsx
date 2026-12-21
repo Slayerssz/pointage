@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useDeposerPhoto, usePhotoProfil, useSupprimerPhoto } from '../lib/documents'
 import type { Employee } from '../lib/types'
 import { ErrorNote } from './ui'
+import PhotoAgrandie from './PhotoAgrandie'
 
 /** Initiales, affichées tant qu'aucune photo n'a été déposée. */
 function initiales(nom: string): string {
@@ -37,7 +38,9 @@ export default function PhotoProfil({ employee }: { employee: Employee }) {
       <div className="flex items-center gap-4">
         <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-slate-100 ring-1 ring-slate-200">
           {url ? (
-            <img src={url} alt={`Photo de ${employee.nom_prenom}`} className="h-full w-full object-cover" />
+            <PhotoAgrandie url={url} nom={employee.nom_prenom}>
+              <img src={url} alt={`Photo de ${employee.nom_prenom}`} className="block h-24 w-24 object-cover" />
+            </PhotoAgrandie>
           ) : (
             <div className="flex h-full w-full items-center justify-center text-2xl font-semibold text-slate-400">
               {isLoading && employee.photo_path ? '…' : initiales(employee.nom_prenom)}

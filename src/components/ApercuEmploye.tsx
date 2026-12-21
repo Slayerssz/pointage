@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { usePhotoProfil } from '../lib/documents'
+import PhotoAgrandie from './PhotoAgrandie'
 import { useCongesEmploye, useContratsEmploye } from '../lib/paie'
 import { contratAffichage } from '../lib/contrats'
 import { computeAge, formatDateFr } from '../lib/dates'
@@ -74,15 +75,17 @@ export default function ApercuEmploye({
       >
         {/* Bandeau : qui est-ce, et où */}
         <div className="flex items-start gap-4 border-b border-slate-200 p-5">
-          <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-slate-100 ring-1 ring-slate-200">
-            {photo ? (
-              <img src={photo} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-xl font-semibold text-slate-400">
-                {initiales(employee.nom_prenom)}
-              </div>
-            )}
-          </div>
+          <PhotoAgrandie url={photo} nom={employee.nom_prenom}>
+            <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-slate-100 ring-1 ring-slate-200">
+              {photo ? (
+                <img src={photo} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-xl font-semibold text-slate-400">
+                  {initiales(employee.nom_prenom)}
+                </div>
+              )}
+            </div>
+          </PhotoAgrandie>
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">

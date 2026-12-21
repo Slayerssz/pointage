@@ -48,6 +48,7 @@ const MOTS: Record<string, [string, string]> = {
   absent: ['Absent', 'غائب'],
   plus: ['Plus', 'المزيد'],
   annuler: ['Annuler', 'إلغاء'],
+  fermer: ['Fermer', 'إغلاق'],
   repos: ['Repos', 'راحة'],
   malade: ['Malade', 'مرض'],
   conge: ['Congé', 'عطلة'],
