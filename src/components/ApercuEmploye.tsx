@@ -29,6 +29,7 @@ export default function ApercuEmploye({
   onModifier,
   onFiche,
   onSolde,
+  onDemission,
   onClose,
 }: {
   employee: Employee
@@ -41,6 +42,8 @@ export default function ApercuEmploye({
   onFiche?: () => void
   /** Imprimer son reçu pour solde de tout compte — pour un départ. */
   onSolde?: () => void
+  /** Établir sa demande de démission — l'autre papier d'un départ. */
+  onDemission?: () => void
   onClose: () => void
 }) {
   useFermerSurEchap(onClose)
@@ -259,7 +262,15 @@ export default function ApercuEmploye({
               onClick={onSolde}
               className="rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              Imprimer le solde de tout compte
+              Solde de tout compte
+            </button>
+          )}
+          {onDemission && (
+            <button
+              onClick={onDemission}
+              className="rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Démission
             </button>
           )}
           {onFiche && (

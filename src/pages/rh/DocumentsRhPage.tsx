@@ -104,7 +104,11 @@ export default function DocumentsRhPage() {
       return ((data ?? []) as {
         id: string; libelle: string; a_quoi: string; dossier: string
         langue: 'fr' | 'ar'; modele: ModeleContrat; remplace_cle?: string | null
-      }[]).map((d) => ({
+      }[])
+        /* LES PAPIERS PROPRES À LA SECTION SORTIES (« sortie_… ») se
+           retouchent là-bas : ici, ils doubleraient le reçu de la liste. */
+        .filter((d) => !(d.remplace_cle ?? '').startsWith('sortie_'))
+        .map((d) => ({
         /* UN DOCUMENT QUI EN RECOUVRE UN AUTRE GARDE SA CLÉ : sinon
            les deux paraîtraient dans la liste, l'original et sa
            correction, et l'on imprimerait l'un pour l'autre. */

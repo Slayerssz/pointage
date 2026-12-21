@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { formatDateFr, todayIso } from '../../lib/dates'
 import { formatDH } from '../../lib/paie'
-import { modeleSolde } from '../../lib/soldeToutCompte'
 import { champsASaisir, dateDoc, valeursEmploye } from '../../lib/champsDocument'
 import {
   useAnnulerSortie, useApercuArchivage, useArchiverSorties, useEnregistrerSortie,
@@ -16,12 +15,12 @@ import PanneauDocument from '../../components/PanneauDocument'
 import DocumentsSignes from '../../components/DocumentsSignes'
 import ArchiveSorties from '../../components/ArchiveSorties'
 import { useDocuments } from '../../lib/documents'
-import { useModeleSociete } from '../../lib/modeleSociete'
 import { ChampDecimal, Chip, EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import type { Employee } from '../../lib/types'
 import { useSites, useSitesPrincipaux, useSociete } from '../../lib/queries'
 import ApercuEmploye from '../../components/ApercuEmploye'
-import SoldeImpression from '../../components/SoldeImpression'
+import DocumentSortie from '../../components/DocumentSortie'
+import { useModeleSortie, type PapierSortie } from '../../lib/papiersSortie'
 import DemanderDateSortie from '../../components/DemanderDateSortie'
 import ReprendreEmploye from '../../components/ReprendreEmploye'
 import { estAdministrateur } from '../../lib/roles'
@@ -87,7 +86,8 @@ export default function SortiesPage({ dansSortie = false }: { dansSortie?: boole
   const { data: principaux } = useSitesPrincipaux(companyId)
   const [apercu, setApercu] = useState<Employee | null>(null)
   // Le reçu, sorti d'un clic depuis la fiche de la personne.
-  const [solde, setSolde] = useState<Employee | null>(null)
+  // Le papier de départ ouvert depuis la fiche d'un sortant.
+  const [papier, setPapier] = useState<{ quoi: PapierSortie; employe: Employee } | null>(null)
   // Corriger une date de sortie : ceux qu'on a marqués avant la mise à
   // jour portent la date du jour, et non celle de leur vrai départ.
   const [aCorriger, setACorriger] = useState<Employee | null>(null)
@@ -386,17 +386,20 @@ export default function SortiesPage({ dansSortie = false }: { dansSortie?: boole
             const sp = tousLesSites?.find((s) => s.id === apercu.site_id)?.site_principal_id
             return sp ? (principaux?.find((p) => p.id === sp)?.name ?? null) : null
           })()}
-          onSolde={() => { setSolde(apercu); setApercu(null) }}
+          onSolde={() => { setPapier({ quoi: 'solde', employe: apercu }); setApercu(null) }}
+          onDemission={() => { setPapier({ quoi: 'demission', employe: apercu }); setApercu(null) }}
           onClose={() => setApercu(null)}
         />
       )}
 
-      {solde && (
-        <SoldeImpression
-          employee={solde}
+      {papier && (
+        <DocumentSortie
+          papier={papier.quoi}
+          employee={papier.employe}
           entreprise={company?.name ?? ''}
-          sortie={(sorties ?? []).find((s) => s.employee_id === solde.id) ?? null}
-          onClose={() => setSolde(null)}
+          companyId={papier.employe.company_id}
+          sortie={(sorties ?? []).find((s) => s.employee_id === papier.employe.id) ?? null}
+          onClose={() => setPapier(null)}
         />
       )}
 
@@ -560,8 +563,9 @@ function FormulaireSortie({
   companyId: string | undefined
   sortie: Sortie | null
 }) {
-  const { data: cleModele } = useModeleSociete(employee.company_id)
-  const modele = useMemo(() => modeleSolde(entreprise, cleModele), [entreprise, cleModele])
+  // Le reçu tel qu'il s'imprime, retouches de la société comprises.
+  const { modele } = useModeleSortie('solde', employee.company_id, entreprise)
+  const [papier, setPapier] = useState<PapierSortie | null>(null)
   const enregistrer = useEnregistrerSortie(companyId)
 
   const [f, setF] = useState({
@@ -570,9 +574,14 @@ function FormulaireSortie({
     mode: sortie?.mode_reglement ?? employee.mode_reglement ?? 'Virement',
   })
   const [docLibre, setDocLibre] = useState<Record<string, string>>(() => ({
-    ...(modeleSolde(entreprise, cleModele).defauts ?? {}),
     ...((sortie?.champs_document ?? {}) as Record<string, string>),
   }))
+  // Les mentions de la société arrivent avec le modèle : elles
+  // complètent ce qui n'a pas encore été saisi, sans rien écraser.
+  useEffect(() => {
+    if (!modele?.defauts) return
+    setDocLibre((p) => ({ ...modele.defauts, ...p }))
+  }, [modele])
 
   // Le reçu signé conditionne la validation : sans lui, rien ne prouve
   // que le salarié a accepté son solde.
@@ -624,6 +633,18 @@ function FormulaireSortie({
               <ErrorNote>{enregistrer.error.message}</ErrorNote>
             </div>
           )}
+          <button
+            onClick={() => setPapier('solde')}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Solde de tout compte
+          </button>
+          <button
+            onClick={() => setPapier('demission')}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Démission
+          </button>
           <button
             onClick={() => enregistrer.mutate(champs)}
             disabled={enregistrer.isPending || !f.date_sortie}
@@ -707,6 +728,18 @@ function FormulaireSortie({
             aide="Imprimez le reçu, faites-le signer, puis déposez le scan ici. Le départ ne peut être validé qu’ensuite."
           />
         </div>
+      )}
+
+      {papier && (
+        <DocumentSortie
+          papier={papier}
+          employee={employee}
+          entreprise={entreprise}
+          companyId={employee.company_id}
+          sortie={sortie}
+          saisie={papier === 'solde' ? f : undefined}
+          onClose={() => setPapier(null)}
+        />
       )}
 
       {aSaisir.length > 0 && (
