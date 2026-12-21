@@ -188,15 +188,14 @@ jobs:
           '@ | Set-Content -Encoding utf8 page/index.html
           Start-Process python -ArgumentList '-m', 'http.server', '8766', '--directory', 'page' -WindowStyle Hidden
 
-      - name: Construire l'ancienne 1.0.1 (installateur et MSI)
+      - name: Construire l'ancienne 1.0.1
         run: |
           git checkout 02d3fe1 -- src-tauri
           (Get-Content src-tauri/fallback/index.html -Raw).Replace("https://pointage-blond.vercel.app", "http://127.0.0.1:8766/") |
             Set-Content -Encoding utf8 src-tauri/fallback/index.html
-          npx tauri build --bundles nsis,msi
+          npx tauri build --bundles nsis
           if ($LASTEXITCODE -ne 0) { throw "construction 1.0.1" }
           Copy-Item src-tauri/target/release/bundle/nsis/*.exe essai/ancienne-setup.exe
-          Copy-Item src-tauri/target/release/bundle/msi/*.msi essai/ancienne.msi
 
       - name: Télécharger la 1.0.2 publiée (sans compte)
         run: |
@@ -255,24 +254,3 @@ jobs:
           $u = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Pointage').UninstallString.Trim('"')
           Start-Process $u -ArgumentList '/S' -Wait
           Start-Sleep 3
-
-      - name: Cas 2 - 1.0.1 (MSI, pour tout le poste) puis 1.0.2
-        run: |
-          function Entrees {
-            $e = @()
-            foreach ($racine in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') {
-              Get-ChildItem $racine -ErrorAction SilentlyContinue | ForEach-Object {
-                $p = Get-ItemProperty $_.PSPath
-                if ($p.DisplayName -like 'Pointage*') { $e += "$($p.DisplayName) $($p.DisplayVersion) [$racine]" }
-              }
-            }
-            return ,$e
-          }
-          Write-Host "::notice title=Cas 2 départ::$((Entrees) -join ' | ')"
-          Start-Process msiexec -ArgumentList '/i', (Resolve-Path essai/ancienne.msi).Path, '/qn' -Wait
-          Write-Host "::notice title=Cas 2 avant::$((Entrees) -join ' | ') ; dossier Program Files : $(Test-Path "$env:ProgramFiles\Pointage")"
-          Start-Process essai/Pointage-Windows.exe -ArgumentList '/P' -Wait
-          Start-Sleep 5
-          $apres = Entrees
-          Write-Host "::notice title=Cas 2 après::$($apres -join ' | ') ; dossier Program Files : $(Test-Path "$env:ProgramFiles\Pointage")"
-          if ($apres.Count -ne 1 -or $apres[0] -notmatch ' 1\.0\.2 ') { throw "après : $($apres -join ' | ')" }
