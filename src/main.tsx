@@ -6,6 +6,8 @@ import { langueDuPoste, refusTraduit } from './lib/mots'
 import { registerSW } from 'virtual:pwa-register'
 import './index.css'
 import App from './App'
+import BureauObsolete from './components/BureauObsolete'
+import { etatBureau, type FenetreBureau } from './lib/versionBureau'
 
 registerSW({ immediate: true })
 
@@ -18,8 +20,14 @@ appliquerReglages(lireReglages())
    c'est l'application qui lui pose son traducteur en démarrant. */
 poserTraducteurErreurs((m) => refusTraduit(m, langueDuPoste()))
 
+/* L'APPLICATION DE BUREAU TROP ANCIENNE EST BLOQUÉE (voir
+   lib/versionBureau.ts) : le navigateur et le téléphone passent toujours. */
+const bureau = etatBureau(window as unknown as FenetreBureau)
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {bureau === 'obsolete' || bureau === 'obsolete-maj-auto'
+      ? <BureauObsolete etat={bureau} />
+      : <App />}
   </StrictMode>,
 )

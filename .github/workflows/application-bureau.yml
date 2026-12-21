@@ -155,6 +155,10 @@ jobs:
           json.dump(m, open(os.path.join(d, "maj-bureau.json"), "w"), indent=2)
           print(json.dumps(m, indent=2))
           PY
+          # Noms fixes : le site renvoie les anciennes versions bloquées vers
+          # releases/latest/download/Pointage-Windows.exe (ou -Mac.dmg).
+          cp "$EXE" sortie/Pointage-Windows.exe
+          [ -n "$DMG" ] && cp "$DMG" sortie/Pointage-Mac.dmg
           gh release create "bureau-v$V" sortie/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

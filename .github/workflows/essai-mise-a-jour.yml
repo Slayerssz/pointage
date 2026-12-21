@@ -99,3 +99,61 @@ jobs:
           $entrees = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like 'Pointage*' })
           echo "::notice title=Programmes installés::$($entrees.Count) entrée(s) Pointage"
           if (-not $apres) { throw "Pointage ne s'est pas rouvert" }
+
+  blocage:
+    name: Windows - ancienne 1.0.1 bloquée, nouvelle acceptée
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Page d'essai qui applique la règle du site
+        run: |
+          New-Item -ItemType Directory -Force page | Out-Null
+          node -e "const m=require('node:module');const fs=require('fs');fs.writeFileSync('page/versionBureau.js',m.stripTypeScriptTypes(fs.readFileSync('src/lib/versionBureau.ts','utf8')))"
+          @'
+          <!doctype html><html><head><meta charset="utf-8"><title>essai</title></head><body>
+          <script type="module">
+          import { etatBureau } from './versionBureau.js';
+          document.title = 'ETAT=' + etatBureau(window) + ' v=' + ((window.__POINTAGE_BUREAU__ || {}).version || '-');
+          </script></body></html>
+          '@ | Set-Content -Encoding utf8 page/index.html
+          Start-Process python -ArgumentList '-m', 'http.server', '8766', '--directory', 'page' -WindowStyle Hidden
+          Start-Sleep 2
+      - name: Icônes
+        run: |
+          npm install --no-save @tauri-apps/cli@^2
+          npx tauri icon src-tauri/icone-source.png
+      - name: Essayer la nouvelle version puis la 1.0.1
+        run: |
+          function Essayer($nom) {
+            (Get-Content src-tauri/fallback/index.html -Raw).Replace("https://pointage-blond.vercel.app", "http://127.0.0.1:8766/") |
+              Set-Content -Encoding utf8 src-tauri/fallback/index.html
+            Push-Location src-tauri
+            cargo build
+            if ($LASTEXITCODE -ne 0) { throw "construction $nom" }
+            Pop-Location
+            $env:POINTAGE_MAJ_URL = 'http://127.0.0.1:1/rien.json'
+            $p = Start-Process src-tauri/target/debug/pointage.exe -PassThru
+            $titre = ''
+            for ($i = 0; $i -lt 30 -and -not $titre.StartsWith('ETAT='); $i++) {
+              Start-Sleep 2
+              $titre = (Get-Process -Id $p.Id).MainWindowTitle
+            }
+            Stop-Process -Id $p.Id -Force
+            echo "::notice title=$nom::$titre"
+            git checkout -- src-tauri/fallback/index.html
+            return $titre
+          }
+          $nouvelle = Essayer 'Nouvelle version'
+          git checkout 02d3fe1 -- src-tauri
+          $ancienne = Essayer 'Ancienne 1.0.1'
+          if (-not $nouvelle.StartsWith('ETAT=a-jour')) { throw "nouvelle : $nouvelle" }
+          if (-not $ancienne.StartsWith('ETAT=obsolete ')) { throw "ancienne : $ancienne" }
