@@ -19,7 +19,7 @@ export default function OrganisationsPage() {
   const [parametres, setParametres] = useState<Company | null>(null)
 
   const { data: companies, isLoading, error } = useQuery({
-    queryKey: ['companies'],
+    queryKey: ['companies', 'avec-nombres'],
     queryFn: async (): Promise<(Company & { sites: { count: number }[]; employees: { count: number }[] })[]> => {
       const { data, error } = await supabase
         .from('companies')

@@ -276,7 +276,7 @@ export default function PointageMois({
 
   // Les automatisations proposées par le bouton « + », et qui en a une.
   const raccourcis = useQuery({
-    queryKey: ['automatisations'],
+    queryKey: ['automatisations', 'raccourcis'],
     // Une automatisation créée à l'instant dans Paramètres doit paraître
     // au clic suivant sur « + », sans recharger la page.
     staleTime: 0,
@@ -289,8 +289,11 @@ export default function PointageMois({
     },
   })
 
+  // Clé propre : l'onglet « Agents automatisés » range une LISTE sous
+  // ['agents-automatises', 'liste'] ; ici c'est une Map. Même clé = l'un
+  // lit la forme de l'autre (« .filter is not a function »).
   const programmes = useQuery({
-    queryKey: ['agents-automatises'],
+    queryKey: ['agents-automatises', 'carte'],
     queryFn: async () => {
       const { data, error } = await supabase.rpc('agents_automatises')
       if (error) throw error

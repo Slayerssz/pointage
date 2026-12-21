@@ -68,7 +68,7 @@ export function Automatisations() {
   const [fiche, setFiche] = useState<Automatisation | 'nouvelle' | null>(null)
 
   const liste = useQuery({
-    queryKey: ['automatisations'],
+    queryKey: ['automatisations', 'toutes'],
     queryFn: async (): Promise<Automatisation[]> => {
       const { data, error } = await supabase
         .from('automatisations').select('*').order('cree_le')
@@ -368,7 +368,7 @@ export function AgentsAutomatises() {
   const [compte, setCompte] = useState<string | null>(null)
 
   const liste = useQuery({
-    queryKey: ['agents-automatises'],
+    queryKey: ['agents-automatises', 'liste'],
     queryFn: async (): Promise<AgentAutomatise[]> => {
       const { data, error } = await supabase.rpc('agents_automatises')
       if (error) throw error
@@ -622,7 +622,7 @@ function AutomatiserQuelquun({
   const [avantJour, setAvantJour] = useState(false)
 
   const autos = useQuery({
-    queryKey: ['automatisations'],
+    queryKey: ['automatisations', 'actives'],
     queryFn: async (): Promise<Automatisation[]> => {
       const { data, error } = await supabase
         .from('automatisations').select('*').eq('actif', true).order('cree_le')
