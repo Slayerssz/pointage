@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { messageErreur } from '../lib/erreurBase'
+import { heuresDuRythme } from '../lib/heuresRythme'
 
 /**
  * LE SIMULATEUR DE PAIE.
@@ -106,15 +107,16 @@ export default function SimulateurPaie({
     const plafond = Number(t.plafond_heures) || 191
 
     /* DEUX FAÇONS DE TROUVER LE TOTAL : un total donné à la main, ou
-       le rythme. Le samedi, quand il a ses propres heures, remplace
-       le dernier jour de la semaine. */
+       le rythme. LE RYTHME EST CELUI DE L'AGENT, SAMEDI COMPRIS : ses
+       heures par jour, tous les jours de la semaine. Les heures fixes
+       du samedi des Paramètres de paie (6,25 h) remplaçaient le dernier
+       jour, et 8 h × 5,5 j sortait à 183,08 h au lieu de 191.
+       LE TOTAL EST ARRONDI À L'HEURE ENTIÈRE, comme à la paie
+       (heures_payees) : 8 × 5,5 × 52 ÷ 12 = 190,67 → 191 h. */
     const nbH = nombre(h, Number(heuresParJour.replace(',', '.')) || 8)
     const nbJ = nombre(j, Number(jours.replace(',', '.')) || 5.5)
     const donne = total.trim() ? nombre(total, 0) : null
-    const semaine = t.samedi_actif && Number(t.samedi_heures) > 0 && nbJ >= 1
-      ? Math.max(nbJ - 1, 0) * nbH + Number(t.samedi_heures)
-      : nbJ * nbH
-    const parRythme = Math.round(semaine * 52 / 12 * 100) / 100
+    const parRythme = heuresDuRythme(nbH, nbJ)
     const heures = donne ?? parRythme
 
     /* LE PLAFOND NE COUPE PLUS : IL SÉPARE. Les heures jusqu'au
@@ -136,9 +138,7 @@ export default function SimulateurPaie({
     const cnss = Math.round(brut * Number(t.taux_cnss)) / 100
     const amo = Math.round(brut * Number(t.taux_amo)) / 100
     return { brut, cnss, amo, net: Math.round((brut - cnss - amo) * 100) / 100,
-             heures, smigH, plafond, nbH, nbJ, hNormales, hSup, maj, enDh,
-             samedi: t.samedi_actif && Number(t.samedi_heures) > 0
-               ? Number(t.samedi_heures) : null }
+             heures, smigH, plafond, nbH, nbJ, hNormales, hSup, maj, enDh }
   }, [t, mode, saisi, sh, h, j, total, heuresParJour, jours])
 
   const valider = useMutation({
@@ -301,9 +301,6 @@ export default function SimulateurPaie({
               </>
             ) : (
               <>{dh(calcul.heures)} h × {dh(calcul.smigH)} DH</>
-            )}
-            {calcul.samedi != null && (
-              <> · samedi compté {dh(calcul.samedi)} h</>
             )}
             {' '}· les taux modifiés ici ne sont pas enregistrés.
           </p>
