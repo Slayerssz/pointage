@@ -37,6 +37,15 @@ egal('minimum futur 1.0.3 : la 1.0.2 se met à jour seule',
   etatBureau({ ...TAURI, __POINTAGE_BUREAU__: { version: '1.0.2' } }, '1.0.3'), 'obsolete-maj-auto')
 egal('minimum actuel', VERSION_BUREAU_MINIMALE, '1.0.2')
 
+// Mac : pas bloqué tant qu'aucune version Mac n'est publiée.
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'
+const WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131'
+egal('Mac 1.0.1 sans .dmg publié : passe', etatBureau(TAURI, undefined, MAC, false), 'a-jour')
+egal('Mac 1.0.1 avec .dmg publié : bloqué', etatBureau(TAURI, undefined, MAC, true), 'obsolete')
+egal('Windows 1.0.1 : bloqué', etatBureau(TAURI, undefined, WIN, false), 'obsolete')
+egal('Windows 1.0.2 : passe', etatBureau({ ...TAURI, __POINTAGE_BUREAU__: { version: '1.0.2' } }, undefined, WIN), 'a-jour')
+egal('navigateur Mac : passe', etatBureau({}, undefined, MAC), 'navigateur')
+
 // Comparaison des numéros.
 vrai('1.0.9 < 1.0.10', comparerVersions('1.0.9', '1.0.10') < 0)
 vrai('1.1 > 1.0.99', comparerVersions('1.1', '1.0.99') > 0)

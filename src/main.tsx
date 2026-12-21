@@ -22,7 +22,9 @@ poserTraducteurErreurs((m) => refusTraduit(m, langueDuPoste()))
 
 /* L'APPLICATION DE BUREAU TROP ANCIENNE EST BLOQUÉE (voir
    lib/versionBureau.ts) : le navigateur et le téléphone passent toujours. */
-const bureau = etatBureau(window as unknown as FenetreBureau)
+const bureau = etatBureau(
+  window as unknown as FenetreBureau, undefined, navigator.userAgent,
+)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
