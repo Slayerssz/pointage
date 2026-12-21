@@ -158,3 +158,121 @@ jobs:
           Write-Host "nouvelle = [$nouvelle] ; ancienne = [$ancienne]"
           if (-not $nouvelle.StartsWith('ETAT=a-jour')) { throw "nouvelle : $nouvelle" }
           if (-not $ancienne.StartsWith('ETAT=obsolete ')) { throw "ancienne : $ancienne" }
+
+  remplacement:
+    name: Windows - téléchargement depuis la 1.0.1 et remplacement par la 1.0.2 publiée
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Outils Tauri
+        run: |
+          npm install --no-save @tauri-apps/cli@^2
+          npx tauri icon src-tauri/icone-source.png
+
+      - name: Page d'essai qui fait comme l'écran de blocage (téléchargement tout seul)
+        run: |
+          New-Item -ItemType Directory -Force page, essai | Out-Null
+          @'
+          <!doctype html><html><head><meta charset="utf-8"><title>ESSAI</title></head><body>
+          <script>setTimeout(function () { location.href = 'https://github.com/Slayerssz/pointage/releases/latest/download/Pointage-Windows.exe' }, 800)</script>
+          </body></html>
+          '@ | Set-Content -Encoding utf8 page/index.html
+          Start-Process python -ArgumentList '-m', 'http.server', '8766', '--directory', 'page' -WindowStyle Hidden
+
+      - name: Construire l'ancienne 1.0.1 (installateur et MSI)
+        run: |
+          git checkout 02d3fe1 -- src-tauri
+          (Get-Content src-tauri/fallback/index.html -Raw).Replace("https://pointage-blond.vercel.app", "http://127.0.0.1:8766/") |
+            Set-Content -Encoding utf8 src-tauri/fallback/index.html
+          npx tauri build --bundles nsis,msi
+          if ($LASTEXITCODE -ne 0) { throw "construction 1.0.1" }
+          Copy-Item src-tauri/target/release/bundle/nsis/*.exe essai/ancienne-setup.exe
+          Copy-Item src-tauri/target/release/bundle/msi/*.msi essai/ancienne.msi
+
+      - name: Télécharger la 1.0.2 publiée (sans compte)
+        run: |
+          Invoke-WebRequest 'https://github.com/Slayerssz/pointage/releases/latest/download/Pointage-Windows.exe' -OutFile essai/Pointage-Windows.exe -UseBasicParsing
+          $h = (Get-FileHash essai/Pointage-Windows.exe -Algorithm SHA256).Hash.ToLower()
+          Write-Host "::notice title=Téléchargement sans compte::Pointage-Windows.exe $((Get-Item essai/Pointage-Windows.exe).Length) octets, $h"
+
+      - name: Cas 1 - 1.0.1 (installateur) puis 1.0.2
+        run: |
+          function Etat($cas) {
+            $entrees = @()
+            foreach ($racine in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') {
+              Get-ChildItem $racine -ErrorAction SilentlyContinue | ForEach-Object {
+                $p = Get-ItemProperty $_.PSPath
+                if ($p.DisplayName -like 'Pointage*') { $entrees += "$($p.DisplayName) $($p.DisplayVersion) [$racine]" }
+              }
+            }
+            $sh = New-Object -ComObject WScript.Shell
+            $liens = @()
+            foreach ($l in @("$env:USERPROFILE\Desktop\Pointage.lnk", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Pointage.lnk", "$env:PUBLIC\Desktop\Pointage.lnk", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Pointage.lnk")) {
+              if (Test-Path $l) {
+                $c = $sh.CreateShortcut($l).TargetPath
+                $v = if (Test-Path $c) { (Get-Item $c).VersionInfo.ProductVersion } else { 'cible absente' }
+                $liens += "$l -> $c ($v)"
+              }
+            }
+            $exes = @(Get-ChildItem "$env:LOCALAPPDATA\Pointage\*.exe", "$env:ProgramFiles\Pointage\*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'uninstall' } | ForEach-Object { "$($_.FullName) $($_.VersionInfo.ProductVersion)" })
+            Write-Host "::notice title=$cas - programmes installés::$($entrees -join ' | ')"
+            Write-Host "::notice title=$cas - raccourcis::$($liens -join ' | ')"
+            Write-Host "::notice title=$cas - applications sur le disque::$($exes -join ' | ')"
+            return ,$entrees
+          }
+          Start-Process essai/ancienne-setup.exe -ArgumentList '/S' -Wait
+          $avant = Etat 'Cas 1 avant'
+
+          # L'ancienne application lance le téléchargement toute seule.
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Pointage\*.exe" | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+          $app = Start-Process $exe.FullName -PassThru
+          $telecharge = $null
+          for ($i = 0; $i -lt 45 -and -not $telecharge; $i++) {
+            Start-Sleep 2
+            $telecharge = Get-ChildItem "$env:USERPROFILE\Downloads\Pointage-Windows*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          if ($telecharge) {
+            Write-Host "::notice title=Cas 1 - téléchargement depuis l'ancienne appli::$($telecharge.FullName) $($telecharge.Length) octets après $((($i)*2)) s"
+          } else {
+            $dl = (Get-ChildItem "$env:USERPROFILE\Downloads" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', '
+            Write-Host "::warning title=Cas 1 - téléchargement depuis l'ancienne appli::aucun fichier dans Téléchargements après 90 s ($dl)"
+          }
+
+          Start-Process essai/Pointage-Windows.exe -ArgumentList '/P' -Wait
+          $apres = Etat 'Cas 1 après'
+          if ($apres.Count -ne 1 -or $apres[0] -notmatch ' 1\.0\.2 ') { throw "après : $($apres -join ' | ')" }
+
+          $u = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Pointage').UninstallString.Trim('"')
+          Start-Process $u -ArgumentList '/S' -Wait
+          Start-Sleep 3
+
+      - name: Cas 2 - 1.0.1 (MSI, pour tout le poste) puis 1.0.2
+        run: |
+          function Entrees {
+            $e = @()
+            foreach ($racine in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') {
+              Get-ChildItem $racine -ErrorAction SilentlyContinue | ForEach-Object {
+                $p = Get-ItemProperty $_.PSPath
+                if ($p.DisplayName -like 'Pointage*') { $e += "$($p.DisplayName) $($p.DisplayVersion) [$racine]" }
+              }
+            }
+            return ,$e
+          }
+          Write-Host "::notice title=Cas 2 départ::$((Entrees) -join ' | ')"
+          Start-Process msiexec -ArgumentList '/i', (Resolve-Path essai/ancienne.msi).Path, '/qn' -Wait
+          Write-Host "::notice title=Cas 2 avant::$((Entrees) -join ' | ') ; dossier Program Files : $(Test-Path "$env:ProgramFiles\Pointage")"
+          Start-Process essai/Pointage-Windows.exe -ArgumentList '/P' -Wait
+          Start-Sleep 5
+          $apres = Entrees
+          Write-Host "::notice title=Cas 2 après::$($apres -join ' | ') ; dossier Program Files : $(Test-Path "$env:ProgramFiles\Pointage")"
+          if ($apres.Count -ne 1 -or $apres[0] -notmatch ' 1\.0\.2 ') { throw "après : $($apres -join ' | ')" }

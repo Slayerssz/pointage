@@ -15,8 +15,16 @@ export default function BureauObsolete({ etat }: { etat: EtatBureau }) {
     // Les versions qui savent se mettre à jour : on leur demande de
     // vérifier tout de suite (adresse interceptée par l'application,
     // la page ne bouge pas).
-    if (auto) window.location.href = 'https://maj-pointage.invalid/verifier'
-  }, [auto])
+    if (auto) {
+      window.location.href = 'https://maj-pointage.invalid/verifier'
+      return
+    }
+    // Demande d'AYOUB (21 déc.) : le téléchargement démarre tout seul,
+    // sans clic et sans compte (lien public de GitHub). Une seule fois
+    // par ouverture ; le bouton permet de le relancer.
+    const minuteur = window.setTimeout(() => { window.location.href = lien }, 800)
+    return () => window.clearTimeout(minuteur)
+  }, [auto, lien])
 
   return (
     <div
@@ -44,10 +52,11 @@ export default function BureauObsolete({ etat }: { etat: EtatBureau }) {
           </p>
         ) : (
           <p style={{ color: '#94a3b8', lineHeight: 1.6, margin: '0 0 1.75rem' }}>
-            Cette version de Pointage n’est plus utilisable. Téléchargez la nouvelle
-            version, ouvrez le fichier pour l’installer, puis rouvrez Pointage. Vos
-            données ne bougent pas : tout est sur le serveur. Ensuite, les mises à
-            jour se feront toutes seules.
+            Cette version de Pointage n’est plus utilisable. Le téléchargement de la
+            nouvelle version démarre tout seul : ouvrez le fichier
+            Pointage-Windows.exe une fois téléchargé. Il remplace l’ancienne version
+            (rien à désinstaller) et vos données ne bougent pas, tout est sur le
+            serveur. Ensuite, les mises à jour se feront toutes seules.
           </p>
         )}
         <a
@@ -59,7 +68,7 @@ export default function BureauObsolete({ etat }: { etat: EtatBureau }) {
             textDecoration: 'none', fontSize: '.95rem',
           }}
         >
-          {auto ? 'Télécharger à la main' : 'Télécharger la nouvelle version'}
+          {auto ? 'Télécharger à la main' : 'Relancer le téléchargement'}
         </a>
         <p style={{ color: '#64748b', fontSize: '.8rem', marginTop: '1.5rem', lineHeight: 1.6 }}>
           Si le téléchargement ne démarre pas, ouvrez cette adresse dans votre navigateur :

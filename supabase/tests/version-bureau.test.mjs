@@ -56,6 +56,11 @@ egal('Windows', lienInstallation('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/
 egal('Mac', lienInstallation('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), LIEN_MAC)
 vrai('lien Windows stable', LIEN_WINDOWS.endsWith('/releases/latest/download/Pointage-Windows.exe'))
 
+// L'écran de blocage lance le téléchargement tout seul, sans compte.
+const ecran = lire('src/components/BureauObsolete.tsx')
+vrai('téléchargement lancé tout seul', ecran.includes('window.location.href = lien'))
+vrai('lien direct public, pas la page GitHub', !LIEN_WINDOWS.includes('/releases/tag/') && LIEN_WINDOWS.startsWith('https://github.com/'))
+
 // Branchements.
 const main = lire('src/main.tsx')
 vrai('main.tsx remplace tout Pointage par l\'écran de blocage', main.includes('<BureauObsolete etat={bureau} />'))
