@@ -37,6 +37,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -91,6 +92,8 @@ pub struct MiseAJour {
     etat: Mutex<Etat>,
     /// « Plus tard » : bandeau caché jusqu'à la prochaine vérification.
     masque: Mutex<bool>,
+    /// Une vérification tourne déjà (évite deux téléchargements à la fois).
+    en_cours: AtomicBool,
 }
 
 // ---------------------------------------------------------------- journal
@@ -164,6 +167,14 @@ pub fn action(app: &AppHandle, url: &Url) {
                 *maj.etat.lock().unwrap() = Etat::Rien;
             }
             afficher(app);
+        }
+        // Le site a vu que cette version est trop ancienne : on vérifie
+        // tout de suite et on réaffiche le bandeau même après « Plus tard ».
+        "verifier" => {
+            *maj.masque.lock().unwrap() = false;
+            afficher(app);
+            let app = app.clone();
+            std::thread::spawn(move || verifier_une_fois(&app));
         }
         "telecharger" => {
             let lien = match &*maj.etat.lock().unwrap() {
@@ -263,18 +274,26 @@ pub fn demarrer(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(PREMIERE_VERIFICATION);
         loop {
-            if let Err(e) = verifier(&app) {
-                journal(&format!("vérification : {e}"));
-                // Échec de téléchargement : on repart de zéro au prochain tour.
-                let maj = app.state::<MiseAJour>();
-                let en_cours = matches!(*maj.etat.lock().unwrap(), Etat::Telechargement { .. });
-                if en_cours {
-                    changer(&app, Etat::Rien);
-                }
-            }
+            verifier_une_fois(&app);
             std::thread::sleep(INTERVALLE);
         }
     });
+}
+
+fn verifier_une_fois(app: &AppHandle) {
+    let maj = app.state::<MiseAJour>();
+    if maj.en_cours.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Err(e) = verifier(app) {
+        journal(&format!("vérification : {e}"));
+        // Échec de téléchargement : on repart de zéro au prochain tour.
+        let telechargement = matches!(*maj.etat.lock().unwrap(), Etat::Telechargement { .. });
+        if telechargement {
+            changer(app, Etat::Rien);
+        }
+    }
+    maj.en_cours.store(false, Ordering::SeqCst);
 }
 
 fn adresse_manifeste() -> (String, bool) {

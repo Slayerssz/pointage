@@ -37,7 +37,15 @@ pub fn run() {
                 .cloned()
                 .expect("fenêtre « main » absente de tauri.conf.json");
             let pour_boutons = app.handle().clone();
+            // Repère lu par le site pour bloquer les versions trop anciennes
+            // (src/lib/versionBureau.ts). Les 1.0.0 et 1.0.1 ne l'ont pas.
+            let repere = format!(
+                "try{{Object.defineProperty(window,'__POINTAGE_BUREAU__',{{value:Object.freeze({{version:{}}}),configurable:false}});}}catch(e){{}}",
+                serde_json::to_string(&app.package_info().version.to_string())
+                    .unwrap_or_else(|_| "\"0.0.0\"".into())
+            );
             WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .initialization_script(&repere)
                 .on_navigation(move |url| {
                     if url.host_str() == Some(mise_a_jour::HOTE_ACTIONS) {
                         mise_a_jour::action(&pour_boutons, url);
