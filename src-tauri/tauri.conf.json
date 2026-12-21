@@ -9,7 +9,9 @@
   "app": {
     "windows": [
       {
-        "title": "Pointage — Groupe Triple A",
+        "label": "main",
+        "create": false,
+        "title": "Pointage",
         "url": "index.html",
         "width": 1280,
         "height": 860,

@@ -4,6 +4,7 @@ import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useInfosSocietes } from '../lib/infosSocietes'
+import { titreFenetre } from '../lib/titreFenetre'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer, useSociete } from '../lib/queries'
@@ -286,11 +287,13 @@ export default function Layout() {
   // LE TITRE DE LA FENÊTRE EST CELUI DE LA SOCIÉTÉ OÙ L'ON TRAVAILLE.
   // Il annonçait « Groupe Triple A » partout : avec douze sociétés et
   // trois onglets ouverts, on ne savait plus laquelle on regardait.
+  // Forme voulue (AYOUB, 21 déc.) : « Pointage » à la connexion, puis
+  // « Pointage - Société » une fois la société choisie. Le titre commence
+  // toujours par « Pointage », le nom de l'application installée : ainsi
+  // la fenêtre de l'application ne le répète pas devant.
   useEffect(() => {
-    document.title = company?.name
-      ? `${company.name} — Pointage`
-      : 'Pointage'
-    return () => { document.title = 'Pointage' }
+    document.title = titreFenetre(company?.name)
+    return () => { document.title = titreFenetre() }
   }, [company?.name])
   // Les sections confiées à ce compte. Sans réponse — ou sans aucune
   // ligne en base — tout reste ouvert, comme avant ce réglage.

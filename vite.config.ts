@@ -12,7 +12,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
       manifest: {
-        name: 'Pointage — Groupe Triple A',
+        name: 'Pointage',
         short_name: 'Pointage',
         description: 'Système de pointage du personnel',
         lang: 'fr',
