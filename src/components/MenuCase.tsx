@@ -42,7 +42,8 @@ import AgentsLibres from './AgentsLibres'
  * menu, leur calcul n'a jamais bougé.
  *
  * La demi-garde et la garde et demie restent hors du choix : les
- * pointages qui les portent gardent leur valeur, on n'en crée plus.
+ * pointages qui les portent gardent leur valeur, on n'en crée plus —
+ * la base les refuse (BLOC 117).
  */
 const CHOIX = [
   { code: 'X', libelle: 'Présent', touche: 'x', fond: 'hover:bg-emerald-50' },

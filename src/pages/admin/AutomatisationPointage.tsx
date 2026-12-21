@@ -37,8 +37,7 @@ export const JOURS = [
 /** Les lettres qu'une case peut porter, et ce qu'elles valent. */
 const LETTRES = [
   { code: 'X', libelle: 'X — journée travaillée' },
-  { code: 'X05', libelle: 'X05 — demi-journée' },
-  { code: 'X15', libelle: 'X15 — une journée et demie' },
+  /* X05 et X15 retirées pour tout le monde (21 déc. 2026, BLOC 117). */
   { code: 'XX', libelle: 'XX — double garde (24 h)' },
   { code: 'RT', libelle: 'RT — repos travaillé' },
   { code: 'R', libelle: 'R — repos' },

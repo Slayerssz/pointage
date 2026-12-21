@@ -71,8 +71,7 @@ const AUTRES = [
   { code: 'C', libelle: 'Congé' },
   { code: 'XX', libelle: 'Double garde' },
   /* La demi-garde (X05) et la garde et demie (X15) ne se proposent plus
-     au superviseur (demande du 21 déc. 2026) ; la base les lui refuse
-     aussi (BLOC 116). Le bureau les garde. */
+     à personne (21 déc. 2026) ; la base les refuse aussi (BLOC 117). */
   { code: 'RT', libelle: 'Repos travaillé' },
   { code: 'XF', libelle: 'Férié travaillé' },
 ]
