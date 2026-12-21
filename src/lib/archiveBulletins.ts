@@ -99,6 +99,35 @@ export function useEtablirBulletin(companyId: string | undefined) {
   })
 }
 
+/**
+ * Établir un bulletin EN UN CLIC, sans rien saisir : la base prend le
+ * salaire complet de la fiche employé (au mois le net, brut tiré ; à
+ * l'heure le brut) sur le mois entier — pas le pointage (BLOC 113).
+ * Comme l'autre, elle archive et rend la copie conservée.
+ */
+export function useEtablirBulletinDepuisFiche(companyId: string | undefined) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (v: { periodeId: string; employeeId: string }): Promise<Bulletin> => {
+      const { data: id, error } = await supabase.rpc('etablir_bulletin_depuis_fiche', {
+        p_periode: v.periodeId,
+        p_employee: v.employeeId,
+      })
+      if (error) throw error
+      const { data, error: erreurLecture } = await supabase
+        .from('bulletins_emis')
+        .select('document')
+        .eq('id', id)
+        .single()
+      if (erreurLecture) throw erreurLecture
+      return data.document as Bulletin
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bulletins-emis', companyId] })
+    },
+  })
+}
+
 export function useDemanderModification(companyId: string | undefined) {
   const qc = useQueryClient()
   return useMutation({

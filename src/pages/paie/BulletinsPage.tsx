@@ -2,7 +2,9 @@ import { useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { formatDH, moisLabel, usePeriodeDuMois } from '../../lib/paie'
 import { useBulletins, type Bulletin } from '../../lib/bulletin'
-import { useBulletinsEmis, useEtablirBulletin } from '../../lib/archiveBulletins'
+import {
+  useBulletinsEmis, useEtablirBulletin, useEtablirBulletinDepuisFiche,
+} from '../../lib/archiveBulletins'
 import ArchiveBulletins from '../../components/ArchiveBulletins'
 import SaisieBulletin from '../../components/SaisieBulletin'
 import { useModeleSociete } from '../../lib/modeleSociete'
@@ -157,6 +159,21 @@ function BulletinsDuMois({
   // recalcul : le papier et l'archive ne peuvent donc pas diverger.
   const [unSeul, setUnSeul] = useState<Bulletin | null>(null)
   const etablir = useEtablirBulletin(companyId)
+  // LE BOUTON « BULLETIN » NE DEMANDE PLUS RIEN (BLOC 113) : le salaire
+  // complet de la fiche, sur le mois entier. Un bulletin déjà établi et
+  // non rouvert à la modification se rouvre tel qu'il a été remis.
+  const depuisFiche = useEtablirBulletinDepuisFiche(companyId)
+  const { data: emis } = useBulletinsEmis(companyId)
+  const ouvrirBulletin = (employeeId: string) => {
+    etablir.reset()
+    const deja = (emis ?? []).find(
+      (b) => b.periode_id === periodeId && b.employee_id === employeeId)
+    if (deja && !deja.modification_autorisee) {
+      setUnSeul(deja.document)
+      return
+    }
+    depuisFiche.mutate({ periodeId, employeeId }, { onSuccess: (bulletin) => setUnSeul(bulletin) })
+  }
   const [recherche, setRecherche] = useState('')
   const [siteFiltre, setSiteFiltre] = useState('')
 
@@ -284,10 +301,19 @@ function BulletinsDuMois({
                   {formatDH(b.pied.net_a_payer)}
                 </span>
                 <button
-                  onClick={() => setASaisir(b.employe.id)}
-                  className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                  onClick={() => ouvrirBulletin(b.employe.id)}
+                  disabled={depuisFiche.isPending}
+                  title="Établi avec le salaire complet de la fiche employé, sur le mois entier"
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
                 >
                   Bulletin
+                </button>
+                <button
+                  onClick={() => setASaisir(b.employe.id)}
+                  title="Établir le bulletin avec d'autres chiffres (avance, montant ajouté…)"
+                  className="text-xs text-slate-400 underline hover:text-slate-600"
+                >
+                  Autres chiffres
                 </button>
               </span>
             </li>
@@ -295,12 +321,12 @@ function BulletinsDuMois({
         </ul>
       </div>
 
-      {etablir.isPending && <Spinner label="Établissement du bulletin…" />}
-      {etablir.error && (
+      {(etablir.isPending || depuisFiche.isPending) && <Spinner label="Établissement du bulletin…" />}
+      {(etablir.error || depuisFiche.error) && (
         <ErrorNote>
-          {etablir.error.message}
-          {etablir.error.message.includes('déjà été établi') && (
-            <> Rouvrez-le plus bas, ou demandez-en la modification.</>
+          {(etablir.error ?? depuisFiche.error)!.message}
+          {(etablir.error ?? depuisFiche.error)!.message.includes('déjà été établi') && (
+            <> Rouvrez-le dans « Les bulletins établis », ou demandez-en la modification.</>
           )}
         </ErrorNote>
       )}
@@ -311,6 +337,7 @@ function BulletinsDuMois({
           onValider={(saisie) => {
             const employeeId = aSaisir
             setASaisir(null)
+            depuisFiche.reset()
             etablir.mutate({ periodeId, employeeId, saisie },
                            { onSuccess: (bulletin) => setUnSeul(bulletin) })
           }}

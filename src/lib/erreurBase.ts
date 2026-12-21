@@ -37,6 +37,7 @@ const BLOC_DE: Record<string, string> = {
   valider_paiements: 'BLOC 72',
   renvoyer_validation_paiements: 'BLOC 112',
   etat_cloture_paiements: 'BLOC 112',
+  etablir_bulletin_depuis_fiche: 'BLOC 113',
   roles_que_je_peux_donner: 'BLOC 82',
   roles_attribuables: 'BLOC 82',
   fiche_remplacer: 'BLOC 80',
