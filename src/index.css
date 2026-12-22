@@ -668,3 +668,20 @@ html[data-look='nouveau'] .nl-connexion .ring-1 {
   box-shadow: 0 12px 30px -10px rgb(16 185 129 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.3);
 }
 html[data-look='nouveau'] .nl-connexion .ring-1 path { stroke: #fff; }
+
+/* ---- Le curseur vert (demandé par AYOUB, 22 déc.) ----
+   La flèche et la main suivent la couleur du logiciel. Le curseur de
+   texte (la barre dans un champ) reste celui du système : on voit
+   ainsi toujours où l'on tape. Éteint avec le nouveau look. */
+html[data-look='nouveau'] {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2228%22 height=%2228%22 viewBox=%220 0 28 28%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%2334d399%22/%3E%3Cstop offset=%221%22 stop-color=%22%23047857%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d=%22M5 3.5v18.2l4.6-4.4 3.1 7 3.3-1.5-3.1-6.9 6.4-.3z%22 fill=%22none%22 stroke=%22%23022c22%22 stroke-opacity=%22.85%22 stroke-width=%223.4%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M5 3.5v18.2l4.6-4.4 3.1 7 3.3-1.5-3.1-6.9 6.4-.3z%22 fill=%22url(%23g)%22 stroke=%22%23fff%22 stroke-width=%221.5%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E") 5 4, default;
+}
+html[data-look='nouveau'] :is(a[href], button:not(:disabled), [role='button'], [role='switch'],
+  [role='tab'], [role='link'], select, summary, label[for], input[type='checkbox'],
+  input[type='radio'], .cursor-pointer) {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2228%22 height=%2228%22 viewBox=%220 0 28 28%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%2334d399%22/%3E%3Cstop offset=%221%22 stop-color=%22%23047857%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d=%22M10 4a1.8 1.8 0 0 1 3.6 0v7.2a1.6 1.6 0 0 1 3.2.3v.6a1.6 1.6 0 0 1 3.2.3v.7a1.6 1.6 0 0 1 3.2.5V19a6.5 6.5 0 0 1-6.5 6.5h-2.2a6.5 6.5 0 0 1-5.2-2.6l-4-5.4a1.8 1.8 0 0 1 2.8-2.3L10 17z%22 fill=%22none%22 stroke=%22%23022c22%22 stroke-opacity=%22.85%22 stroke-width=%223.4%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M10 4a1.8 1.8 0 0 1 3.6 0v7.2a1.6 1.6 0 0 1 3.2.3v.6a1.6 1.6 0 0 1 3.2.3v.7a1.6 1.6 0 0 1 3.2.5V19a6.5 6.5 0 0 1-6.5 6.5h-2.2a6.5 6.5 0 0 1-5.2-2.6l-4-5.4a1.8 1.8 0 0 1 2.8-2.3L10 17z%22 fill=%22url(%23g)%22 stroke=%22%23fff%22 stroke-width=%221.5%22 stroke-linejoin=%22round%22/%3E%3Cpath d=%22M13.6 11.4v3.6M16.8 12.3v2.9M20 13.1v2.3%22 stroke=%22%23fff%22 stroke-opacity=%22.8%22 stroke-width=%221.1%22 stroke-linecap=%22round%22/%3E%3C/svg%3E") 12 2, pointer;
+}
+html[data-look='nouveau'] :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='button']):not([type='submit']), textarea, [contenteditable='true']) {
+  cursor: text;
+}
+html[data-look='nouveau'] :is(button:disabled, [aria-disabled='true']) { cursor: not-allowed; }
