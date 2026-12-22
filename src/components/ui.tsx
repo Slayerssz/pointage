@@ -1,6 +1,8 @@
 import { mot, langueDuPoste } from '../lib/mots'
 import { useEffect, useState, type ReactNode } from 'react'
 import { frappeAcceptable } from '../lib/nombreSaisi'
+import { useOption } from '../lib/options'
+import { dateRapide } from '../lib/verifications'
 
 export function Spinner({ label }: { label?: string }) {
   return (
@@ -93,6 +95,8 @@ export function DateInputFr({
 }) {
   const [text, setText] = useState(value ? isoToFr(value) : '')
   const [invalid, setInvalid] = useState(false)
+  // DATES RAPIDES (option) : « 151226 » ou « 15/12/26 » → 15/12/2026.
+  const rapides = useOption('opt_dates_rapides')
 
   useEffect(() => {
     setText(value ? isoToFr(value) : '')
@@ -100,6 +104,12 @@ export function DateInputFr({
   }, [value])
 
   const handleChange = (raw: string) => {
+    // Six ou huit chiffres collés d'un coup : la date se pose tout de suite.
+    if (rapides && /^\s*\d{6}(\d{2})?\s*$/.test(raw)) {
+      const fr = dateRapide(raw)
+      const iso = fr ? parseFrDate(fr) : null
+      if (fr && iso) { setText(fr); setInvalid(false); onChange(iso); return }
+    }
     // N'accepter que chiffres et /, et insérer les / automatiquement
     let t = raw.replace(/[^\d/]/g, '')
     if (/^\d{2}$/.test(t) && text.length < t.length) t = t + '/'
@@ -120,6 +130,12 @@ export function DateInputFr({
   }
 
   const handleBlur = () => {
+    if (rapides && text !== '' && parseFrDate(text) === null) {
+      // « 15/12/26 » (les barres posées à la frappe) ou « 151226 ».
+      const fr = dateRapide(text.replace(/\//g, ''))
+      const iso = fr ? parseFrDate(fr) : null
+      if (fr && iso) { setText(fr); setInvalid(false); onChange(iso); return }
+    }
     setInvalid(text !== '' && parseFrDate(text) === null)
   }
 
@@ -128,7 +144,7 @@ export function DateInputFr({
       <input
         type="text"
         inputMode="numeric"
-        placeholder="jj/mm/aaaa"
+        placeholder={rapides ? 'jj/mm/aaaa ou 151226' : 'jj/mm/aaaa'}
         value={text}
         onChange={(e) => handleChange(e.target.value)}
         onBlur={handleBlur}

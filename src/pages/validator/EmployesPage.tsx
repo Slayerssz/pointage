@@ -5,9 +5,15 @@ import { useTauxSalaire } from '../../lib/tauxSalaire'
 import { useOption } from '../../lib/options'
 import Explication from '../../components/Explication'
 import { refusCinExpiree, refusMineur, telephoneMarocain } from '../../lib/maroc'
+import {
+  banqueAccordeAuRib, banqueDuRib, chiffresSeuls, cinRangee, espacerEnTapant, nomNettoye,
+  refusCin, refusCnss, refusRib, refusTelephone, telephoneEspace,
+} from '../../lib/verifications'
+import { useBrouillon } from '../../lib/brouillon'
+import { useClavierFiche } from '../../lib/clavierFiche'
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
@@ -1047,7 +1053,17 @@ function EmployeeFormModal({
   // une ANNEXE (employees.site_id) ; le site principal se déduit d'elle.
   // On s'en souvient ici pour que les deux listes se suivent.
   const [principalChoisi, setPrincipalChoisi] = useState<string>('')
-  const [form, setForm] = useState({
+  // NOUVELLES IDÉES (22 déc.) — chacune derrière son interrupteur.
+  const optRib = useOption('opt_rib_verifie')
+  const optTel = useOption('opt_telephone_verifie')
+  const optTelEspace = useOption('opt_telephone_espace')
+  const optCnss = useOption('opt_cnss_verifie')
+  const optCin = useOption('opt_cin_format')
+  const optNoms = useOption('opt_noms_nettoyes')
+  const optChampManquant = useOption('opt_champ_manquant')
+  const optBrouillon = useOption('opt_brouillon_fiche')
+  const nouveauTelephone = optTel || optTelEspace
+  const [formInitial] = useState(() => ({
     site_id: employee?.site_id ?? siteParDefaut ?? '',
     matricule: employee?.matricule?.toString() ?? '',
     nom_prenom: employee?.nom_prenom ?? '',
@@ -1080,7 +1096,27 @@ function EmployeeFormModal({
     jours_travail: employee?.jours_travail?.toString() ?? '',
     situation_familiale: employee?.situation_familiale ?? '',
     nombre_enfants: employee?.nombre_enfants?.toString() ?? '0',
-  })
+  }))
+  const [form, setForm] = useState(formInitial)
+  const modifiee = JSON.stringify(form) !== JSON.stringify(formInitial)
+  /* LE BROUILLON (option) : ce qui est tapé se garde sur ce poste, et
+     revient si la fenêtre se ferme avant l'enregistrement. */
+  const brouillon = useBrouillon(
+    optBrouillon, `fiche:${companyId}:${employee?.id ?? 'nouvelle'}`, form, formInitial, setForm,
+  )
+  /* ALLER AU CHAMP MANQUANT (option) : quand l'enregistrement est refusé,
+     le curseur se pose sur le champ en cause, une fois l'onglet ouvert. */
+  const [champAViser, setChampAViser] = useState<{ nom: string; n: number } | null>(null)
+  const panneauRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!champAViser || !optChampManquant) return
+    const t = setTimeout(() => {
+      const el = panneauRef.current?.querySelector<HTMLElement>(
+        `[data-champ="${champAViser.nom}"] input, [data-champ="${champAViser.nom}"] select`)
+      if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }) }
+    }, 30)
+    return () => clearTimeout(t)
+  }, [champAViser, optChampManquant])
 
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((f) => ({ ...f, [key]: value }))
@@ -1174,63 +1210,82 @@ function EmployeeFormModal({
       // Un champ manquant peut être sur un autre onglet que celui qu'on
       // regarde : on l'ouvre, sans quoi le message désignerait un champ
       // invisible.
-      const refuser = (onglet: OngletFiche, message: string) => {
+      const refuser = (onglet: OngletFiche, message: string, champ?: string) => {
         setOnglet(onglet)
+        if (champ) setChampAViser({ nom: champ, n: Date.now() })
         throw new Error(message)
       }
-      if (!form.nom_prenom.trim()) refuser('identite', 'Le nom est obligatoire.')
+      if (!form.nom_prenom.trim()) refuser('identite', 'Le nom est obligatoire.', 'nom_prenom')
       // UN MINEUR NE S'ENREGISTRE PAS. Une fiche enregistrée est une
       // preuve écrite : mieux vaut un refus net à la saisie qu'une
       // régularisation après un contrôle. Vaut à la création comme à
       // la modification.
       const mineur = refusMineur(form.date_naissance)
-      if (mineur) refuser('identite', mineur)
+      if (mineur) refuser('identite', mineur, 'date_naissance')
       // UNE C.I.N. DÉJÀ EXPIRÉE ne s'enregistre pas (21 déc.). Seulement
       // quand on la tape : la date qu'une fiche porte déjà, et qui a
       // passé depuis, s'affiche en rouge sans bloquer le reste de la
       // fiche — la base suit la même règle.
       if (form.cin_valide_jusqu_au !== (employee?.cin_valide_jusqu_au ?? '')) {
         const cin = refusCinExpiree(form.cin_valide_jusqu_au)
-        if (cin) refuser('identite', cin)
+        if (cin) refuser('identite', cin, 'cin_valide_jusqu_au')
       }
 
       // L'exigence ne vaut QUE pour une fiche qu'on crée.
       if (toutObligatoire) {
-        const manquants: [OngletFiche, string, string][] = [
-          ['identite', 'la C.I.N.', form.cin],
-          ['identite', 'le numéro C.N.S.S.', form.cnss],
-          ['identite', 'la date de naissance', form.date_naissance],
-          ['identite', 'le téléphone', form.telephone],
-          ['identite', 'la ville', form.ville],
-          ['identite', 'l’adresse', form.adresse],
-          ['poste', 'la qualification', form.qualification],
-          ['poste', 'la date d’embauche', form.date_embauche],
-          ['paie', 'le salaire', form.salaire],
-          ['paie', 'le mode de règlement', form.mode_reglement],
+        const manquants: [OngletFiche, string, string, string][] = [
+          ['identite', 'la C.I.N.', form.cin, 'cin'],
+          ['identite', 'le numéro C.N.S.S.', form.cnss, 'cnss'],
+          ['identite', 'la date de naissance', form.date_naissance, 'date_naissance'],
+          ['identite', 'le téléphone', form.telephone, 'telephone'],
+          ['identite', 'la ville', form.ville, 'ville'],
+          ['identite', 'l’adresse', form.adresse, 'adresse'],
+          ['poste', 'la qualification', form.qualification, 'qualification'],
+          ['poste', 'la date d’embauche', form.date_embauche, 'date_embauche'],
+          ['paie', 'le salaire', form.salaire, 'salaire'],
+          ['paie', 'le mode de règlement', form.mode_reglement, 'mode_reglement'],
         ]
         const vide = manquants.find(([, , v]) => !String(v ?? '').trim())
         if (vide) {
           refuser(vide[0],
-            `Tous les champs sont obligatoires pour un nouvel agent : ${vide[1]} manque.`)
+            `Tous les champs sont obligatoires pour un nouvel agent : ${vide[1]} manque.`, vide[3])
         }
       }
-      if (form.telephone.trim() && !telephoneMarocain(form.telephone)) {
-        refuser('identite', 'Ce numéro n’a pas la forme d’un numéro marocain.')
+      // LES VÉRIFICATIONS À LA SAISIE (options). Chacune ne regarde que
+      // le champ rempli ; un champ vide reste libre.
+      if (optCin) {
+        const m = refusCin(form.cin)
+        if (m) refuser('identite', m, 'cin')
       }
-      if (!principalChoisi) refuser('poste', 'Choisissez un site.')
-      if (!form.site_id) refuser('poste', 'Choisissez l’annexe de ce site.')
+      if (optCnss) {
+        const m = refusCnss(form.cnss)
+        if (m) refuser('identite', m, 'cnss')
+      }
+      if (optTel) {
+        const m = refusTelephone(form.telephone)
+        if (m) refuser('identite', m, 'telephone')
+      }
+      if (form.telephone.trim() && !telephoneMarocain(form.telephone)) {
+        refuser('identite', 'Ce numéro n’a pas la forme d’un numéro marocain.', 'telephone')
+      }
+      if (!principalChoisi) refuser('poste', 'Choisissez un site.', 'site')
+      if (!form.site_id) refuser('poste', 'Choisissez l’annexe de ce site.', 'annexe')
       if (form.statut === 'sorti' && !form.date_sortie) {
-        refuser('poste', 'Indiquez le dernier jour travaillé avant de marquer la sortie.')
+        refuser('poste', 'Indiquez le dernier jour travaillé avant de marquer la sortie.', 'statut')
+      }
+      if (optRib) {
+        const m = refusRib(form.rib)
+        if (m) refuser('paie', m, 'rib')
       }
       const payload = {
         site_id: form.site_id,
         // Vide à la création → matricule attribué automatiquement (dernier + 1)
         matricule: form.matricule.trim() ? Number(form.matricule) : null,
-        nom_prenom: form.nom_prenom.trim().toUpperCase(),
+        nom_prenom: optNoms ? nomNettoye(form.nom_prenom) : form.nom_prenom.trim().toUpperCase(),
         ...(employee ? {} : { fiche_complete_exigee: toutObligatoire }),
 
-        cin: form.cin.trim() || null,
-        cnss: form.cnss.trim() || null,
+        cin: (optCin ? cinRangee(form.cin) : form.cin.trim()) || null,
+        cnss: (optCnss ? chiffresSeuls(form.cnss) : form.cnss.trim()) || null,
         date_naissance: form.date_naissance || null,
         date_embauche: form.date_embauche || null,
         qualification: form.qualification.trim() || null,
@@ -1242,8 +1297,8 @@ function EmployeeFormModal({
         ville: form.ville.trim().toUpperCase() || null,
         mode_reglement: form.mode_reglement || null,
         horaire: form.horaire || null,
-        rib: form.rib.trim() || null,
-        banque: form.banque.trim() || null,
+        rib: (optRib ? chiffresSeuls(form.rib) : form.rib.trim()) || null,
+        banque: (optRib && !form.banque.trim() ? banqueDuRib(form.rib) ?? '' : form.banque.trim()) || null,
         salaire: lireNombre(form.salaire),
         heures_par_jour: lireNombre(form.heures_par_jour),
         mode_paiement: form.mode_paiement,
@@ -1344,6 +1399,7 @@ function EmployeeFormModal({
       }
     },
     onSuccess: () => {
+      brouillon.effacer()
       queryClient.invalidateQueries({ queryKey: ['employees'] })
       queryClient.invalidateQueries({ queryKey: ['site-employees'] })
       queryClient.invalidateQueries({ queryKey: ['employe-filtres'] })
@@ -1362,8 +1418,8 @@ function EmployeeFormModal({
      que sur une fiche qu'on est en train de créer. */
   const toutObligatoire = exigeTout.data === true && !employee
 
-  const field = (label: string, input: ReactNode, aide?: string) => (
-    <label className="block text-sm">
+  const field = (label: string, input: ReactNode, aide?: string, champ?: string) => (
+    <label className="block text-sm" data-champ={champ}>
       <span className="mb-1 block font-medium text-slate-700">
         {label}
         {toutObligatoire && <span className="ml-0.5 text-red-600">*</span>}
@@ -1378,9 +1434,21 @@ function EmployeeFormModal({
   const inputCls =
     'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none'
 
+  /* LE CLAVIER DE LA FICHE (options) : Entrée passe au champ suivant,
+     Ctrl+S enregistre, Échap ferme (en demandant d'abord si rien n'est
+     perdu). Une fenêtre ouverte par-dessus garde ses touches. */
+  const surClavier = useClavierFiche({
+    enregistrer: () => { if (!save.isPending && (!employee || vue === 'fiche')) save.mutate() },
+    fermer: onClose,
+    modifiee,
+    sousFenetre: dateSortieADemander || historique,
+  })
+
   return (
-    <div className="modale fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+    <div className="modale fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}
+         onKeyDown={surClavier}>
       <div
+        ref={panneauRef}
         // Le dossier montre le document à côté du formulaire : une page A4
         // réduite de moitié dans une boîte de 48rem devient illisible.
         className={`max-h-[94vh] w-full overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ${
@@ -1396,6 +1464,15 @@ function EmployeeFormModal({
             ? 'Fiche, contrats, congés et dettes de cet employé.'
             : 'Laissez le matricule vide : le prochain numéro disponible sera attribué automatiquement.'}
         </p>
+        {brouillon.repris && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <span>Ce qui avait été saisi sans être enregistré est revenu ({brouillon.repris}).</span>
+            <button type="button" onClick={brouillon.abandonner}
+                    className="rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-semibold hover:bg-amber-100">
+              Repartir de la fiche enregistrée
+            </button>
+          </div>
+        )}
 
         {/* BLOC 104 — la fiche historique, imprimable (option). */}
         {employee && !ficheSeule && optionHistorique && (
@@ -1472,11 +1549,19 @@ function EmployeeFormModal({
             <>
 {field('Nom & Prénom *', (
             <input type="text" value={form.nom_prenom} onChange={(e) => set('nom_prenom')(e.target.value)} className={inputCls} />
-          ))}
+          ), undefined, 'nom_prenom')}
           
 {field('CIN', (
-            <input type="text" value={form.cin} onChange={(e) => set('cin')(e.target.value)} className={inputCls} />
-          ))}
+            <div>
+              <input type="text" value={form.cin}
+                     onChange={(e) => set('cin')(optCin ? e.target.value.toUpperCase() : e.target.value)}
+                     className={`${inputCls} ${optCin && refusCin(form.cin) ? '!border-red-400' : ''}`}
+                     placeholder={optCin ? 'ex. AB123456' : undefined} />
+              {optCin && form.cin.trim() && refusCin(form.cin) && (
+                <p className="mt-1 text-xs text-red-600">{refusCin(form.cin)}</p>
+              )}
+            </div>
+          ), undefined, 'cin')}
 
 {/* BLOC 104 — la date de validité, sous la C.I.N., quand l'option est
      allumée. Éteinte, le champ se cache et la date reste en base. */}
@@ -1484,16 +1569,24 @@ function EmployeeFormModal({
             <DateInputFr value={form.cin_valide_jusqu_au} onChange={set('cin_valide_jusqu_au')}
                          erreur={refusCinExpiree(form.cin_valide_jusqu_au)}
                          className={inputCls} />
-          ), 'Les alertes préviennent 30 jours avant qu’elle expire.')}
+          ), 'Les alertes préviennent 30 jours avant qu’elle expire.', 'cin_valide_jusqu_au')}
           
 {field('CNSS', (
-            <input type="text" value={form.cnss} onChange={(e) => set('cnss')(e.target.value)} className={inputCls} />
-          ))}
+            <div>
+              <input type="text" value={form.cnss} onChange={(e) => set('cnss')(e.target.value)}
+                     inputMode={optCnss ? 'numeric' : undefined}
+                     className={`${inputCls} ${optCnss && refusCnss(form.cnss) ? '!border-red-400' : ''}`}
+                     placeholder={optCnss ? '9 chiffres' : undefined} />
+              {optCnss && form.cnss.trim() && refusCnss(form.cnss) && (
+                <p className="mt-1 text-xs text-red-600">{refusCnss(form.cnss)}</p>
+              )}
+            </div>
+          ), undefined, 'cnss')}
           
 {field('Date de naissance', (
             <DateInputFr value={form.date_naissance} onChange={set('date_naissance')}
                          erreur={refusMineur(form.date_naissance)} className={inputCls} />
-          ))}
+          ), undefined, 'date_naissance')}
           
 {field('Situation familiale', (
             <select
@@ -1526,7 +1619,24 @@ function EmployeeFormModal({
               />
             ), 'Conjoint et enfants à charge. Chacun réduit l’I.R. (6 au plus comptent).')}
           
-{field('Téléphone', (
+{field('Téléphone', nouveauTelephone ? (
+            /* DIX CHIFFRES, ÉCRITS COMME ON LES LIT (options). La base garde
+               sa forme « +212 6 12 34 56 78 » ; seul l'écran change. */
+            <div>
+              <input
+                type="tel" inputMode="numeric"
+                value={optTelEspace ? telephoneEspace(form.telephone) : form.telephone}
+                onChange={(e) => set('telephone')(optTelEspace ? espacerEnTapant(e.target.value) : e.target.value)}
+                className={`${inputCls} ${optTel && refusTelephone(form.telephone) ? '!border-red-400' : ''}`}
+                placeholder="06 12 34 56 78"
+              />
+              {form.telephone.trim() && (optTel ? refusTelephone(form.telephone) : !telephoneMarocain(form.telephone)) && (
+                <p className="mt-1 text-xs text-red-600">
+                  {optTel ? refusTelephone(form.telephone) : 'Numéro incomplet : 10 chiffres commençant par 05, 06 ou 07.'}
+                </p>
+              )}
+            </div>
+          ) : (
             <div>
               <div className="flex">
                 {/* L'indicatif est écrit, pas à taper : il ne change
@@ -1549,7 +1659,7 @@ function EmployeeFormModal({
                 </p>
               )}
             </div>
-          ))}
+          ), undefined, 'telephone')}
           
 {field('Ville', (
             /* UNE VRAIE LISTE, une ville par ligne. La « datalist »
@@ -1559,12 +1669,12 @@ function EmployeeFormModal({
                libre, et la base reprenait ses « Tanger / tanger /
                TANGER ». */
             <ChoixVille value={form.ville} onChange={set('ville')} className={inputCls} />
-          ))}
+          ), undefined, 'ville')}
           
 <div className="sm:col-span-2">
             {field('Adresse', (
               <input type="text" value={form.adresse} onChange={(e) => set('adresse')(e.target.value)} className={inputCls} />
-            ))}
+            ), undefined, 'adresse')}
           </div>
           
             </>
@@ -1580,7 +1690,7 @@ function EmployeeFormModal({
                 <option key={l.valeur} value={l.valeur}>{l.nom}</option>
               ))}
             </select>
-          ), 'Le lieu, tel qu’il figure dans la liste des sites.')}
+          ), 'Le lieu, tel qu’il figure dans la liste des sites.', 'site')}
 
 {field('Annexe', (
             <select
@@ -1597,7 +1707,7 @@ function EmployeeFormModal({
             </select>
           ), annexesDuSite.length === 1
             ? 'Ce site n’a pas de subdivision : la personne y est affectée directement.'
-            : 'Les annexes de ce site. C’est elle qui porte le pointage.')}
+            : 'Les annexes de ce site. C’est elle qui porte le pointage.', 'annexe')}
           
 {field(employee ? 'Matricule' : 'Matricule (vide = automatique)', (
             <input type="number" value={form.matricule} onChange={(e) => set('matricule')(e.target.value)} className={inputCls} placeholder="automatique" />
@@ -1618,7 +1728,7 @@ function EmployeeFormModal({
                 </p>
               )}
             </>
-          ))}
+          ), undefined, 'qualification')}
           
 {field('Jours de travail', (
             <input type="number" min={1} max={31} value={form.jours_travail}
@@ -1634,7 +1744,7 @@ function EmployeeFormModal({
           
 {field("Date d'embauche", (
             <DateInputFr value={form.date_embauche} onChange={set('date_embauche')} className={inputCls} />
-          ))}
+          ), undefined, 'date_embauche')}
           
 {employee && !ficheSeule && field('Statut', (
             <select
@@ -1653,7 +1763,7 @@ function EmployeeFormModal({
             </select>
           ), form.statut === 'sorti' && form.date_sortie
                ? `Sorti le ${formatDateFr(form.date_sortie)} — cliquez de nouveau sur « Sorti » pour changer la date.`
-               : undefined)}
+               : undefined, 'statut')}
           
 {/* Plus de jour de repos sur la fiche : il ne tenait pas dans
               la réalité d'un planning. Le repos se pose au pointage,
@@ -1680,7 +1790,7 @@ function EmployeeFormModal({
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>
-          ))}
+          ), undefined, 'mode_reglement')}
           
 {/* LE MODE DE PAIEMENT. Réservé à l'administrateur, et le serveur le
      refuse aux autres : changer le mode d'un agent, c'est changer la
@@ -1773,13 +1883,37 @@ function EmployeeFormModal({
           </div>
           
 {field('Banque', (
-            <ChoixBanque value={form.banque} onChange={set('banque')} className={inputCls} />
-          ))}
+            <div>
+              <ChoixBanque value={form.banque} onChange={set('banque')} className={inputCls} />
+              {optRib && form.banque.trim() && !banqueAccordeAuRib(form.banque, form.rib) && (
+                <p className="mt-1 text-xs text-amber-700">
+                  D’après son R.I.B., ce compte est à {banqueDuRib(form.rib)}.
+                </p>
+              )}
+            </div>
+          ), undefined, 'banque')}
           
 <div className="sm:col-span-2">
             {field('RIB', (
-              <input type="text" value={form.rib} onChange={(e) => set('rib')(e.target.value)} className={inputCls} placeholder="24 chiffres" />
-            ))}
+              <div>
+                <input type="text" value={form.rib} inputMode={optRib ? 'numeric' : undefined}
+                       onChange={(e) => {
+                         const v = e.target.value
+                         // La banque se reconnaît d'après le R.I.B. : posée
+                         // d'office quand la fiche n'en a pas encore.
+                         const reconnue = optRib ? banqueDuRib(v) : null
+                         setForm((f) => ({ ...f, rib: v,
+                           ...(reconnue && !f.banque.trim() ? { banque: reconnue } : {}) }))
+                       }}
+                       className={`${inputCls} ${optRib && refusRib(form.rib) ? '!border-red-400' : ''}`}
+                       placeholder="24 chiffres" />
+                {optRib && form.rib.trim() && (refusRib(form.rib) ? (
+                  <p className="mt-1 text-xs text-red-600">{refusRib(form.rib)}</p>
+                ) : banqueDuRib(form.rib) && (
+                  <p className="mt-1 text-xs text-emerald-700">✓ 24 chiffres · {banqueDuRib(form.rib)}</p>
+                ))}
+              </div>
+            ), undefined, 'rib')}
           </div>
             </>
           )}
