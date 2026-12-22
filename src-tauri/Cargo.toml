@@ -1,6 +1,6 @@
 [package]
 name = "pointage"
-version = "1.0.2"
+version = "1.0.3"
 description = "Pointage — Groupe Triple A"
 authors = ["Groupe Triple A"]
 edition = "2021"
@@ -15,6 +15,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
+# Fenêtre mémorisée : taille et place reprises à la réouverture (22 déc. 2026)
+tauri-plugin-window-state = "2"
 # Mise à jour automatique (mise_a_jour.rs)
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls", "system-proxy"] }
 semver = "1"

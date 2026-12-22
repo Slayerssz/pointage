@@ -26,6 +26,18 @@ const TITRE_PAR_DEFAUT: &str = "Pointage";
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // FENÊTRE MÉMORISÉE (22 décembre 2026) : l'application se rouvre à
+        // la taille et à la place où on l'a laissée (agrandie comprise).
+        // Toujours actif, sans interrupteur. Rien d'autre n'est gardé.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .manage(mise_a_jour::MiseAJour::default())
         .setup(|app| {
             let config = app
