@@ -43,7 +43,7 @@ export default function LoginPage() {
   return (
     <div
       dir={t.rtl ? 'rtl' : 'ltr'}
-      className="flex min-h-screen items-center justify-center bg-slate-900 px-4"
+      className="nl-connexion flex min-h-screen items-center justify-center bg-slate-900 px-4"
     >
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
@@ -65,7 +65,7 @@ export default function LoginPage() {
 
         <form
           onSubmit={onSubmit}
-          className="space-y-4 rounded-2xl bg-white p-6 shadow-xl shadow-black/20"
+          className="nl-carte-connexion space-y-4 rounded-2xl bg-white p-6 shadow-xl shadow-black/20"
         >
           {!supabaseConfigured && (
             <ErrorNote>

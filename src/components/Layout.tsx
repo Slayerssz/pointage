@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Fragment, Suspense, useEffect, useState } from 'react'
 import Cloche from './Cloche'
 import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
@@ -428,7 +428,22 @@ export default function Layout() {
             </div>
           )}
         </Link>
-        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">{tabs.map(navItem)}</nav>
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
+          {nouveauLook && !replie && reglages.ordreMenu.length === 0
+            ? tabs.map((tab, i) => {
+                // Le nouveau look range le menu en familles, avec un petit
+                // titre. Seulement dans l'ordre d'origine : un ordre choisi
+                // à la main ne se laisse pas couper en familles.
+                const g = groupeDe(tab.to), avant = i > 0 ? groupeDe(tabs[i - 1].to) : null
+                return (
+                  <Fragment key={tab.to}>
+                    {g !== avant && <p className="nl-groupe">{g}</p>}
+                    {navItem(tab)}
+                  </Fragment>
+                )
+              })
+            : tabs.map(navItem)}
+        </nav>
         <div className="border-t border-slate-800 pt-3">
           {/* LA CLOCHE DES ALERTES (option). Éteinte, rien ne s'affiche. */}
           {!nouveauLook && (
@@ -459,10 +474,20 @@ export default function Layout() {
               <span className="nl-avatar flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white">
                 {initiales(profile?.full_name || profile?.username)}
               </span>
-              <div className="min-w-0 leading-tight">
+              <div className="min-w-0 flex-1 leading-tight">
                 <p className="truncate text-sm font-medium text-white">{profile?.full_name || profile?.username}</p>
                 <p className="text-[11px] text-slate-400">{roleLisible(profile?.role)}</p>
               </div>
+              <button
+                onClick={signOut}
+                title="Déconnexion"
+                aria-label="Déconnexion"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor">
+                  <path d="M3 3h7v2H5v10h5v2H3V3zm9.3 3.3 1.4-1.4 4 4a1 1 0 0 1 0 1.4l-4 4-1.4-1.4L14.6 11H8V9h6.6l-2.3-2.7z" />
+                </svg>
+              </button>
             </div>
           )}
           {!replie && !nouveauLook && (
@@ -471,7 +496,7 @@ export default function Layout() {
               <span className="ml-1 text-slate-500">({roleLisible(profile?.role)})</span>
             </p>
           )}
-          <button
+          {!(nouveauLook && !replie) && <button
             onClick={signOut}
             title={replie ? 'Déconnexion' : undefined}
             className={`mt-2 w-full rounded-xl py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white ${
@@ -483,7 +508,7 @@ export default function Layout() {
                 <path d="M3 3h7v2H5v10h5v2H3V3zm9.3 3.3 1.4-1.4 4 4a1 1 0 0 1 0 1.4l-4 4-1.4-1.4L14.6 11H8V9h6.6l-2.3-2.7z" />
               </svg>
             ) : 'Déconnexion'}
-          </button>
+          </button>}
         </div>
       </aside>
 
@@ -682,4 +707,13 @@ function LogoNouveau() {
         strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
+}
+
+/** La famille d'une entrée du menu, pour les petits titres du nouveau look. */
+function groupeDe(to: string): string {
+  const cle = to.split('/').pop() ?? ''
+  if (['employes', 'sortie', 'remplacants'].includes(cle)) return 'Personnel'
+  if (['validation', 'pointage', 'espace-superviseur', 'paie', 'bulletins'].includes(cle)) return 'Pointage et paie'
+  if (['sites', 'fiches', 'conges', 'demandes', 'notes', 'documents', 'feries'].includes(cle)) return 'Suivi'
+  return 'Administration'
 }

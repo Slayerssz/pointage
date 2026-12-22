@@ -601,3 +601,70 @@ html[data-look='nouveau'] .nl-connexion {
     radial-gradient(700px 500px at 90% 90%, rgb(59 130 246 / 0.16), transparent 60%),
     #0b1220;
 }
+
+/* ---- Deuxième passe : le menu en familles, plus de relief ---- */
+html[data-look='nouveau'] .nl-groupe {
+  margin: 1rem 0 0.3rem;
+  padding: 0 0.75rem;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #5b6b82;
+}
+html[data-look='nouveau'] .nl-sidebar nav > .nl-groupe:first-child { margin-top: 0; }
+html[data-look='nouveau'] .nl-nav { font-size: 0.84rem; padding-top: 0.42rem; padding-bottom: 0.42rem; }
+html[data-look='nouveau'] .nl-nav svg { width: 1.1rem; height: 1.1rem; }
+html[data-look='nouveau'] .nl-nav.nl-actif {
+  background: linear-gradient(90deg, rgb(16 185 129 / 0.26), rgb(16 185 129 / 0.08));
+  box-shadow: inset 0 0 0 1px rgb(52 211 153 / 0.28), 0 4px 14px -6px rgb(16 185 129 / 0.45);
+  font-weight: 600;
+}
+html[data-look='nouveau'] .nl-date::first-letter { text-transform: uppercase; }
+/* Le haut de chaque écran porte une lueur verte très douce. */
+html[data-look='nouveau'][data-theme='clair'] .nl-main {
+  background:
+    radial-gradient(1100px 380px at 60% -160px, rgb(16 185 129 / 0.11), transparent 70%);
+  background-repeat: no-repeat;
+}
+/* Ce qui s'ouvre d'un clic se soulève un peu sous la souris. */
+html[data-look='nouveau'][data-theme='clair'] .nl-main a.bg-white.rounded-2xl,
+html[data-look='nouveau'][data-theme='clair'] .nl-main button.bg-white.rounded-2xl,
+html[data-look='nouveau'][data-theme='clair'] .nl-main .rounded-2xl.bg-white.cursor-pointer {
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+html[data-look='nouveau'][data-theme='clair'] .nl-main a.bg-white.rounded-2xl:hover,
+html[data-look='nouveau'][data-theme='clair'] .nl-main button.bg-white.rounded-2xl:hover,
+html[data-look='nouveau'][data-theme='clair'] .nl-main .rounded-2xl.bg-white.cursor-pointer:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -10px rgb(16 24 40 / 0.18), 0 0 0 1px var(--nl-bord);
+}
+/* Les petits boutons blancs des lignes (Fiche, Modifier) : plus discrets. */
+html[data-look='nouveau'][data-theme='clair'] td button.bg-white.border,
+html[data-look='nouveau'][data-theme='clair'] td button.border.border-slate-300 {
+  border-color: var(--nl-bord);
+  box-shadow: none;
+  color: #334155;
+}
+html[data-look='nouveau'][data-theme='clair'] td button.border:hover { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+
+/* ---- La connexion ---- */
+html[data-look='nouveau'] .nl-carte-connexion {
+  border-radius: 1.25rem;
+  box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+html[data-look='nouveau'] .nl-connexion h1 { letter-spacing: -0.025em; font-size: 1.75rem; }
+html[data-look='nouveau'] .nl-groupe { margin-top: 0.7rem; margin-bottom: 0.2rem; }
+html[data-look='nouveau'] .nl-nav { padding-top: 0.36rem; padding-bottom: 0.36rem; }
+html[data-look='nouveau'] .nl-sidebar > a { margin-bottom: 1.25rem; }
+html[data-look='nouveau'] .nl-sidebar > div:last-child { padding-top: 0.5rem; }
+html[data-look='nouveau'] .nl-sidebar > div:last-child > button { padding-top: 0.35rem; padding-bottom: 0.35rem; font-size: 0.8rem; margin-bottom: 0.4rem; }
+html[data-look='nouveau'][data-theme='clair'] .nl-main {
+  background: radial-gradient(1000px 420px at 55% -170px, rgb(16 185 129 / 0.2), rgb(16 185 129 / 0.04) 55%, transparent 75%);
+  background-repeat: no-repeat;
+}
+html[data-look='nouveau'] .nl-connexion .ring-1 {
+  background: linear-gradient(135deg, #34d399, #0d9488);
+  box-shadow: 0 12px 30px -10px rgb(16 185 129 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+html[data-look='nouveau'] .nl-connexion .ring-1 path { stroke: #fff; }

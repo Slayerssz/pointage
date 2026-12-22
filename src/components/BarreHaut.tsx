@@ -57,7 +57,7 @@ export default function BarreHaut({
           <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-medium text-slate-500">Ctrl F</kbd>
         </button>
       )}
-      <p className="hidden whitespace-nowrap text-[13px] capitalize text-slate-500 lg:block">{aujourdhui}</p>
+      <p className="hidden nl-date whitespace-nowrap text-[13px] text-slate-500 lg:block">{aujourdhui}</p>
       <div className="nl-cloche-haut"><Cloche companyId={companyId} sombre={false} /></div>
       <div className="flex items-center gap-2.5 border-l border-slate-200 pl-4">
         <span className="nl-avatar flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold text-white">
