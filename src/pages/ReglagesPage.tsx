@@ -3,8 +3,8 @@ import { useParams } from 'react-router-dom'
 import { ongletsDuRole, type Onglet } from '../components/Layout'
 import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer } from '../lib/queries'
-import {
 import { useOption } from '../lib/options'
+import {
   rangerSelonOrdre, useReglages,
   type Densite, type Langue, type Taille, type Theme,
 } from '../lib/reglages'
