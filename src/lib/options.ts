@@ -52,6 +52,7 @@ export type CleOption =
   | 'opt_champ_manquant'
   | 'opt_photos_listes'
   | 'opt_recherche_tolerante'
+  | 'opt_nouveau_look'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 

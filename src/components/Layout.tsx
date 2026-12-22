@@ -4,6 +4,8 @@ import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useFichesSoumises } from '../lib/sonFiche'
 import { useOption } from '../lib/options'
+import BarreHaut from './BarreHaut'
+import { poserLook } from '../lib/look'
 import { arreterArabe, demarrerArabe } from '../lib/traduction'
 import { useQuery } from '@tanstack/react-query'
 import { useInfosSocietes } from '../lib/infosSocietes'
@@ -280,6 +282,9 @@ export default function Layout() {
   // Réglages du poste, l'interface entière suit, pas seulement l'espace
   // superviseur. Les noms, montants et documents ne changent pas.
   const optArabe = useOption('opt_arabe_complet')
+  // LE NOUVEAU LOOK (option) : toute l'apparence suit l'attribut posé
+  // sur la page ; éteint, rien ne change.
+  const nouveauLook = useOption('opt_nouveau_look')
   const { profile, signOut, sessionPerdue, reprendreSession, poste } = useAuth()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
@@ -289,6 +294,7 @@ export default function Layout() {
     else arreterArabe()
   }, [optArabe, reglages.langue])
   useEffect(() => () => arreterArabe(), [])
+  useEffect(() => { poserLook(nouveauLook) }, [nouveauLook])
   /* LE PANNEAU REPLIÉ. Sur un écran de treize pouces, le tableau du
      pointage se lit à l'étroit et les soixante pixels du menu
      comptent. Le choix tient au poste, pas au compte : le même
@@ -373,7 +379,7 @@ export default function Layout() {
       to={tab.to}
       title={replie ? tab.label : undefined}
       className={({ isActive }) =>
-        `flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition ${
+        `nl-nav ${isActive ? 'nl-actif' : ''} flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition ${
           replie ? 'justify-center px-2' : 'px-3'
         } ${
           isActive
@@ -400,11 +406,11 @@ export default function Layout() {
   return (
     <div className="flex min-h-screen">
       {/* Sidebar (desktop) */}
-      <aside className={`fixed inset-y-0 left-0 z-20 hidden flex-col bg-slate-900 p-4 transition-[width] duration-200 md:flex ${
+      <aside className={`nl-sidebar fixed inset-y-0 left-0 z-20 hidden flex-col bg-slate-900 p-4 transition-[width] duration-200 md:flex ${
         replie ? 'w-[4.5rem]' : 'w-60'
       }`}>
         <Link to="/" className={`mb-8 flex items-center gap-3 px-1 ${replie ? 'justify-center' : ''}`}>
-          <svg viewBox="0 0 64 64" className="h-8 w-8 shrink-0">
+          {nouveauLook ? <LogoNouveau /> : <svg viewBox="0 0 64 64" className="h-8 w-8 shrink-0">
             <rect width="64" height="64" rx="14" fill="#1e293b" />
             <path
               d="M18 34 L28 44 L47 22"
@@ -414,7 +420,7 @@ export default function Layout() {
               strokeLinecap="round"
               strokeLinejoin="round"
             />
-          </svg>
+          </svg>}
           {!replie && (
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-white">{company?.name ?? '…'}</p>
@@ -425,9 +431,11 @@ export default function Layout() {
         <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">{tabs.map(navItem)}</nav>
         <div className="border-t border-slate-800 pt-3">
           {/* LA CLOCHE DES ALERTES (option). Éteinte, rien ne s'affiche. */}
-          <div className={`mb-1 flex ${replie ? 'justify-center' : 'px-1'}`}>
-            <Cloche companyId={companyId} />
-          </div>
+          {!nouveauLook && (
+            <div className={`mb-1 flex ${replie ? 'justify-center' : 'px-1'}`}>
+              <Cloche companyId={companyId} />
+            </div>
+          )}
           {/* REPLIER / DÉPLIER. Au-dessus du nom, là où l'on cherche
               déjà quand on veut se déconnecter. */}
           <button
@@ -446,7 +454,18 @@ export default function Layout() {
             {!replie && <span>Réduire le panneau</span>}
           </button>
 
-          {!replie && (
+          {!replie && nouveauLook && (
+            <div className="nl-compte flex items-center gap-2.5 rounded-xl px-2 py-2">
+              <span className="nl-avatar flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white">
+                {initiales(profile?.full_name || profile?.username)}
+              </span>
+              <div className="min-w-0 leading-tight">
+                <p className="truncate text-sm font-medium text-white">{profile?.full_name || profile?.username}</p>
+                <p className="text-[11px] text-slate-400">{roleLisible(profile?.role)}</p>
+              </div>
+            </div>
+          )}
+          {!replie && !nouveauLook && (
             <p className="truncate px-1 text-xs text-slate-400">
               {profile?.full_name || profile?.username}
               <span className="ml-1 text-slate-500">({roleLisible(profile?.role)})</span>
@@ -550,9 +569,18 @@ export default function Layout() {
         </div>
       )}
 
-      <main className={`min-w-0 flex-1 px-4 pb-24 pt-18 md:px-8 md:pb-10 md:pt-8 transition-[margin] duration-200 ${
+      <main className={`nl-main min-w-0 flex-1 px-4 pb-24 pt-18 md:px-8 md:pb-10 md:pt-8 transition-[margin] duration-200 ${
         replie ? 'md:ml-[4.5rem]' : 'md:ml-60'
       }`}>
+        {nouveauLook && (
+          <BarreHaut
+            societe={company?.name}
+            ecran={onglets.find((t) => pathname.startsWith(t.to))?.label}
+            nom={profile?.full_name || profile?.username || ''}
+            role={roleLisible(profile?.role)}
+            companyId={companyId}
+          />
+        )}
         {sessionPerdue && <BandeauSession onReprendre={reprendreSession} />}
         {poste && !poste.autorise && <BandeauPoste mode={poste.mode} />}
         {/* CHAQUE ÉCRAN DANS SON FILET.
@@ -630,5 +658,28 @@ function BandeauPoste({ mode }: { mode: string }) {
           : 'Il a été signalé à l’administrateur ; vous pouvez continuer à travailler.'}
       </p>
     </div>
+  )
+}
+
+/** Les initiales du compte, pour la pastille du nouveau look. */
+function initiales(nom: string | null | undefined) {
+  return (nom ?? '').split(/\s+/).filter(Boolean).slice(0, 2)
+    .map((m) => m[0]?.toUpperCase() ?? '').join('') || '?'
+}
+
+/** Le logo du nouveau look : la même coche, sur un carré en dégradé. */
+function LogoNouveau() {
+  return (
+    <svg viewBox="0 0 64 64" className="h-9 w-9 shrink-0 drop-shadow">
+      <defs>
+        <linearGradient id="nl-logo" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#34d399" />
+          <stop offset="1" stopColor="#0d9488" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" rx="16" fill="url(#nl-logo)" />
+      <path d="M18 34 L28 44 L47 22" fill="none" stroke="#fff" strokeWidth="7"
+        strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   )
 }

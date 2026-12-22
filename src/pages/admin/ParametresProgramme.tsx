@@ -227,6 +227,7 @@ const ORDRE_NOUVELLES = [
   'opt_dates_rapides', 'opt_entree_suivant', 'opt_telephone_espace', 'opt_carte_survol',
   'opt_ctrl_s', 'opt_echap_ferme', 'opt_ligne_colonne', 'opt_aujourdhui', 'opt_compteur',
   'opt_champ_manquant', 'opt_photos_listes', 'opt_recherche_tolerante',
+  'opt_nouveau_look',
 ]
 
 /** Un interrupteur : un clic l'allume ou l'éteint, et il le dit. */

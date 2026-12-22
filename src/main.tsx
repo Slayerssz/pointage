@@ -4,7 +4,9 @@ import { appliquerReglages, lireReglages } from './lib/reglages'
 import { poserTraducteurErreurs } from './lib/erreurBase'
 import { langueDuPoste, refusTraduit } from './lib/mots'
 import { registerSW } from 'virtual:pwa-register'
+import '@fontsource-variable/inter'
 import './index.css'
+import { reposerLook } from './lib/look'
 import App from './App'
 import BureauObsolete from './components/BureauObsolete'
 import { etatBureau, type FenetreBureau } from './lib/versionBureau'
@@ -14,6 +16,7 @@ registerSW({ immediate: true })
 // Les réglages du poste AVANT le premier rendu : sans cela l'écran
 // s'ouvre en clair puis bascule, et l'on voit le saut.
 appliquerReglages(lireReglages())
+reposerLook()
 
 /* LES REFUS DE LA BASE SE TRADUISENT. « erreurBase » ne peut rien
    importer — son essai le charge tel quel, sans empaqueteur — alors
