@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState } from 'react'
 import Cloche from './Cloche'
 import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
+import { useFichesSoumises } from '../lib/sonFiche'
 import { useQuery } from '@tanstack/react-query'
 import { useInfosSocietes } from '../lib/infosSocietes'
 import { titreFenetre } from '../lib/titreFenetre'
@@ -272,6 +273,7 @@ export default function Layout() {
   // La fiche légale des sociétés, chargée une fois pour tous les papiers.
   useInfosSocietes()
   const { companyId } = useParams()
+  const fichesSoumises = useFichesSoumises(companyId)
   const { profile, signOut, sessionPerdue, reprendreSession, poste } = useAuth()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
@@ -352,6 +354,8 @@ export default function Layout() {
   // « Plus » s'allume quand c'est derrière lui que se trouve la page ouverte.
   const ailleurs = dansLeMenu.some((t) => pathname.startsWith(t.to))
 
+  const pastille = (tab: Onglet) =>
+    fichesSoumises > 0 && tab.to.endsWith('/espace-superviseur') ? fichesSoumises : 0
   const navItem = (tab: Onglet) => (
     <NavLink
       key={tab.to}
@@ -367,7 +371,15 @@ export default function Layout() {
         }`
       }
     >
-      {tab.icon}
+      <span className="relative">
+        {tab.icon}
+        {/* SON À L'ARRIVÉE D'UNE FICHE (option) : le compteur des fiches à vérifier. */}
+        {pastille(tab) > 0 && (
+          <span className="absolute -right-2 -top-2 min-w-[18px] rounded-full bg-amber-500 px-1 text-center text-[10px] font-bold leading-[18px] text-white ring-2 ring-slate-900">
+            {pastille(tab)}
+          </span>
+        )}
+      </span>
       {/* REPLIÉ, IL NE RESTE QUE L'ICÔNE — et l'intitulé passe dans
           l'infobulle, sinon on cherche la bonne icône au hasard. */}
       {!replie && <span>{tab.label}</span>}
