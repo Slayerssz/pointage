@@ -30,6 +30,7 @@
 --   drop table public.sites_favoris;
 --   alter table public.employees drop column nom_cle;
 --   drop function public.cle_recherche(text);
+--   drop function public.regler_fin_marche(text, uuid, date);
 --   alter table public.sites drop column fin_marche;
 --   alter table public.sites_principaux drop column fin_marche;
 --   puis rejouer parametres_programme_connus() et alertes_du_jour() de
@@ -183,6 +184,39 @@ comment on column public.sites.fin_marche is
   'BLOC 119 — dernier jour du marché client de ce site. La cloche prévient 60 jours avant.';
 comment on column public.sites_principaux.fin_marche is
   'BLOC 119 — dernier jour du marché client de ce site principal.';
+
+/* Poser (ou effacer) la date : le bureau et l'administrateur, pour une
+   société qui leur est ouverte. */
+create or replace function public.regler_fin_marche(p_genre text, p_id uuid, p_date date)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_company uuid;
+begin
+  perform public.exiger_role('validator', 'admin');
+  if p_genre = 'site' then
+    select company_id into v_company from public.sites where id = p_id;
+  elsif p_genre = 'principal' then
+    select company_id into v_company from public.sites_principaux where id = p_id;
+  else
+    raise exception 'Genre inconnu : %', p_genre;
+  end if;
+  if v_company is null then raise exception 'Site introuvable.'; end if;
+  if not public.peut_voir_societe(v_company) then
+    raise exception 'Cette société ne vous est pas ouverte.';
+  end if;
+  if p_genre = 'site' then
+    update public.sites set fin_marche = p_date where id = p_id;
+  else
+    update public.sites_principaux set fin_marche = p_date where id = p_id;
+  end if;
+end;
+$$;
+revoke all on function public.regler_fin_marche(text, uuid, date) from public, anon;
+grant execute on function public.regler_fin_marche(text, uuid, date) to authenticated;
 
 /* La cloche, telle qu'en 119, plus les marchés qui finissent. Rien
    d'autre ne change : mêmes alertes, même ordre, mêmes droits. */

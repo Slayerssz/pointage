@@ -280,7 +280,9 @@ ok('la colonne nom_cle suit le nom',
 section('La fin des marchés')
 await connecte(bureau)
 const dans45 = (await q1(`select ((now() at time zone 'Africa/Casablanca')::date + 45)::text d`)).d
-await db.query(`update public.sites set fin_marche=$2 where id=$1`, [siteB, dans45])
+await passe('le bureau pose la fin du marché', `select public.regler_fin_marche('site', $1, $2::date)`, [siteB, dans45])
+await connecte(sup)
+await refuse('le superviseur ne la pose pas', `select public.regler_fin_marche('site', $1, $2::date)`, [siteB, dans45], /réservée|autoris/i)
 await connecte(admin)
 await db.query(`select public.regler_programme('opt_alertes','oui')`)
 const al = await rows(`select * from public.alertes_du_jour($1)`, [co])

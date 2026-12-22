@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useEtatMemorise } from '../../lib/memoire'
+import { ChampFinMarche, enregistrerFinMarche, useFinMarche } from '../../components/FinMarche'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
@@ -506,6 +507,9 @@ function AnnexeModal({
   const qc = useQueryClient()
   const [nom, setNom] = useState(annexe?.name ?? '')
   const [cible, setCible] = useState('')
+  // FIN DU MARCHÉ (option) : lue et écrite à part.
+  const finLue = useFinMarche('site', mode === 'renommer' ? annexe?.id : undefined)
+  const [fin, setFin] = useState('')
 
   const invalider = () => {
     for (const cle of ['sites', 'sites-principaux', 'effectifs-sites', 'employees',
@@ -527,6 +531,7 @@ function AnnexeModal({
         if (!nom.trim()) throw new Error('Le nom est obligatoire.')
         const { error } = await supabase.rpc('maj_site', { p_site: annexe!.id, p_nom: nom })
         if (error) throw error
+        if (finLue.actif) await enregistrerFinMarche('site', annexe!.id, finLue.valeur, fin, qc)
       } else {
         const { error } = await supabase.rpc('supprimer_site', {
           p_site: annexe!.id, p_site_cible: cible || null,
@@ -557,6 +562,9 @@ function AnnexeModal({
               Ce nom paraît sur des états de paie déjà sortis : les anciens porteront
               désormais le nouveau.
             </p>
+          )}
+          {mode === 'renommer' && (
+            <ChampFinMarche genre="site" id={annexe?.id} valeur={fin} onChange={setFin} className={inputCls} />
           )}
         </>
       )}
@@ -633,6 +641,8 @@ function PrincipalModal({
   const qc = useQueryClient()
   const [nom, setNom] = useState(principal?.name ?? '')
   const [confirme, setConfirme] = useState(false)
+  const finLue = useFinMarche('principal', principal?.id)
+  const [fin, setFin] = useState('')
 
   const invalider = () => {
     qc.invalidateQueries({ queryKey: ['sites-principaux'] })
@@ -646,6 +656,7 @@ function PrincipalModal({
       if (principal) {
         const { error } = await supabase.rpc('maj_site_principal', { p_id: principal.id, p_nom: nom })
         if (error) throw error
+        if (finLue.actif) await enregistrerFinMarche('principal', principal.id, finLue.valeur, fin, qc)
       } else {
         // Le site principal naît avec sa première annexe, du même nom :
         // on pointe dessus tout de suite, sans avoir à inventer une
@@ -677,6 +688,9 @@ function PrincipalModal({
         type="text" value={nom} onChange={(e) => setNom(e.target.value)}
         placeholder="ex. LA COMMUNE" className={`${inputCls} mb-4`}
       />
+      {principal && (
+        <ChampFinMarche genre="principal" id={principal.id} valeur={fin} onChange={setFin} className={inputCls} />
+      )}
 
       {principal && confirme && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">

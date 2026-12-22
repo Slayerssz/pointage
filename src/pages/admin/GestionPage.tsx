@@ -6,6 +6,7 @@ import OrganisationsPage from './OrganisationsPage'
 import AnalyticsPage from './AnalyticsPage'
 import ConnexionsPage from './ConnexionsPage'
 import JournalAdmin from './JournalAdmin'
+import CorbeillePage from './CorbeillePage'
 import { useOption } from '../../lib/options'
 
 /**
@@ -39,6 +40,9 @@ const VUES = [
   // BLOC 104 — paraît seulement quand l'option est allumée.
   { cle: 'journal', titre: 'Journal',
     aide: 'Qui a changé quoi : pointage, paie, paramètres.' },
+  // BLOC 119 — paraît seulement quand l'option est allumée.
+  { cle: 'corbeille', titre: 'Corbeille',
+    aide: 'Restaurer ce qui a été supprimé (30 jours).' },
 ] as const
 
 type Vue = (typeof VUES)[number]['cle']
@@ -46,11 +50,14 @@ type Vue = (typeof VUES)[number]['cle']
 export default function GestionPage() {
   const [vue, setVue] = useParamUrl('vue', 'utilisateurs')
   const optionJournal = useOption('opt_journal_admin')
-  const vues = VUES.filter((v) => v.cle !== 'journal' || optionJournal)
+  const optionCorbeille = useOption('opt_corbeille')
+  const vues = VUES.filter((v) => (v.cle !== 'journal' || optionJournal)
+    && (v.cle !== 'corbeille' || optionCorbeille))
   const courante: Vue = vue === 'entreprises' ? 'entreprises'
     : vue === 'analytics' ? 'analytics'
     : vue === 'connexions' ? 'connexions'
-    : vue === 'journal' && optionJournal ? 'journal' : 'utilisateurs'
+    : vue === 'journal' && optionJournal ? 'journal'
+    : vue === 'corbeille' && optionCorbeille ? 'corbeille' : 'utilisateurs'
 
   const titre = VUES.find((v) => v.cle === courante)!.titre
 
@@ -64,7 +71,7 @@ export default function GestionPage() {
         </p>
       </div>
 
-      <div className={`mb-5 grid gap-2 sm:grid-cols-2 ${vues.length > 4 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+      <div className={`mb-5 grid gap-2 sm:grid-cols-2 ${vues.length > 5 ? 'lg:grid-cols-6' : vues.length > 4 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
         {vues.map((v) => {
           const actif = courante === v.cle
           return (
@@ -95,6 +102,7 @@ export default function GestionPage() {
         {courante === 'entreprises' && <OrganisationsPage />}
         {courante === 'connexions' && <ConnexionsPage />}
         {courante === 'journal' && <JournalAdmin />}
+        {courante === 'corbeille' && <CorbeillePage />}
         {courante === 'analytics' && (
           <VerrouMotDePasse
             titre="Analytics"

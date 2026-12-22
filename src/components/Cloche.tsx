@@ -18,7 +18,7 @@ import { formatDateFr } from '../lib/dates'
  * Elle ne fait que montrer. Un clic mène à l'écran où l'on agit.
  */
 interface Alerte {
-  genre: 'site_sans_pointage' | 'cin' | 'contrat' | 'demande'
+  genre: 'site_sans_pointage' | 'cin' | 'contrat' | 'demande' | 'fin_marche'
   titre: string
   detail: string
   lien: string
@@ -31,6 +31,8 @@ const GROUPES: { genre: Alerte['genre']; titre: string }[] = [
   { genre: 'cin', titre: 'C.I.N. qui expirent' },
   { genre: 'contrat', titre: 'Contrats qui finissent' },
   { genre: 'demande', titre: 'Demandes en attente' },
+  // BLOC 119 — la fin des marchés (option), 60 jours avant.
+  { genre: 'fin_marche', titre: 'Marchés qui finissent' },
 ]
 
 export default function Cloche({ companyId, sombre = true }:
