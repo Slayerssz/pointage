@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePeutPointer } from '../../lib/queries'
 import { useParams, useSearchParams } from 'react-router-dom'
+import { useSitesFavoris } from '../../lib/favoris'
 import { useSites, useSitesPrincipaux } from '../../lib/queries'
 import type { Employee, Site } from '../../lib/types'
 import {
@@ -90,6 +91,7 @@ export default function ValidationPage() {
     },
   })
   const [parametres, setParametres] = useSearchParams()
+  const favoris = useSitesFavoris()
 
   const maintenant = new Date()
   const moisCourant = { annee: maintenant.getFullYear(), mois: maintenant.getMonth() + 1 }
@@ -110,8 +112,11 @@ export default function ValidationPage() {
       .map((s) => ({
         cle: s.id, titre: s.name, principalId: null as string | null, annexes: [s],
       }))
-    return [...parPrincipal, ...seules].sort((a, b) => a.titre.localeCompare(b.titre, 'fr'))
-  }, [sites, principaux])
+    // SITES FAVORIS (option) : épinglés en tête du sélecteur de la grille.
+    const fav = (o: { cle: string; annexes: { id: string }[] }) =>
+      favoris.actif && (favoris.favoris.has(o.cle) || o.annexes.some((a) => favoris.favoris.has(a.id))) ? 1 : 0
+    return [...parPrincipal, ...seules].sort((a, b) => fav(b) - fav(a) || a.titre.localeCompare(b.titre, 'fr'))
+  }, [sites, principaux, favoris.actif, favoris.favoris])
 
   // ── On arrive de La Paie, par un clic sur un nom
   //
@@ -268,6 +273,8 @@ export default function ValidationPage() {
           sites={sites}
           principaux={principaux ?? []}
           recherche={recherche}
+          favoris={favoris.actif ? favoris.favoris : undefined}
+          onFavori={favoris.actif ? favoris.basculer : undefined}
           // Les annexes ne s'ouvrent plus une par une : on ouvre le site
           // principal et l'on voit tout son monde. Celles qui n'ont pas
           // de rattachement s'ouvrent seules, comme avant.

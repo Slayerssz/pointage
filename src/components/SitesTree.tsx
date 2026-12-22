@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { Site, SitePrincipal } from '../lib/types'
+import { Etoile } from '../lib/favoris'
 
 const ICON_PRINCIPAL = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
@@ -46,6 +47,9 @@ interface Props {
   onPrincipalClick?: (principal: SitePrincipal, annexes: Site[]) => void
   /** Filtre vivant sur le nom du site ou de son site principal. */
   recherche?: string
+  /** SITES FAVORIS (option) : les identifiants épinglés par ce compte. */
+  favoris?: Set<string>
+  onFavori?: (id: string) => void
 }
 
 /**
@@ -58,7 +62,7 @@ interface Props {
  * Le contenu d'une annexe n'est monté (donc chargé) qu'à son ouverture.
  */
 export default function SitesTree({
-  sites, principaux, renderSite, onSiteClick, onPrincipalClick, recherche,
+  sites, principaux, renderSite, onSiteClick, onPrincipalClick, recherche, favoris, onFavori,
 }: Props) {
   const [ouvertsPrincipaux, setOuvertsPrincipaux] = useState<Set<string>>(new Set())
   const [ouvertesAnnexes, setOuvertesAnnexes] = useState<Set<string>>(new Set())
@@ -85,10 +89,11 @@ export default function SitesTree({
             : 'overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm'
         }
       >
+        <div className="flex items-center">
         <button
           onClick={() => (onSiteClick ? onSiteClick(site) : basculerAnnexe(site.id))}
           aria-expanded={onSiteClick ? undefined : ouverte}
-          className={`flex w-full items-center justify-between gap-3 text-left ${
+          className={`flex min-w-0 flex-1 items-center justify-between gap-3 text-left ${
             imbriquee ? 'bg-slate-50/60 px-4 py-3 pl-12 hover:bg-slate-100/70' : 'px-4 py-3.5'
           }`}
         >
@@ -104,6 +109,8 @@ export default function SitesTree({
             <Chevron ouvert={ouverte} />
           )}
         </button>
+        {onFavori && <span className="pr-2"><Etoile allumee={Boolean(favoris?.has(site.id))} onClick={() => onFavori(site.id)} /></span>}
+        </div>
         {ouverte && renderSite && (
           <div className="border-t border-slate-100 bg-white">{renderSite(site, ouverte)}</div>
         )}
@@ -134,12 +141,19 @@ export default function SitesTree({
   // Une recherche en cours aplatit aussi la liste — on veut voir ce
   // qu'on cherche, pas le replier sous son groupe.
   if (principaux.length === 0 || q) {
-    return <div className="space-y-2">{retenus.map((s) => annexeItem(s, false))}</div>
+    const tries = [...retenus].sort((a, b) => Number(Boolean(favoris?.has(b.id))) - Number(Boolean(favoris?.has(a.id))))
+    return <div className="space-y-2">{tries.map((s) => annexeItem(s, false))}</div>
   }
 
+  // SITES FAVORIS (option) : les sites épinglés passent en tête.
+  const epingle = (p: SitePrincipal, annexes: Site[]) =>
+    Boolean(favoris?.has(p.id) || annexes.some((a) => favoris?.has(a.id)))
   const groupes = principaux
     .map((p) => ({ principal: p, annexes: retenus.filter((s) => s.site_principal_id === p.id) }))
     .filter((g) => g.annexes.length > 0)
+    .sort((a, b) => Number(epingle(b.principal, b.annexes)) - Number(epingle(a.principal, a.annexes)))
+  const orphelinesEpinglees = retenus.filter((s) => favoris?.has(s.id)
+    && (!s.site_principal_id || !principaux.some((p) => p.id === s.site_principal_id)))
 
   const orphelines = retenus.filter(
     (s) => !s.site_principal_id || !principaux.some((p) => p.id === s.site_principal_id),
@@ -147,6 +161,7 @@ export default function SitesTree({
 
   return (
     <div className="space-y-2">
+      {orphelinesEpinglees.map((s) => annexeItem(s, false))}
       {groupes.map(({ principal, annexes }) => {
         const ouvert = !onPrincipalClick && ouvertsPrincipaux.has(principal.id)
         return (
@@ -154,12 +169,13 @@ export default function SitesTree({
             key={principal.id}
             className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
           >
+            <div className="flex items-center">
             <button
               onClick={() => (onPrincipalClick
                 ? onPrincipalClick(principal, annexes)
                 : basculerPrincipal(principal.id))}
               aria-expanded={onPrincipalClick ? undefined : ouvert}
-              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
+              className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3.5 text-left"
             >
               <span className="flex min-w-0 items-center gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200">
@@ -178,6 +194,8 @@ export default function SitesTree({
                 <Chevron ouvert={ouvert} />
               )}
             </button>
+            {onFavori && <span className="pr-2"><Etoile allumee={Boolean(favoris?.has(principal.id))} onClick={() => onFavori(principal.id)} /></span>}
+            </div>
             {ouvert && <div>{annexes.map((s) => annexeItem(s, true))}</div>}
           </div>
         )
