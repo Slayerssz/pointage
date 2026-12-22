@@ -9,7 +9,10 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // « prompt » et non plus « autoUpdate » (22 déc. 2026) : une nouvelle
+      // version ne recharge plus la page toute seule, elle est proposée
+      // par l'avis en bas à gauche (src/lib/miseAJourSite.ts).
+      registerType: 'prompt',
       includeAssets: ['favicon.svg'],
       manifest: {
         name: 'Pointage',

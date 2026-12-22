@@ -13,10 +13,13 @@
  * __POINTAGE_BUREAU__ = { version }. Les versions 1.0.0 et 1.0.1 n'ont
  * pas ce second repère : elles sont donc bloquées.
  *
- * POUR FORCER UNE FUTURE VERSION : publier la nouvelle version de
- * l'application (workflow « Application de bureau »), PUIS monter
- * VERSION_BUREAU_MINIMALE ici. Les postes en 1.0.2 ou plus la
- * téléchargent alors d'eux-mêmes et proposent de redémarrer.
+ * DEPUIS LE 22 DÉCEMBRE 2026, ON NE FORCE PLUS (demande d'AYOUB) : une
+ * mise à jour qui tombe au milieu d'un pointage fait faire des erreurs.
+ * main.tsx n'arrête plus que l'état « obsolete » (1.0.0 et 1.0.1, qui
+ * n'ont aucune mise à jour automatique) ; une 1.0.2 ou plus sous le
+ * minimum (« obsolete-maj-auto ») passe, et sa mise à jour lui est
+ * proposée par l'avis en bas à gauche. Ne pas monter
+ * VERSION_BUREAU_MINIMALE pour forcer une version.
  */
 export const VERSION_BUREAU_MINIMALE = '1.0.2'
 

@@ -6,11 +6,11 @@
 // version de l'application est publiée sur GitHub, chaque poste :
 //
 //   1. la voit (vérification 15 s après l'ouverture, puis toutes les 3 h) ;
-//   2. la télécharge en arrière-plan pendant qu'on continue à travailler,
-//      avec une petite barre de progression en bas à droite ;
+//   2. la télécharge en silence pendant qu'on continue à travailler ;
 //   3. vérifie l'empreinte SHA-256 du fichier téléchargé ;
-//   4. propose « Redémarrer maintenant » ou « Plus tard » ;
-//   5. sur « Redémarrer maintenant » : Windows lance l'installateur en mode
+//   4. affiche en bas à gauche « Une mise à jour est disponible », avec
+//      « Mettre à jour » ou « Plus tard » (jamais imposé, 22 déc. 2026) ;
+//   5. sur « Mettre à jour » : Windows lance l'installateur en mode
 //      mise à jour (petite barre de progression, aucune question), ferme
 //      Pointage et le rouvre tout seul.
 //

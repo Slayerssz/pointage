@@ -1,5 +1,10 @@
 // Bandeau de mise à jour de l'application de bureau Pointage.
 // Injecté dans la page par mise_a_jour.rs ; voir les explications là-bas.
+//
+// 22 décembre 2026 (demande d'AYOUB) : l'avis est en bas à GAUCHE, comme
+// celui du site, et n'apparaît que lorsque la nouvelle version est prête :
+// le téléchargement se fait en silence. Rien n'est jamais imposé :
+// « Mettre à jour » ferme et rouvre Pointage, « Plus tard » le cache.
 (function () {
   if (window.__pointageMaj) return;
   var ID = 'pointage-maj';
@@ -36,7 +41,9 @@
 
   window.__pointageMaj = function (d) {
     var boite = document.getElementById(ID);
-    if (!d || d.etat === 'rien') { if (boite) boite.remove(); return; }
+    // Le téléchargement se fait en silence : l'avis n'apparaît qu'une fois
+    // la mise à jour prête.
+    if (!d || d.etat === 'rien' || d.etat === 'telechargement') { if (boite) boite.remove(); return; }
     if (!document.body) {
       document.addEventListener('DOMContentLoaded', function () { window.__pointageMaj(d); });
       return;
@@ -44,10 +51,10 @@
     var nouvelle = !boite;
     if (nouvelle) {
       boite = el('div', {
-        position: 'fixed', right: '20px', bottom: '20px', zIndex: '2147483647',
+        position: 'fixed', left: '20px', bottom: '20px', zIndex: '2147483647',
         width: '340px', maxWidth: 'calc(100vw - 40px)', boxSizing: 'border-box',
         background: '#0f172a', color: '#e2e8f0', borderRadius: '14px',
-        border: '1px solid #1e293b', padding: '16px 18px',
+        border: '1px solid rgba(52,211,153,.4)', padding: '16px 18px',
         boxShadow: '0 12px 32px rgba(15,23,42,.35), 0 2px 6px rgba(15,23,42,.25)',
         font: '14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif',
         textAlign: 'left', opacity: '0', transform: 'translateY(12px)',
@@ -59,6 +66,10 @@
       document.body.appendChild(boite);
     }
     boite.textContent = '';
+    // L'avis du site (nouveautés du site) est au même endroit : on se
+    // pose au-dessus de lui s'il est affiché.
+    var site = document.getElementById('pointage-maj-site');
+    boite.style.bottom = site ? (20 + site.offsetHeight + 12) + 'px' : '20px';
 
     var tete = el('div', { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' });
     var pastille = el('span', {
@@ -74,21 +85,14 @@
     boite.appendChild(texte);
 
     var v = d.version || '';
-    if (d.etat === 'telechargement') {
-      titre.textContent = 'Nouvelle version de Pointage';
-      texte.textContent = 'Téléchargement de la version ' + v + ' en arrière-plan… ' + (d.pct || 0) + ' %';
-      var piste = el('div', { height: '6px', background: '#1e293b', borderRadius: '99px', marginTop: '12px', overflow: 'hidden' });
-      var barre = el('div', { height: '100%', width: (d.pct || 0) + '%', background: '#34d399', borderRadius: '99px', transition: 'width .3s ease' });
-      piste.appendChild(barre);
-      boite.appendChild(piste);
-    } else if (d.etat === 'pret') {
-      titre.textContent = 'Mise à jour prête';
-      texte.textContent = 'La version ' + v + ' est téléchargée. Pointage va se fermer et se rouvrir tout seul en quelques secondes. Enregistrez d’abord une saisie en cours.';
+    if (d.etat === 'pret') {
+      titre.textContent = 'Une mise à jour est disponible';
+      texte.textContent = 'Version ' + v + '. Enregistrez votre saisie en cours, puis cliquez sur « Mettre à jour » : Pointage se ferme et se rouvre tout seul avec la nouvelle version.';
     } else if (d.etat === 'installation') {
-      titre.textContent = 'Installation de la version ' + v + '…';
+      titre.textContent = 'Mise à jour en cours…';
       texte.textContent = 'Pointage va se rouvrir tout seul dans quelques secondes.';
     } else if (d.etat === 'disponible') {
-      titre.textContent = 'Nouvelle version de Pointage';
+      titre.textContent = 'Une mise à jour est disponible';
       texte.textContent = 'La version ' + v + ' est disponible. Téléchargez-la puis remplacez l’application comme à la première installation.';
     } else if (d.etat === 'erreur') {
       titre.textContent = 'Mise à jour';
@@ -98,7 +102,7 @@
     var actions = el('div', { display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '14px' });
     if (d.etat === 'pret') {
       actions.appendChild(bouton('Plus tard', 'plus-tard', false));
-      actions.appendChild(bouton('Redémarrer maintenant', 'redemarrer', true));
+      actions.appendChild(bouton('Mettre à jour', 'redemarrer', true));
     } else if (d.etat === 'disponible') {
       actions.appendChild(bouton('Plus tard', 'plus-tard', false));
       actions.appendChild(bouton('Télécharger', 'telecharger', true));

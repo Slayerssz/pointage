@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { appliquerReglages, lireReglages } from './lib/reglages'
 import { poserTraducteurErreurs } from './lib/erreurBase'
 import { langueDuPoste, refusTraduit } from './lib/mots'
-import { registerSW } from 'virtual:pwa-register'
+import { demarrerVeille } from './lib/miseAJourSite'
+import AvisMiseAJour from './components/AvisMiseAJour'
 import '@fontsource-variable/inter'
 import './index.css'
 import { reposerLook } from './lib/look'
@@ -11,7 +12,9 @@ import App from './App'
 import BureauObsolete from './components/BureauObsolete'
 import { etatBureau, type FenetreBureau } from './lib/versionBureau'
 
-registerSW({ immediate: true })
+// Nouvelle version en ligne : proposée par un avis en bas à gauche,
+// jamais imposée (voir lib/miseAJourSite.ts).
+demarrerVeille()
 
 // Les réglages du poste AVANT le premier rendu : sans cela l'écran
 // s'ouvre en clair puis bascule, et l'on voit le saut.
@@ -31,8 +34,11 @@ const bureau = etatBureau(
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {bureau === 'obsolete' || bureau === 'obsolete-maj-auto'
+    {/* Seules les 1.0.0 et 1.0.1, qui ne savent pas se mettre à jour,
+        sont encore arrêtées. Depuis le 22 décembre, aucune version 1.0.2
+        ou plus n'est plus bloquée : sa mise à jour lui est proposée. */}
+    {bureau === 'obsolete'
       ? <BureauObsolete etat={bureau} />
-      : <App />}
+      : <><App /><AvisMiseAJour /></>}
   </StrictMode>,
 )
