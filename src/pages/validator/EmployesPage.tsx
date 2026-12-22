@@ -1271,16 +1271,19 @@ function EmployeeFormModal({
         }
       }
       // LES VÉRIFICATIONS À LA SAISIE (options). Chacune ne regarde que
-      // le champ rempli ; un champ vide reste libre.
-      if (optCin) {
+      // le champ rempli ; un champ vide reste libre. Elles ne BLOQUENT que
+      // la création d'un nouvel agent (AYOUB, 22 déc.) : un agent déjà
+      // enregistré s'enregistre comme avant, le défaut reste seulement
+      // signalé sous le champ, le temps qu'on corrige sa fiche.
+      if (optCin && !employee) {
         const m = refusCin(form.cin)
         if (m) refuser('identite', m, 'cin')
       }
-      if (optCnss) {
+      if (optCnss && !employee) {
         const m = refusCnss(form.cnss)
         if (m) refuser('identite', m, 'cnss')
       }
-      if (optTel) {
+      if (optTel && !employee) {
         const m = refusTelephone(form.telephone)
         if (m) refuser('identite', m, 'telephone')
       }
@@ -1292,7 +1295,7 @@ function EmployeeFormModal({
       if (form.statut === 'sorti' && !form.date_sortie) {
         refuser('poste', 'Indiquez le dernier jour travaillé avant de marquer la sortie.', 'statut')
       }
-      if (optRib) {
+      if (optRib && !employee) {
         const m = refusRib(form.rib)
         if (m) refuser('paie', m, 'rib')
       }
@@ -1436,6 +1439,9 @@ function EmployeeFormModal({
      on ne pourrait plus corriger son adresse. L'étoile ne paraît donc
      que sur une fiche qu'on est en train de créer. */
   const toutObligatoire = exigeTout.data === true && !employee
+  /* Sous un agent déjà enregistré, une vérification ne bloque pas : elle
+     prévient seulement, et le dit. */
+  const avertSeul = ' À corriger, mais la fiche s’enregistre quand même.'
 
   const field = (label: string, input: ReactNode, aide?: string, champ?: string) => (
     <label className="block text-sm" data-champ={champ}>
@@ -1574,10 +1580,10 @@ function EmployeeFormModal({
             <div>
               <input type="text" value={form.cin}
                      onChange={(e) => set('cin')(optCin ? e.target.value.toUpperCase() : e.target.value)}
-                     className={`${inputCls} ${optCin && refusCin(form.cin) ? '!border-red-400' : ''}`}
+                     className={`${inputCls} ${optCin && refusCin(form.cin) ? (employee ? '!border-amber-400' : '!border-red-400') : ''}`}
                      placeholder={optCin ? 'ex. AB123456' : undefined} />
               {optCin && form.cin.trim() && refusCin(form.cin) && (
-                <p className="mt-1 text-xs text-red-600">{refusCin(form.cin)}</p>
+                <p className={`mt-1 text-xs ${employee ? 'text-amber-700' : 'text-red-600'}`}>{refusCin(form.cin)}{employee && avertSeul}</p>
               )}
             </div>
           ), undefined, 'cin')}
@@ -1594,10 +1600,10 @@ function EmployeeFormModal({
             <div>
               <input type="text" value={form.cnss} onChange={(e) => set('cnss')(e.target.value)}
                      inputMode={optCnss ? 'numeric' : undefined}
-                     className={`${inputCls} ${optCnss && refusCnss(form.cnss) ? '!border-red-400' : ''}`}
+                     className={`${inputCls} ${optCnss && refusCnss(form.cnss) ? (employee ? '!border-amber-400' : '!border-red-400') : ''}`}
                      placeholder={optCnss ? '9 chiffres' : undefined} />
               {optCnss && form.cnss.trim() && refusCnss(form.cnss) && (
-                <p className="mt-1 text-xs text-red-600">{refusCnss(form.cnss)}</p>
+                <p className={`mt-1 text-xs ${employee ? 'text-amber-700' : 'text-red-600'}`}>{refusCnss(form.cnss)}{employee && avertSeul}</p>
               )}
             </div>
           ), undefined, 'cnss')}
@@ -1646,12 +1652,13 @@ function EmployeeFormModal({
                 type="tel" inputMode="numeric"
                 value={optTelEspace ? telephoneEspace(form.telephone) : form.telephone}
                 onChange={(e) => set('telephone')(optTelEspace ? espacerEnTapant(e.target.value) : e.target.value)}
-                className={`${inputCls} ${optTel && refusTelephone(form.telephone) ? '!border-red-400' : ''}`}
+                className={`${inputCls} ${optTel && refusTelephone(form.telephone) ? (employee ? '!border-amber-400' : '!border-red-400') : ''}`}
                 placeholder="06 12 34 56 78"
               />
               {form.telephone.trim() && (optTel ? refusTelephone(form.telephone) : !telephoneMarocain(form.telephone)) && (
-                <p className="mt-1 text-xs text-red-600">
+                <p className={`mt-1 text-xs ${employee && optTel && telephoneMarocain(form.telephone) ? 'text-amber-700' : 'text-red-600'}`}>
                   {optTel ? refusTelephone(form.telephone) : 'Numéro incomplet : 10 chiffres commençant par 05, 06 ou 07.'}
+                  {employee && optTel && telephoneMarocain(form.telephone) && avertSeul}
                 </p>
               )}
             </div>
@@ -1924,10 +1931,10 @@ function EmployeeFormModal({
                          setForm((f) => ({ ...f, rib: v,
                            ...(reconnue && !f.banque.trim() ? { banque: reconnue } : {}) }))
                        }}
-                       className={`${inputCls} ${optRib && refusRib(form.rib) ? '!border-red-400' : ''}`}
+                       className={`${inputCls} ${optRib && refusRib(form.rib) ? (employee ? '!border-amber-400' : '!border-red-400') : ''}`}
                        placeholder="24 chiffres" />
                 {optRib && form.rib.trim() && (refusRib(form.rib) ? (
-                  <p className="mt-1 text-xs text-red-600">{refusRib(form.rib)}</p>
+                  <p className={`mt-1 text-xs ${employee ? 'text-amber-700' : 'text-red-600'}`}>{refusRib(form.rib)}{employee && avertSeul}</p>
                 ) : banqueDuRib(form.rib) && (
                   <p className="mt-1 text-xs text-emerald-700">✓ 24 chiffres · {banqueDuRib(form.rib)}</p>
                 ))}
