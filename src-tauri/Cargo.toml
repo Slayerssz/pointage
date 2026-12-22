@@ -1,6 +1,6 @@
 [package]
 name = "pointage"
-version = "1.0.3"
+version = "1.0.4"
 description = "Pointage — Groupe Triple A"
 authors = ["Groupe Triple A"]
 edition = "2021"

@@ -1,6 +1,6 @@
 # Construit l'application de bureau « Pointage » pour Windows et macOS,
 # puis la PUBLIE : chaque poste déjà équipé de la version 1.0.2 ou plus la
-# télécharge tout seul, propose « Redémarrer maintenant » et se rouvre à
+# télécharge tout seul, propose « Mettre à jour » (en bas à gauche) et se rouvre à
 # jour (voir src-tauri/src/mise_a_jour.rs).
 #
 # Elle n'embarque pas le site : elle l'ouvre depuis Vercel. Il n'y a donc
