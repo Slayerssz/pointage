@@ -4,6 +4,7 @@ import { ongletsDuRole, type Onglet } from '../components/Layout'
 import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer } from '../lib/queries'
 import {
+import { useOption } from '../lib/options'
   rangerSelonOrdre, useReglages,
   type Densite, type Langue, type Taille, type Theme,
 } from '../lib/reglages'
@@ -23,6 +24,7 @@ import {
    laisse à la section son titre et sa largeur. Ouverte seule — par une
    ancienne adresse — rien ne change. */
 export default function ReglagesPage({ dansParametres }: { dansParametres?: boolean }) {
+  const optArabe = useOption('opt_arabe_complet')
   const { companyId } = useParams()
   const { profile } = useAuth()
   const { data: peutPointer } = usePeutPointer(companyId)
@@ -139,7 +141,10 @@ export default function ReglagesPage({ dansParametres }: { dansParametres?: bool
           ],
           (v) => poser({ explications: v === 'oui' }))}
 
-        {choix<Langue>('Langue', 'L’arabe retourne la mise en page de droite à '
+        {choix<Langue>('Langue', optArabe
+          ? 'L’arabe retourne la mise en page de droite à gauche et passe toute '
+            + 'l’interface en arabe. Les noms, les montants et les documents ne changent pas.'
+          : 'L’arabe retourne la mise en page de droite à '
           + 'gauche et met les intitulés des documents en arabe. Les textes de '
           + 'l’interface restent en français : leur traduction n’est pas faite.',
           reglages.langue,

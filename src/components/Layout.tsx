@@ -3,6 +3,8 @@ import Cloche from './Cloche'
 import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useFichesSoumises } from '../lib/sonFiche'
+import { useOption } from '../lib/options'
+import { arreterArabe, demarrerArabe } from '../lib/traduction'
 import { useQuery } from '@tanstack/react-query'
 import { useInfosSocietes } from '../lib/infosSocietes'
 import { titreFenetre } from '../lib/titreFenetre'
@@ -274,10 +276,19 @@ export default function Layout() {
   useInfosSocietes()
   const { companyId } = useParams()
   const fichesSoumises = useFichesSoumises(companyId)
+  // TOUT LE LOGICIEL EN ARABE (option) : avec l'arabe choisi dans les
+  // Réglages du poste, l'interface entière suit, pas seulement l'espace
+  // superviseur. Les noms, montants et documents ne changent pas.
+  const optArabe = useOption('opt_arabe_complet')
   const { profile, signOut, sessionPerdue, reprendreSession, poste } = useAuth()
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
   const [reglages, poserReglages] = useReglages()
+  useEffect(() => {
+    if (optArabe && reglages.langue === 'ar') { void demarrerArabe() }
+    else arreterArabe()
+  }, [optArabe, reglages.langue])
+  useEffect(() => () => arreterArabe(), [])
   /* LE PANNEAU REPLIÉ. Sur un écran de treize pouces, le tableau du
      pointage se lit à l'étroit et les soixante pixels du menu
      comptent. Le choix tient au poste, pas au compte : le même
