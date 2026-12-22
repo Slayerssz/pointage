@@ -63,6 +63,48 @@ export default function ParametresProgramme() {
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
   const allumees = options.filter((r) => r.genre === 'oui_non' && r.valeur === 'oui').length
+  const nouvelles = ORDRE_NOUVELLES
+    .map((cle) => toutes.find((r) => r.cle === cle))
+    .filter((r): r is Reglage => Boolean(r))
+
+  const listeOptions = (groupe: Reglage[]) => (
+        <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+          {groupe.map((r) => (
+            <li key={r.cle} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-slate-900">{r.libelle}</p>
+                <p className="mt-0.5 text-xs text-slate-500">{r.aide}</p>
+              </div>
+              {r.genre === 'oui_non' ? (
+                <Interrupteur
+                  allume={r.valeur === 'oui'}
+                  libelle={r.libelle}
+                  occupe={regler.isPending && regler.variables?.cle === r.cle}
+                  onChange={(v) => regler.mutate({ cle: r.cle, valeur: v ? 'oui' : 'non' })}
+                />
+              ) : (
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const f = new FormData(e.currentTarget)
+                    regler.mutate({ cle: r.cle, valeur: String(f.get('v') ?? '').trim() })
+                  }}
+                >
+                  <input
+                    name="v" key={r.valeur ?? ''} defaultValue={r.valeur ?? ''}
+                    inputMode="numeric" pattern="[0-9]*"
+                    className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm"
+                  />
+                  <button className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">
+                    Enregistrer
+                  </button>
+                </form>
+              )}
+            </li>
+          ))}
+        </ul>
+  )
 
   return (
     <div>
@@ -148,43 +190,23 @@ export default function ParametresProgramme() {
               options.filter((r) => r.genre === 'oui_non').length}.`}
           </p>
         )}
-        <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
-          {options.map((r) => (
-            <li key={r.cle} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-slate-900">{r.libelle}</p>
-                <p className="mt-0.5 text-xs text-slate-500">{r.aide}</p>
-              </div>
-              {r.genre === 'oui_non' ? (
-                <Interrupteur
-                  allume={r.valeur === 'oui'}
-                  libelle={r.libelle}
-                  occupe={regler.isPending && regler.variables?.cle === r.cle}
-                  onChange={(v) => regler.mutate({ cle: r.cle, valeur: v ? 'oui' : 'non' })}
-                />
-              ) : (
-                <form
-                  className="flex items-center gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    const f = new FormData(e.currentTarget)
-                    regler.mutate({ cle: r.cle, valeur: String(f.get('v') ?? '').trim() })
-                  }}
-                >
-                  <input
-                    name="v" key={r.valeur ?? ''} defaultValue={r.valeur ?? ''}
-                    inputMode="numeric" pattern="[0-9]*"
-                    className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm"
-                  />
-                  <button className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">
-                    Enregistrer
-                  </button>
-                </form>
-              )}
-            </li>
-          ))}
-        </ul>
+        {listeOptions(options)}
       </div>
+
+      {/* ── LES NOUVELLES IDÉES (BLOC 119) ── */}
+      {nouvelles.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-base font-semibold text-slate-900">Nouvelles options (22 décembre 2026)</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Les idées retenues par AYOUB. Chacune s’éteint ici si elle gêne : l’écran redevient
+            celui d’avant. Aucune ne change le pointage ni la paie.
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            {`${nouvelles.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${nouvelles.length}.`}
+          </p>
+          {listeOptions(nouvelles)}
+        </div>
+      )}
     </div>
   )
 }
@@ -195,6 +217,16 @@ const ORDRE_OPTIONS = [
   'opt_journal_admin', 'opt_pointage_position', 'opt_position_distance',
   'opt_remplacement_absent', 'opt_pointage_hors_ligne', 'opt_sauvegarde_mois',
   'opt_fiche_historique', 'opt_recherche_rapide', 'opt_annuler_pointage',
+]
+
+/** BLOC 119 — les nouvelles idées, dans l'ordre de la liste d'AYOUB. */
+const ORDRE_NOUVELLES = [
+  'opt_fin_marche', 'opt_corbeille', 'opt_arabe_complet', 'opt_sites_favoris', 'opt_ecarts_paie',
+  'opt_filtres_memorises', 'opt_brouillon_fiche', 'opt_son_fiche', 'opt_rib_verifie',
+  'opt_telephone_verifie', 'opt_cnss_verifie', 'opt_cin_format', 'opt_noms_nettoyes',
+  'opt_dates_rapides', 'opt_entree_suivant', 'opt_telephone_espace', 'opt_carte_survol',
+  'opt_ctrl_s', 'opt_echap_ferme', 'opt_ligne_colonne', 'opt_aujourdhui', 'opt_compteur',
+  'opt_champ_manquant', 'opt_photos_listes', 'opt_recherche_tolerante',
 ]
 
 /** Un interrupteur : un clic l'allume ou l'éteint, et il le dit. */
