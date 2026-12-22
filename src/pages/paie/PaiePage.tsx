@@ -23,6 +23,7 @@ import {
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
 import { useMemoireUrl } from '../../lib/memoire'
+import EcartsMoisAvant from '../../components/EcartsMoisAvant'
 import { useOption } from '../../lib/options'
 import { cleRecherche } from '../../lib/verifications'
 import {
@@ -1342,6 +1343,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
           onClose={() => { setOrdres(null); setCompte(null) }}
         />
       )}
+
+      {/* ÉCARTS AVEC LE MOIS D'AVANT (option) : à regarder avant de valider. */}
+      {!verrouille && lignes && lignes.length > 0 && <EcartsMoisAvant periode={periode} lignes={lignes} />}
 
       {/* La clôture, à deux mains : le bureau demande, l'administrateur
           accepte. Tant que le mois court, rien à valider — la paie se
