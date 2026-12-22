@@ -6,11 +6,12 @@ import { useOption } from '../../lib/options'
 import Explication from '../../components/Explication'
 import { refusCinExpiree, refusMineur, telephoneMarocain } from '../../lib/maroc'
 import {
-  banqueAccordeAuRib, banqueDuRib, chiffresSeuls, cinRangee, espacerEnTapant, nomNettoye,
+  banqueAccordeAuRib, banqueDuRib, chiffresSeuls, clausesRecherche, cinRangee, espacerEnTapant, nomNettoye,
   refusCin, refusCnss, refusRib, refusTelephone, telephoneEspace,
 } from '../../lib/verifications'
 import { useBrouillon } from '../../lib/brouillon'
 import { useEtatMemorise } from '../../lib/memoire'
+import { CarteSurvol, MiniPhoto, usePhotosListe } from '../../components/PhotosListe'
 import { useClavierFiche } from '../../lib/clavierFiche'
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
@@ -186,6 +187,7 @@ export default function EmployesPage() {
     },
   })
   const [page, setPage] = useState(1)
+  const optTolerante = useOption('opt_recherche_tolerante')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   // FILTRES MÉMORISÉS (option) : l'écran rouvre avec ceux de la dernière fois.
@@ -213,7 +215,7 @@ export default function EmployesPage() {
 
   const { data, isLoading, error, isPlaceholderData } = useQuery({
     queryKey: [
-      'employees', companyId, page, debouncedSearch,
+      'employees', companyId, page, debouncedSearch, optTolerante,
       siteFilter, villeFilter, modeFilter, qualifFilter, statutFilter, toutesEntreprises,
       principalFilter,
     ],
@@ -250,10 +252,8 @@ export default function EmployesPage() {
       if (statutFilter === 'actif') query = query.eq('actif', true)
       else if (statutFilter === 'sorti') query = query.eq('actif', false)
       if (debouncedSearch) {
-        const term = debouncedSearch.replaceAll('%', '\\%').replaceAll(',', ' ')
-        const clauses = [`nom_prenom.ilike.%${term}%`, `cin.ilike.%${term}%`]
-        if (/^\d+$/.test(term)) clauses.push(`matricule.eq.${term}`)
-        query = query.or(clauses.join(','))
+        // RECHERCHE TOLÉRANTE (option) : Mohamed trouve aussi Mohammed.
+        query = query.or(clausesRecherche(debouncedSearch, optTolerante))
       }
       return query
       }
@@ -266,6 +266,17 @@ export default function EmployesPage() {
   })
 
   const pageCount = Math.max(1, Math.ceil((data?.count ?? 0) / PAGE_SIZE))
+  // PHOTOS DANS LA LISTE et CARTE AU SURVOL (options) : les photos de la
+  // page arrivent d'un seul coup.
+  const optPhotos = useOption('opt_photos_listes')
+  const optCarte = useOption('opt_carte_survol')
+  const optTelEspaceListe = useOption('opt_telephone_espace')
+  const { data: photos } = usePhotosListe((data?.rows ?? []).map((e) => e.photo_path), optPhotos || optCarte)
+  const photoDe = (emp: Employee) => (emp.photo_path ? photos?.get(emp.photo_path) : null) ?? null
+  const carteDe = (emp: Employee) => ({
+    nom: emp.nom_prenom, cin: emp.cin, telephone: emp.telephone,
+    site: siteCell(emp.site_id), photo: photoDe(emp), qualification: emp.qualification,
+  })
   const siteName = (id: string) => sites?.find((s) => s.id === id)?.name ?? '—'
   // En vue « toutes les entreprises », les sites des autres sociétés ne sont
   // pas chargés : on n'affiche donc pas de nom de site trompeur.
@@ -577,6 +588,7 @@ export default function EmployesPage() {
                   <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-600">
                     {emp.matricule ?? '—'}
                   </span>
+                  {optPhotos && <MiniPhoto url={photoDe(emp)} nom={emp.nom_prenom} />}
                   <span className="min-w-0 flex-1">
                     <span className={`block truncate font-medium ${
                       isGone ? 'text-slate-500' : isRetired ? 'text-red-700' : 'text-slate-900'
@@ -683,9 +695,10 @@ export default function EmployesPage() {
                         <span className="mt-0.5 shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-600">
                           {emp.matricule ?? '—'}
                         </span>
+                        {optPhotos && <MiniPhoto url={photoDe(emp)} nom={emp.nom_prenom} taille={36} />}
                         <div className="min-w-0">
                           <p className={`truncate font-medium ${isGone ? 'text-slate-500' : isRetired ? 'text-red-700' : 'text-slate-900'}`}>
-                            {emp.nom_prenom}
+                            <CarteSurvol actif={optCarte} infos={carteDe(emp)}>{emp.nom_prenom}</CarteSurvol>
                           </p>
                           {/* Ce qui manque se lit au survol : le rouge dit
                               qu'il y a un trou, l'infobulle dit lequel. */}
@@ -741,7 +754,9 @@ export default function EmployesPage() {
 
                     {/* Contact : téléphone, puis ville et adresse */}
                     <td className="max-w-52 px-4 py-3.5">
-                      <p className="truncate text-slate-700">{emp.telephone ?? '—'}</p>
+                      <p className="truncate tabular-nums text-slate-700">
+                        {(optTelEspaceListe ? telephoneEspace(emp.telephone) : emp.telephone) || '—'}
+                      </p>
                       <p className="truncate text-xs text-slate-500" title={emp.adresse ?? undefined}>
                         {[emp.ville, emp.adresse].filter(Boolean).join(' · ') || '—'}
                       </p>

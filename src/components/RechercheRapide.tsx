@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { useOption } from '../lib/options'
+import { clausesRecherche } from '../lib/verifications'
 import { useAuth } from '../contexts/AuthContext'
 import { aLeDroit } from '../lib/roles'
 import type { Employee } from '../lib/types'
@@ -31,6 +32,7 @@ function dansUnChamp(cible: EventTarget | null): boolean {
 
 export default function RechercheRapide({ companyId }: { companyId: string | undefined }) {
   const actif = useOption('opt_recherche_rapide')
+  const tolerante = useOption('opt_recherche_tolerante')
   const { profile } = useAuth()
   const permis = aLeDroit(profile?.role, ['validator', 'admin', 'rh'])
   const [ouvert, setOuvert] = useState(false)
@@ -62,18 +64,15 @@ export default function RechercheRapide({ companyId }: { companyId: string | und
   }, [q])
 
   const resultats = useQuery({
-    queryKey: ['recherche-rapide', companyId, cherche],
+    queryKey: ['recherche-rapide', companyId, cherche, tolerante],
     enabled: ouvert && Boolean(companyId) && cherche.length >= 2,
     staleTime: 30_000,
     queryFn: async () => {
-      const terme = cherche.replaceAll('%', '\\%').replaceAll(',', ' ')
-      const clauses = [`nom_prenom.ilike.%${terme}%`, `cin.ilike.%${terme}%`]
-      if (/^\d+$/.test(terme)) clauses.push(`matricule.eq.${terme}`)
       const { data, error } = await supabase.from('employees')
         .select('*')
         .eq('company_id', companyId!)
         .is('archive_le', null)
-        .or(clauses.join(','))
+        .or(clausesRecherche(cherche, tolerante))
         .order('actif', { ascending: false })
         .order('nom_prenom')
         .limit(12)

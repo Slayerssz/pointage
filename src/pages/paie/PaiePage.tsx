@@ -23,6 +23,8 @@ import {
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
 import { useMemoireUrl } from '../../lib/memoire'
+import { useOption } from '../../lib/options'
+import { cleRecherche } from '../../lib/verifications'
 import {
   avecRetour, useDrapeauUrl, useParamUrl, usePoserParams, useRetourAuMemeEndroit,
 } from '../../lib/urlEtat'
@@ -181,6 +183,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // reprend ceux de la dernière fois.
   useMemoireUrl(`paie:${companyId}`, ['reg', 'annexe', 'banque', 'site', 'srib', 'sortis'])
   const [recherche, setRecherche] = useParamUrl('q')
+  const tolerante = useOption('opt_recherche_tolerante')
   // Le parcours : un mode de règlement, puis un site (virement, espèces)
   // ou une banque (versement). Chaque étape réduit le tableau.
   const [filtreReglement, setFiltreReglement] = useParamUrl('reg')
@@ -363,13 +366,18 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
         && categorieDe(l) !== 'especes')) return false
       if (filtreSortie && !sorties?.has(l.employee_id)) return false
       if (!q) return true
+      if (tolerante) {
+        // RECHERCHE TOLÉRANTE (option) : accents, lettres doublées, ordre des mots.
+        const cle = cleRecherche(l.nom_prenom)
+        if (cleRecherche(q).split(' ').filter(Boolean).every((m) => cle.includes(m))) return true
+      }
       return (
         l.nom_prenom.toLowerCase().includes(q) ||
         String(l.matricule ?? '').includes(q) ||
         (l.site_nom ?? '').toLowerCase().includes(q)
       )
     })
-  }, [lignes, recherche, filtreReglement, filtreSite, filtreBanque, filtrePrincipal,
+  }, [tolerante, lignes, recherche, filtreReglement, filtreSite, filtreBanque, filtrePrincipal,
       sansRib, filtreSortie, sorties])
 
   const filtreActif = Boolean(

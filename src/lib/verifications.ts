@@ -207,3 +207,21 @@ export function cleRecherche(v: string | null | undefined): string {
   s = s.replace(/\s+/g, ' ').trim()
   return s
 }
+
+/**
+ * Les clauses d'une recherche d'agent (nom, C.I.N., matricule), à passer
+ * à `.or(...)`. Tolérante (option), elle cherche aussi sur la clé du nom
+ * (colonne nom_cle, BLOC 119), mot par mot et dans n'importe quel ordre :
+ * « ahmed el amrani » trouve « EL AMRANI AHMED ».
+ */
+export function clausesRecherche(brut: string, tolerante: boolean): string {
+  const terme = brut.replaceAll('%', '\\%').replaceAll(',', ' ').replaceAll('(', ' ').replaceAll(')', ' ')
+  const clauses = [`nom_prenom.ilike.%${terme}%`, `cin.ilike.%${terme}%`]
+  if (/^\d+$/.test(terme.trim())) clauses.push(`matricule.eq.${terme.trim()}`)
+  if (tolerante) {
+    const mots = cleRecherche(terme).split(' ').filter(Boolean)
+    if (mots.length === 1) clauses.push(`nom_cle.ilike.%${mots[0]}%`)
+    else if (mots.length > 1) clauses.push(`and(${mots.map((m) => `nom_cle.ilike.%${m}%`).join(',')})`)
+  }
+  return clauses.join(',')
+}
