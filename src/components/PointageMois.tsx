@@ -18,6 +18,8 @@ import MenuCase from './MenuCase'
 import BandeAnnexes from './BandeAnnexes'
 import { EmptyState, ErrorNote, Spinner } from './ui'
 import { useOption } from '../lib/options'
+import { CarteSurvol, usePhotosListe } from './PhotosListe'
+import { cleRecherche } from '../lib/verifications'
 import {
   dansUnChamp, empiler, estCtrlZ, etapesAnnulation, faireGeste, type Geste,
 } from '../lib/annulerPointage'
@@ -163,6 +165,12 @@ export default function PointageMois({
      que les gestes de cette grille, pour ce mois et ce site : changer
      de mois ou de site la vide. */
   const optionAnnuler = useOption('opt_annuler_pointage')
+  // LIGNE ET COLONNE SURLIGNÉES, AUJOURD'HUI MARQUÉ, CARTE AU SURVOL (options).
+  const optLigneColonne = useOption('opt_ligne_colonne')
+  const optAujourdhui = useOption('opt_aujourdhui')
+  const optCarte = useOption('opt_carte_survol')
+  const [colSurvol, setColSurvol] = useState<number | null>(null)
+  const optTolerante = useOption('opt_recherche_tolerante')
   const [pile, setPile] = useState<Geste[]>([])
   const [annulation, setAnnulation] = useState<string | null>(null)
   const [enAnnulation, setEnAnnulation] = useState(false)
@@ -336,8 +344,12 @@ export default function PointageMois({
   const lignes = surLAnnexe.filter(
     (e) => !q
       || e.nom_prenom.toLowerCase().includes(q)
-      || String(e.matricule ?? '').includes(q),
+      || String(e.matricule ?? '').includes(q)
+      // RECHERCHE TOLÉRANTE (option) : accents, lettres doublées, ordre des mots.
+      || (optTolerante && cleRecherche(q).split(' ').filter(Boolean)
+            .every((m) => cleRecherche(e.nom_prenom).includes(m))),
   )
+  const { data: photosGrille } = usePhotosListe(lignes.map((e) => e.photo_path), optCarte)
 
   /**
    * CE QUE LA POIGNÉE POSE, ET CE QU'ELLE REFUSE DE POSER.
@@ -608,7 +620,8 @@ export default function PointageMois({
         )}
 
         {!enChargement && !erreur && lignes.length > 0 && (
-          <table className="border-separate border-spacing-0 text-sm">
+          <table className="border-separate border-spacing-0 text-sm"
+                 onMouseLeave={() => setColSurvol(null)}>
             <thead>
               <tr>
                 {/* Le coin : il couvre les deux volets, donc il passe
@@ -618,22 +631,32 @@ export default function PointageMois({
                 </th>
                 {/* La colonne du « + » : les raccourcis de la ligne. */}
                 <th className="sticky top-0 z-20 w-8 border-b border-slate-200 bg-white" />
-                {jours.map((d) => {
+                {jours.map((d, iJour) => {
                   const jourSemaine = JOURS_COURTS[(new Date(d + 'T12:00:00').getDay() + 6) % 7]
                   const futur = d > today
+                  const estAujourdhui = optAujourdhui && d === today
                   return (
                     <th
                       key={d}
-                      title={ferieDe(d)}
-                      className={`sticky top-0 z-20 w-10 border-b border-slate-200 bg-white px-1 py-2 text-center text-[11px] font-medium ${
+                      title={estAujourdhui ? 'Aujourd’hui' : ferieDe(d)}
+                      className={`sticky top-0 z-20 w-10 border-b border-slate-200 px-1 py-2 text-center text-[11px] font-medium ${
+                        optLigneColonne && colSurvol === iJour ? 'bg-sky-100' : 'bg-white'
+                      } ${
                         ferieDe(d) ? 'text-violet-700' : d === today
                           ? 'text-emerald-600'
                           : futur ? 'text-slate-300' : 'text-slate-500'
                       }`}
                     >
+                      {estAujourdhui ? (
+                        <span className="mx-auto flex w-7 flex-col items-center rounded-md bg-emerald-600 py-0.5 font-semibold leading-tight text-white shadow-sm">
+                          {jourSemaine.slice(0, 1)}
+                          <span>{d.slice(8, 10)}</span>
+                        </span>
+                      ) : (<>
                       {jourSemaine.slice(0, 1)}
                       <br />
                       {d.slice(8, 10)}
+                      </>)}
                     </th>
                   )
                 })}
@@ -644,14 +667,20 @@ export default function PointageMois({
                 const empDays = pointages.data?.get(emp.id)
                 return (
                   <tr key={emp.id} className="group">
-                    <th className="sticky left-0 z-10 min-w-56 border-r border-b border-slate-100 bg-white px-4 py-1.5 text-left font-normal group-hover:bg-slate-50">
+                    <th className={`sticky left-0 z-10 min-w-56 border-r border-b border-slate-100 bg-white px-4 py-1.5 text-left font-normal ${
+                      optLigneColonne ? 'group-hover:bg-sky-100' : 'group-hover:bg-slate-50'}`}>
                       <button
                         onClick={() => onOuvrirFiche(emp)}
                         title="Ouvrir sa fiche"
                         className="block w-full truncate text-left"
                       >
                         <span className="block truncate text-sm font-medium text-slate-900 underline-offset-2 hover:underline">
-                          {emp.nom_prenom}
+                          <CarteSurvol actif={optCarte} infos={{
+                            nom: emp.nom_prenom, cin: emp.cin, telephone: emp.telephone,
+                            qualification: emp.qualification,
+                            site: annexesVues.find((a) => a.id === emp.site_id)?.name ?? null,
+                            photo: emp.photo_path ? photosGrille?.get(emp.photo_path) ?? null : null,
+                          }}>{emp.nom_prenom}</CarteSurvol>
                         </span>
                         {/* Ce qu'on regarde en pointant, ce n'est pas son
                             matricule : c'est où il en est de son mois. */}
@@ -702,7 +731,8 @@ export default function PointageMois({
                     </th>
                     {/* Le « + » : les raccourcis, au curseur. Un point
                         vert dit que la ligne se remplit toute seule. */}
-                    <td className="border-b border-slate-100 px-0.5 py-1 text-center group-hover:bg-slate-50">
+                    <td className={`border-b border-slate-100 px-0.5 py-1 text-center ${
+                      optLigneColonne ? 'group-hover:bg-sky-50' : 'group-hover:bg-slate-50'}`}>
                       <button
                         onClick={(ev) => {
                           // On relit la liste à chaque ouverture : elle
@@ -728,6 +758,7 @@ export default function PointageMois({
                       <td
                         key={d}
                         onMouseEnter={() => {
+                          if (optLigneColonne) setColSurvol(iJour)
                           if (tirage.current) {
                             setEtendue((e) => (e ? { ...e, l1: iLigne, c1: iJour } : e))
                             return
@@ -750,8 +781,12 @@ export default function PointageMois({
                             : null)
                         }}
                         title={ferieDe(d)}
-                        className={`relative border-b border-slate-100 px-0.5 py-1 text-center group-hover:bg-slate-50 ${
-                          dansEtendue(iLigne, iJour) ? 'bg-emerald-100' : ''
+                        className={`relative border-b border-slate-100 px-0.5 py-1 text-center ${
+                          optLigneColonne ? 'group-hover:bg-sky-50' : 'group-hover:bg-slate-50'
+                        } ${
+                          dansEtendue(iLigne, iJour) ? 'bg-emerald-100'
+                            : optLigneColonne && colSurvol === iJour ? 'bg-sky-50'
+                            : optAujourdhui && d === today ? 'bg-emerald-50/70' : ''
                         } ${ferieDe(d)
                           ? 'shadow-[inset_0_0_0_2px_theme(colors.violet.400)] rounded'
                           : ''}`}
