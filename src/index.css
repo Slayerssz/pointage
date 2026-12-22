@@ -342,3 +342,8 @@ body {
   html[data-densite='compact'] td.px-3,
   html[data-densite='compact'] th.px-3 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
 }
+
+/* TOUT EN ARABE (option) : les numéros (téléphone, R.I.B., C.I.N.) se
+   lisent toujours de gauche à droite, même dans une page retournée. */
+html[dir='rtl'] .chiffres-ltr { direction: ltr; unicode-bidi: isolate; }
+html[dir='rtl'] input[type='tel'], html[dir='rtl'] input[inputmode='numeric'] { direction: ltr; text-align: right; }

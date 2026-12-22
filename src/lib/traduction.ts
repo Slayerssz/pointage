@@ -18,6 +18,17 @@
  * Revenir au français remet chaque texte d'origine, sans recharger.
  */
 let dico: Map<string, string> | null = null
+
+/* Les mots courts que le relevé du code ne voit pas : ils sortent de
+   gabarits (« 142 agents », « Décembre 2026 »). */
+const COMPLEMENTS: Record<string, string> = {
+  Janvier: 'يناير', Février: 'فبراير', Mars: 'مارس', Avril: 'أبريل', Mai: 'ماي', Juin: 'يونيو',
+  Juillet: 'يوليوز', Août: 'غشت', Septembre: 'شتنبر', Octobre: 'أكتوبر', Novembre: 'نونبر', Décembre: 'دجنبر',
+  agent: 'عون', agents: 'أعوان', annexe: 'ملحق', annexes: 'ملحقات', site: 'موقع', sites: 'مواقع',
+  'agent sorti': 'عون مغادر', 'agents sortis': 'أعوان مغادرون', remplaçant: 'نائب', remplaçants: 'نواب',
+  suppression: 'حذف', suppressions: 'عمليات حذف', sur: 'من أصل', jours: 'أيام', jour: 'يوم',
+  'ligne(s)': 'سطر(أسطر)', 'employé(s)': 'مستخدم(ون)',
+}
 let observateur: MutationObserver | null = null
 const originaux = new WeakMap<Text, string>()
 const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'] as const
@@ -31,12 +42,36 @@ function exclu(el: Element | null): boolean {
     'script, style, textarea, [contenteditable=""], [contenteditable="true"], [data-pas-traduire], [lang]:not(html)'))
 }
 
+function chercherMot(t: string): string | null {
+  if (!dico) return null
+  return dico.get(t) ?? COMPLEMENTS[t] ?? null
+}
+
 function chercher(brut: string): string | null {
   if (!dico) return null
   const t = normal(brut)
-  if (!t || t.length < 3 || /[\u0600-\u06FF]/.test(t)) return null
-  const direct = dico.get(t)
+  if (!t || /[\u0600-\u06FF]/.test(t)) return null
+  const direct = t.length >= 3 ? dico.get(t) : null
   if (direct) return direct
+  if (COMPLEMENTS[t]) return COMPLEMENTS[t]
+  if (t.length < 3) return null
+  // UN GABARIT AVEC DES NOMBRES : « 142 agents », « Imprimer la liste (12) ».
+  // On traduit chaque morceau de texte entre les nombres, et l'on garde
+  // les nombres tels quels.
+  if (/\d/.test(t)) {
+    let touche = false
+    const morceaux = t.split(/(\d[\d\s.,:/]*)/)
+    const traduits = morceaux.map((m) => {
+      if (!m || /^\d/.test(m)) return m
+      const coeur = m.trim().replace(/^[(·—–\-,:]+|[(·—–\-,:]+$/g, '').trim()
+      if (!coeur) return m
+      const ar = chercherMot(coeur) ?? (coeur.length >= 3 ? dico!.get(coeur.replace(/[.…]+$/, '')) : null)
+      if (!ar) return m
+      touche = true
+      return m.replace(coeur, ar)
+    })
+    if (touche) return traduits.join('')
+  }
   // « Annexe : » → « الملحق : » ; « Employé · » → …
   const m = t.match(/^(.*?)([\s:·—–\-…,.!?]+)$/)
   if (m && m[1].length >= 3) {

@@ -754,7 +754,7 @@ export default function EmployesPage() {
 
                     {/* Contact : téléphone, puis ville et adresse */}
                     <td className="max-w-52 px-4 py-3.5">
-                      <p className="truncate tabular-nums text-slate-700">
+                      <p className="chiffres-ltr truncate tabular-nums text-slate-700">
                         {(optTelEspaceListe ? telephoneEspace(emp.telephone) : emp.telephone) || '—'}
                       </p>
                       <p className="truncate text-xs text-slate-500" title={emp.adresse ?? undefined}>

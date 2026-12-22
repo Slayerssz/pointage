@@ -98,7 +98,7 @@ export function CarteSurvol({ actif, infos, children }: { actif: boolean; infos:
             <dt className="text-slate-500">C.I.N.</dt>
             <dd className="font-medium text-slate-800">{infos.cin || '—'}</dd>
             <dt className="text-slate-500">Téléphone</dt>
-            <dd className="font-medium tabular-nums text-slate-800">{telephoneEspace(infos.telephone) || '—'}</dd>
+            <dd className="chiffres-ltr font-medium tabular-nums text-slate-800">{telephoneEspace(infos.telephone) || '—'}</dd>
             <dt className="text-slate-500">Site</dt>
             <dd className="truncate font-medium text-slate-800">{infos.site || '—'}</dd>
           </dl>
