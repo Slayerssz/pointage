@@ -22,6 +22,7 @@ import {
 } from '../../lib/paie'
 import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
+import { useMemoireUrl } from '../../lib/memoire'
 import {
   avecRetour, useDrapeauUrl, useParamUrl, usePoserParams, useRetourAuMemeEndroit,
 } from '../../lib/urlEtat'
@@ -38,7 +39,7 @@ import RecusEspecePrint from '../../components/RecusEspecePrint'
 import EtatSalairesPrint from '../../components/EtatSalairesPrint'
 import ChoixEtatSalaires from '../../components/ChoixEtatSalaires'
 import type { LignePaie, PeriodePaie } from '../../lib/types'
-import { ChampDecimal, Chip, EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { ChampDecimal, Chip, Compteur, EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import { lireNombre } from '../../lib/nombreSaisi'
 import { useModeleSociete } from '../../lib/modeleSociete'
 import { useSociete } from '../../lib/queries'
@@ -176,6 +177,9 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // Les départs du mois : la ligne de paie ne les porte pas, la fiche si.
   const { data: sorties } = useSortiesDuMois(companyId, periode.annee, periode.mois)
   const invalider = usePaieInvalidation(companyId, periode.id)
+  // FILTRES MÉMORISÉS (option) : sans filtre dans l'adresse, La Paie
+  // reprend ceux de la dernière fois.
+  useMemoireUrl(`paie:${companyId}`, ['reg', 'annexe', 'banque', 'site', 'srib', 'sortis'])
   const [recherche, setRecherche] = useParamUrl('q')
   // Le parcours : un mode de règlement, puis un site (virement, espèces)
   // ou une banque (versement). Chaque étape réduit le tableau.
@@ -1027,6 +1031,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
           </button>
         )}
         <p className="ml-auto text-sm text-slate-500">{filtrees.length} ligne(s)</p>
+        <Compteur n={filtrees.length} sur={(lignes ?? []).length} singulier="agent" pluriel="agents" />
       </div>
 
       {/* Sur téléphone, une carte par employé : quinze colonnes ne tiennent

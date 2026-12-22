@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useEtatMemorise } from '../../lib/memoire'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
@@ -7,7 +8,7 @@ import { useSites, useSitesPrincipaux } from '../../lib/queries'
 import { estAdministrateur } from '../../lib/roles'
 import { useAuth } from '../../contexts/AuthContext'
 import type { Site, SitePrincipal } from '../../lib/types'
-import { ErrorNote } from '../../components/ui'
+import { Compteur, ErrorNote } from '../../components/ui'
 
 /** Ce qu'une annexe porte encore, état par état. */
 interface Effectif {
@@ -43,7 +44,8 @@ export default function SitesPage() {
   const [annexeSupprimee, setAnnexeSupprimee] = useState<Site | null>(null)
   const [aRattacher, setARattacher] = useState<Site | null>(null)
   const [ajoutePrincipal, setAjoutePrincipal] = useState(false)
-  const [recherche, setRecherche] = useState('')
+  // FILTRES MÉMORISÉS (option) : la recherche de la dernière fois revient.
+  const [recherche, setRecherche] = useEtatMemorise(`sites:${companyId}:recherche`, '')
   const [selection, setSelection] = useState<Set<string>>(new Set())
   const [cible, setCible] = useState('')
 
@@ -160,6 +162,11 @@ export default function SitesPage() {
         placeholder="Chercher un site…"
         className="mb-5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm sm:max-w-sm"
       />
+      <span className="mb-5 ml-3 inline-block align-middle">
+        <Compteur
+          n={groupesFiltres.reduce((t, g) => t + g.sites.length, 0) + independantesFiltrees.length}
+          sur={(annexes ?? []).length} singulier="annexe" pluriel="annexes" />
+      </span>
 
       {rienTrouve && (
         <p className="mb-5 rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">

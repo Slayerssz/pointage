@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useEtatMemorise } from '../lib/memoire'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { messageErreur } from '../lib/erreurBase'
-import { ErrorNote, Spinner } from './ui'
+import { Compteur, ErrorNote, Spinner } from './ui'
 
 /**
  * LES SIX FAÇONS DE REGARDER SES SITES.
@@ -106,11 +107,12 @@ interface Props {
 }
 
 export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: Props) {
-  const [colonnes, setColonnes] = useState<string[]>(COLONNES.map((c) => c.cle))
-  const [groupe, setGroupe] = useState<'superviseur' | 'mode' | 'ville' | 'etat'>('superviseur')
+  // FILTRES MÉMORISÉS (option) : colonnes, regroupement et tri gardés.
+  const [colonnes, setColonnes] = useEtatMemorise<string[]>('vues-sites:colonnes', COLONNES.map((c) => c.cle))
+  const [groupe, setGroupe] = useEtatMemorise<'superviseur' | 'mode' | 'ville' | 'etat'>('vues-sites:groupe', 'superviseur')
 
   // ── TABLEAU ──
-  const [tri, setTri] = useState<{ col: string; sens: 1 | -1 }>({ col: 'nom', sens: 1 })
+  const [tri, setTri] = useEtatMemorise<{ col: string; sens: 1 | -1 }>('vues-sites:tri', { col: 'nom', sens: 1 })
   const triees = useMemo(() => [...lignes].sort((a, b) => {
     const v = (l: LigneSite) => tri.col === 'agents' ? l.agents
       : tri.col === 'ville' ? (l.ville ?? '')
@@ -135,8 +137,8 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
                 <input
                   type="checkbox"
                   checked={colonnes.includes(c.cle)}
-                  onChange={() => setColonnes((v) =>
-                    v.includes(c.cle) ? v.filter((x) => x !== c.cle) : [...v, c.cle])}
+                  onChange={() => setColonnes(
+                    colonnes.includes(c.cle) ? colonnes.filter((x) => x !== c.cle) : [...colonnes, c.cle])}
                 />
                 {c.titre}
               </label>
@@ -144,6 +146,7 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
           </div>
         </details>
 
+        <div className="mb-2"><Compteur n={triees.length} singulier="site" pluriel="sites" /></div>
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
             <thead>
@@ -152,9 +155,9 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
                   ...COLONNES.filter((c) => colonnes.includes(c.cle))].map((c) => (
                   <th key={c.cle} className="px-3 py-2 font-semibold">
                     <button
-                      onClick={() => setTri((t) => ({
-                        col: c.cle, sens: t.col === c.cle && t.sens === 1 ? -1 : 1,
-                      }))}
+                      onClick={() => setTri({
+                        col: c.cle, sens: tri.col === c.cle && tri.sens === 1 ? -1 : 1,
+                      })}
                       className="inline-flex items-center gap-1 hover:text-slate-800"
                     >
                       {c.titre}

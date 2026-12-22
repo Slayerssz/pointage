@@ -10,6 +10,7 @@ import {
   refusCin, refusCnss, refusRib, refusTelephone, telephoneEspace,
 } from '../../lib/verifications'
 import { useBrouillon } from '../../lib/brouillon'
+import { useEtatMemorise } from '../../lib/memoire'
 import { useClavierFiche } from '../../lib/clavierFiche'
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
@@ -38,7 +39,7 @@ import ApercuEmploye from '../../components/ApercuEmploye'
 import ListeSimplifieeDialogue from '../../components/ListeSimplifieeDialogue'
 import ChoixImpression from '../../components/ChoixImpression'
 import ListePrint from '../../components/ListePrint'
-import { ChampDecimal, Chip, DateInputFr, EmptyState, ErrorNote, Pagination, Spinner } from '../../components/ui'
+import { ChampDecimal, Chip, Compteur, DateInputFr, EmptyState, ErrorNote, Pagination, Spinner } from '../../components/ui'
 import EmployeDetail from './EmployeDetail'
 import ContratRedaction from '../../components/ContratRedaction'
 import { estAdministrateur } from '../../lib/roles'
@@ -187,15 +188,17 @@ export default function EmployesPage() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [siteFilter, setSiteFilter] = useState('')
-  const [villeFilter, setVilleFilter] = useState('')
-  const [modeFilter, setModeFilter] = useState('')
-  const [qualifFilter, setQualifFilter] = useState('')
-  const [statutFilter, setStatutFilter] = useState('actif')
-  const [contratFilter, setContratFilter] = useState('')
+  // FILTRES MÉMORISÉS (option) : l'écran rouvre avec ceux de la dernière fois.
+  const memo = (n: string) => `employes:${companyId}:${n}`
+  const [siteFilter, setSiteFilter] = useEtatMemorise(memo('annexe'), '')
+  const [villeFilter, setVilleFilter] = useEtatMemorise(memo('ville'), '')
+  const [modeFilter, setModeFilter] = useEtatMemorise(memo('mode'), '')
+  const [qualifFilter, setQualifFilter] = useEtatMemorise(memo('qualif'), '')
+  const [statutFilter, setStatutFilter] = useEtatMemorise(memo('statut'), 'actif')
+  const [contratFilter, setContratFilter] = useEtatMemorise(memo('contrat'), '')
   // Ne montrer que les fiches à trous : on remplit la liste d'un coup.
-  const [incompletSeul, setIncompletSeul] = useState(false)
-  const [principalFilter, setPrincipalFilter] = useState('')
+  const [incompletSeul, setIncompletSeul] = useEtatMemorise(memo('incomplet'), false)
+  const [principalFilter, setPrincipalFilter] = useEtatMemorise(memo('site'), '')
 
   const [editing, setEditing] = useState<Employee | null>(null)
   const [adding, setAdding] = useState(false)
@@ -429,6 +432,7 @@ export default function EmployesPage() {
             placeholder="Rechercher (nom, matricule, CIN)…"
             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none sm:w-60"
           />
+          <Compteur n={data?.count} singulier="agent" pluriel="agents" />
           <button
             onClick={() => setFiltresOuverts((x) => !x)}
             className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${

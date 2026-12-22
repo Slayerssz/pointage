@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase'
 import { MOIS_FR, formatDateFr } from '../../lib/dates'
 import { formatDH } from '../../lib/montants'
 import { lireNombre } from '../../lib/nombreSaisi'
-import { ChampDecimal, EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { ChampDecimal, Compteur, EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import { champsManquants } from '../../lib/ficheIncomplete'
 import { useAuth } from '../../contexts/AuthContext'
 import { estAdministrateur } from '../../lib/roles'
@@ -246,6 +246,9 @@ export default function RemplacantsPage() {
         </EmptyState>
       )}
 
+      {lignes.length > 0 && (
+        <div className="mb-2"><Compteur n={lignes.length} sur={(liste ?? []).length} singulier="remplaçant" pluriel="remplaçants" /></div>
+      )}
       {lignes.length > 0 && (
         <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
           {lignes.map((r) => {

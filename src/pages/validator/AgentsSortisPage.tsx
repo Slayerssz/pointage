@@ -5,7 +5,7 @@ import { messageErreur } from '../../lib/erreurBase'
 import { supabase } from '../../lib/supabase'
 import { formatDateFr } from '../../lib/dates'
 import { useParamUrl } from '../../lib/urlEtat'
-import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { Compteur, EmptyState, ErrorNote, Spinner } from '../../components/ui'
 
 /**
  * LES AGENTS SORTIS, ET CE QU'ILS DOIVENT ENCORE RENDRE.
@@ -177,6 +177,9 @@ export default function AgentsSortisPage(
         </span>
       </div>
 
+      {lignes.length > 0 && (
+        <div className="mb-2"><Compteur n={lignes.length} sur={(liste.data ?? []).length} singulier="agent sorti" pluriel="agents sortis" /></div>
+      )}
       {liste.isLoading && <Spinner label="Chargement…" />}
       {liste.error && <ErrorNote>{(liste.error as Error).message}</ErrorNote>}
       {cocher.error && (

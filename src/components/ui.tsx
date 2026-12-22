@@ -161,6 +161,27 @@ export function DateInputFr({
   )
 }
 
+/**
+ * LE COMPTEUR DE RÉSULTATS (option « Compteur de résultats »).
+ * « 142 agents », et « sur 708 » quand un filtre en cache une partie.
+ * Option éteinte : rien ne s'affiche, l'écran est celui d'avant.
+ */
+export function Compteur({
+  n, sur, singulier, pluriel,
+}: { n: number | null | undefined; sur?: number | null; singulier: string; pluriel: string }) {
+  const actif = useOption('opt_compteur')
+  if (!actif || n == null) return null
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 ring-1 ring-inset ring-slate-200"
+          aria-live="polite">
+      {n.toLocaleString('fr-FR')} {n > 1 ? pluriel : singulier}
+      {sur != null && sur !== n && (
+        <span className="font-normal text-slate-500">sur {sur.toLocaleString('fr-FR')}</span>
+      )}
+    </span>
+  )
+}
+
 export function Pagination({
   page,
   pageCount,
