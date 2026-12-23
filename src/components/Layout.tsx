@@ -306,6 +306,12 @@ export default function Layout() {
     if (chargementModerne) document.documentElement.dataset.chargement = 'moderne'
     else delete document.documentElement.dataset.chargement
   }, [chargementModerne])
+  /* LE MENU PAR FAMILLES (option, liste 2). Avant, les familles ne
+     venaient qu'avec le nouveau look, et seulement si le poste gardait
+     l'ordre d'origine du menu : un poste où l'on avait rangé le menu à
+     la main (Réglages) ou replié le panneau restait sans elles. Allumée,
+     chaque poste les a, l'ordre choisi gardé dans chaque famille. */
+  const menuCategories = useOption('opt_menu_categories')
   const nomsMenu = useOption('opt_noms_menu')
   const nouveautes = useOption('opt_nouveautes')
   const visiteGuidee = useOption('opt_visite_guidee')
@@ -449,7 +455,16 @@ export default function Layout() {
           )}
         </Link>
         <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
-          {nouveauLook && !replie && reglages.ordreMenu.length === 0
+          {menuCategories
+            ? parFamilles(tabs).map(({ famille, entrees }, i) => (
+                <Fragment key={famille}>
+                  {replie
+                    ? i > 0 && <hr className="mx-2 my-1 border-slate-800" />
+                    : <p className="nl-groupe px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500">{famille}</p>}
+                  {entrees.map(navItem)}
+                </Fragment>
+              ))
+            : nouveauLook && !replie && reglages.ordreMenu.length === 0
             ? tabs.map((tab, i) => {
                 // Le nouveau look range le menu en familles, avec un petit
                 // titre. Seulement dans l'ordre d'origine : un ordre choisi
@@ -731,6 +746,19 @@ function LogoNouveau() {
         strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
+}
+
+/** Les entrées rangées par famille, dans l'ordre où chaque famille
+    apparaît ; l'ordre choisi sur le poste est gardé dans chacune. */
+function parFamilles<T extends { to: string }>(tabs: T[]) {
+  const familles: { famille: string; entrees: T[] }[] = []
+  for (const t of tabs) {
+    const f = groupeDe(t.to)
+    const g = familles.find((x) => x.famille === f)
+    if (g) g.entrees.push(t)
+    else familles.push({ famille: f, entrees: [t] })
+  }
+  return familles
 }
 
 /** La famille d'une entrée du menu, pour les petits titres du nouveau look. */
