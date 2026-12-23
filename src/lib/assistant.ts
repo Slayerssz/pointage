@@ -68,6 +68,16 @@ export type Intention =
   | { genre: 'document'; doc: string; agent: string }
   | { genre: 'pointer'; agent: string; date: string; lettre: Lettre }
   | { genre: 'effacer'; agent: string; date: string }
+  /** Liste 2 (option « Résumé de l'écran ») : ce que montre la page ouverte. */
+  | { genre: 'resume_ecran' }
+  /** Liste 2 (option « Tâches proposées ») : ce qu'il y a à faire aujourd'hui. */
+  | { genre: 'taches' }
+  /** Liste 2 (option « Comprendre toutes les façons d'écrire ») : petites questions de plus. */
+  | { genre: 'merci' }
+  | { genre: 'date_du_jour' }
+  | { genre: 'cin_expirent' }
+  /** Une question qui n'est pas sur Pointage : refusée poliment. */
+  | { genre: 'hors_sujet' }
   /** Compris, mais il manque quelque chose : `manque` le dit. */
   | { genre: 'incomplet'; manque: string }
   | { genre: 'inconnu' }
@@ -524,10 +534,21 @@ function lireEcran(mots: string[]): string | null {
 
 const contient = (mots: string[], cles: string[]) => mots.some((m) => proche(m, cles))
 
-/** La phrase, découpée, et passée par la darija si l'option est allumée. */
-function decouper(texte: string, darija?: boolean): string[] {
-  const mots = normaliser(texte).split(' ').filter(Boolean)
-  return darija ? traduireDarija(mots) : mots
+/**
+ * Le grand dictionnaire (lib/assistantLexique.ts), chargé par le panneau
+ * à la première ouverture : il est passé ici plutôt qu'importé, pour ne
+ * rien peser tant que l'assistant reste fermé.
+ */
+export interface Lexique {
+  elargir: (mots: string[]) => string[]
+  horsSujet: Set<string>
+}
+
+/** La phrase, découpée, passée par le grand dictionnaire et la darija si les options sont allumées. */
+function decouper(texte: string, o: OptionsComprendre = {}): string[] {
+  let mots = normaliser(texte).split(' ').filter(Boolean)
+  if (o.tout && o.lexique) mots = o.lexique.elargir(mots)
+  return o.darija || o.tout ? traduireDarija(mots) : mots
 }
 
 /* ═══════ LA PHRASE → L'INTENTION ═══════ */
@@ -549,6 +570,14 @@ export interface OptionsComprendre {
   historique?: boolean
   /** Une fiche d'agent est ouverte et l'option « ici » allumée : un nom manquant la désigne. */
   agentImplicite?: boolean
+  /** Liste 2 : comprendre toutes les façons d'écrire (darija, fautes, tournures). */
+  tout?: boolean
+  /** Le grand dictionnaire, quand il est chargé. */
+  lexique?: Lexique
+  resumeEcran?: boolean
+  taches?: boolean
+  /** La suite de conversation (pour comprendreAvecSuite). */
+  suite?: boolean
 }
 
 /**
@@ -556,7 +585,7 @@ export interface OptionsComprendre {
  * (yyyy-mm-dd) : c'est d'elle que partent « hier », « le 12 », « ce mois ».
  */
 export function comprendre(texte: string, aujourdhui: string, o: OptionsComprendre = {}): Intention {
-  const mots = decouper(texte, o.darija)
+  const mots = decouper(texte, o)
   if (mots.length === 0) return { genre: 'inconnu' }
   const t = ` ${mots.join(' ')} `
   // « lui », « cet agent » : l'agent dont la fiche est ouverte.
@@ -567,6 +596,12 @@ export function comprendre(texte: string, aujourdhui: string, o: OptionsComprend
   // « Où suis-je ? », « sur quelle page ? »
   if (/ ou (suis|sommes) (je|nous) | quelle? (page|ecran) | where am i | which (page|screen) /.test(t)) {
     return { genre: 'ou' }
+  }
+
+  /* ═══ LISTE 2 — les questions de plus (chacune sous son option) ═══ */
+  {
+    const l2 = comprendreListe2(mots, t, aujourdhui, o)
+    if (l2) return l2
   }
 
   // CHERCHER DANS LES ÉCHANGES DU MOIS (option) : « cherche paie dans mes échanges ».
@@ -586,11 +621,14 @@ export function comprendre(texte: string, aujourdhui: string, o: OptionsComprend
         || (mots.length === 1 && ['rappels', 'reminders'].includes(mots[0]))) {
       return { genre: 'rappels' }
     }
-    if (proche(mots[0], ['rappelle', 'rappeler', 'rappel', 'remind', 'noublie']) || / n oublie pas /.test(t)) {
+    if (o.tout && mots.includes('rappels') && mots.length <= 5) return { genre: 'rappels' }
+    // Toutes les façons d'écrire (option) : « peux-tu me rappeler… », « fakkarni… », « ajoute un rappel… ».
+    const iRappel = mots.slice(0, 4).findIndex((m) => proche(m, ['rappelle', 'rappeler', 'rappel', 'remind', 'noublie']))
+    if (iRappel === 0 || / n oublie pas /.test(t) || (o.tout && iRappel > 0)) {
       const jour = lireJour(mots, aujourdhui, false)
-      const txt = texteDuRappel(texte)
+      const txt = texteDuRappel(texte, o.tout)
       if (!txt) return { genre: 'incomplet', manque: 'Ce dont il faut vous rappeler.' }
-      return { genre: 'rappel', texte: txt, date: jour.date ?? aujourdhui }
+      return { genre: 'rappel', texte: txt, date: jour.date ?? (o.tout ? dansCombien(mots, aujourdhui) : null) ?? aujourdhui }
     }
   }
 
@@ -723,7 +761,8 @@ export function comprendre(texte: string, aujourdhui: string, o: OptionsComprend
       if (doc && agent) return { genre: 'document', doc, agent }
       if (!agent) return { genre: 'incomplet', manque: 'Le nom de l’agent pour qui préparer le document.' }
     }
-    if (verbeOuvrir >= 0) {
+    // « montre les agents du site X » (option) : la liste, pas l'écran des employés.
+    if (verbeOuvrir >= 0 && !(o.tout && lieu && contient(mots, ['agents', 'employes', 'personnel']))) {
       const ecran = lireEcran(mots.filter((_, i) => i !== verbeOuvrir))
       if (ecran) return { genre: 'ouvrir', ecran }
     }
@@ -758,7 +797,10 @@ export function comprendre(texte: string, aujourdhui: string, o: OptionsComprend
 
   // La C.I.N. : « C.I.N. de X », « quand expire la carte nationale de X ».
   if (mots.includes('cin') || / carte (nationale|d identite) | id card /.test(t)) {
-    const agent = qui(reste(mots, new Set(), [MOTS_CIN]))
+    const agent = qui(reste(mots, new Set(), [MOTS_CIN, ['cartes', 'expirees', 'expiree', 'perimees', 'perimee',
+                                                         'bientot', 'proches']]))
+    // « C.I.N. qui expirent » (option) : la liste, sans nom.
+    if (!agent && o.tout) return { genre: 'cin_expirent' }
     if (!agent) return { genre: 'incomplet', manque: 'Le nom de l’agent dont vous voulez la C.I.N.' }
     return { genre: 'cin', agent }
   }
@@ -815,21 +857,89 @@ export function comprendre(texte: string, aujourdhui: string, o: OptionsComprend
     if (!agent) return { genre: 'incomplet', manque: 'Le nom de l’agent.' }
     return { genre: 'site', agent }
   }
+  // Pas une question sur Pointage (option) : refusée poliment plutôt que « pas compris ».
+  if (o.tout && o.lexique && mots.some((m) => o.lexique!.horsSujet.has(m))) return { genre: 'hors_sujet' }
   return { genre: 'inconnu' }
+}
+
+/** Les mots qui demandent un résumé (exacts : « pointe » n'est pas « point »). */
+const MOTS_RESUME_ECRAN = ['resume', 'resumer', 'resumes', 'resumez', 'synthese', 'summary', 'summarize',
+                           'recap', 'recapitulatif', 'recapitule', 'situation']
+
+/**
+ * LES QUESTIONS DE LA LISTE 2, chacune sous son option : le résumé de
+ * l'écran, les tâches du jour, et (« comprendre toutes les façons
+ * d'écrire ») merci, la date, qui travaille tel jour. Null : la phrase
+ * suit les règles d'avant.
+ */
+function comprendreListe2(mots: string[], t: string, aujourdhui: string, o: OptionsComprendre): Intention | null {
+  const lieuNomme = mots.some((m) => MOTS_LIEU.includes(m))
+  if (o.tout) {
+    if (mots.includes('merci') && mots.length <= 4) return { genre: 'merci' }
+    if (/ (quel|quelle) (jour|date) (on est|sommes nous|est on|est ce|aujourdhui) | (quel|quelle) (est la )?date | on est (quel|le combien) | date (du jour|d aujourdhui|aujourdhui) | what day /.test(t)
+        && !/ (embauche|contrat|sortie|cin|fin) /.test(t)) {
+      return { genre: 'date_du_jour' }
+    }
+  }
+  // RÉSUMÉ DE L'ÉCRAN : « donne-moi un résumé de ce que tu vois », « c'est quoi cet écran ? », « fais-moi le point ».
+  if (o.resumeEcran) {
+    const resume = mots.some((m) => MOTS_RESUME_ECRAN.includes(m)) || / (le|un) point /.test(t)
+    const tuVois = / (tu )?vois | vois tu | you see | voit /.test(t)
+    const ecranNomme = mots.some((m) => ['ecran', 'page', 'screen'].includes(m))
+    if ((resume && !lieuNomme)
+        || (tuVois && (mots.length <= 4 || / (quoi|que|what|resume) /.test(t)))
+        || (ecranNomme && / (quoi|explique|expliquer|decris|decrire|describe|contient|montre) /.test(t))) {
+      return { genre: 'resume_ecran' }
+    }
+  }
+  // LES TÂCHES DU JOUR : « qu'est-ce que je dois faire ? », « propose-moi des tâches », « chno ndir ».
+  if (o.taches && (mots.some((m) => ['taches', 'tache', 'todo'].includes(m))
+      || / (dois|faut|reste|devrais) (je |il )?(me )?(faire|a faire) | a faire | quoi faire | que faire /.test(t))) {
+    return { genre: 'taches' }
+  }
+  // QUI TRAVAILLE TEL JOUR (option) : « qui travaille aujourd'hui », « chkoun khddam lyoum ».
+  if (o.tout && mots.some((m) => ['travaille', 'travaillent', 'bosse', 'bossent'].includes(m))
+      && ['qui', 'combien', 'donne', 'montre', 'liste', 'affiche', 'who'].includes(mots[0])) {
+    const jour = lireJour(mots, aujourdhui, false)
+    if (jour.date) {
+      const pris = new Set(jour.pris)
+      return { genre: 'absents', date: jour.date, lettre: 'X', site: lireSite(mots, pris), compter: mots[0] === 'combien' }
+    }
+  }
+  return null
+}
+
+const NOMBRES: Record<string, number> = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, dix: 10 }
+
+/** « dans 3 jours », « dans une semaine », « la semaine prochaine » : la date, ou null. */
+export function dansCombien(mots: string[], aujourdhui: string): string | null {
+  const t = ` ${mots.join(' ')} `
+  if (/ semaine prochaine? | next week /.test(t)) return decaler(aujourdhui, 7)
+  const m = / dans (\d+|un|une|deux|trois|quatre|cinq|six|sept|dix) (jours?|semaines?) /.exec(t)
+  if (!m) return null
+  const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NOMBRES[m[1]]
+  return decaler(aujourdhui, m[2].startsWith('semaine') ? n * 7 : n)
 }
 
 /**
  * Le texte d'un rappel, tiré de la phrase telle qu'elle a été tapée
  * (accents gardés) : sans « rappelle-moi de » devant, ni la date derrière.
  */
-export function texteDuRappel(phrase: string): string {
+export function texteDuRappel(phrase: string, large = false): string {
   const jours = 'lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday'
   const mois = 'janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre'
+  // Toutes les façons d'écrire (option) : la darija et « dans 3 jours » aussi.
+  const plus = large
+    ? '|lyoum|lyouma|liouma|ghedda|ghda|ghadda|b3d\\s+ghedda|dans\\s+(?:\\d+|un|une|deux|trois|quatre|cinq|six|sept|dix)\\s+(?:jours?|semaines?)|la\\s+semaine\\s+prochaine'
+    : ''
   const finDate = new RegExp(
-    `\\s*(?:(?:pour|le|ce|on|this|next)\\s+)?(?:(?:${jours})(?:\\s+(?:prochain|next))?|aujourd[’']hui|demain|apr[eè]s[-\\s]demain|today|tomorrow|`
+    `\\s*(?:(?:pour|le|ce|on|this|next)\\s+)?(?:(?:${jours})(?:\\s+(?:prochain|next))?|aujourd[’']hui|demain|apr[eè]s[-\\s]demain|today|tomorrow${plus}|`
     + `(?:le\\s+)?\\d{1,2}(?:\\/\\d{1,2}(?:\\/\\d{2,4})?)?(?:\\s+(?:${mois}))?(?:\\s+\\d{4})?)\\s*[.!?]*\\s*$`, 'i')
   let s = phrase.trim()
-    .replace(/^(?:rappelle[-\s]?(?:moi|nous)|rappelle|rappel(?:er)?|remind\s+me|n[’']oublie\s+pas)\s*(?:de\s+|d[’']\s*|qu[e’']\s*|to\s+|:\s*)?/i, '')
+  if (large) {
+    s = s.replace(/^(?:(?:est[-\s]ce\s+que\s+)?(?:tu\s+)?(?:peux|pourrais|peut)[-\s]?(?:tu\s+)?(?:me|nous)\s+rappeler|pense\s+[àa]\s+me\s+rappeler|fais[-\s]moi\s+penser\s+[àa]|(?:ajoute|mets|note|programme|cr[ée]e)\s+(?:un|moi\s+un)\s+rappel(?:\s+pour)?|n[’']oublie\s+pas\s+de\s+me\s+rappeler|fakkarni|fekkerni|fkerni|fakarni|fkkrni|fakerni|dakkarni)\s*(?:de\s+|d[’']\s*|qu[e’']\s*|to\s+|:\s*|b\s+|bach\s+|bli\s+)?/i, '')
+  }
+  s = s.replace(/^(?:rappelle[-\s]?(?:moi|nous)|rappelle|rappel(?:er)?|remind\s+me|n[’']oublie\s+pas)\s*(?:de\s+|d[’']\s*|qu[e’']\s*|to\s+|:\s*)?/i, '')
   for (let k = 0; k < 2; k++) s = s.replace(finDate, '')
   return s.trim().replace(/[.!?]+$/, '').trim()
 }
@@ -844,18 +954,33 @@ const AVEC_SITE = ['absents', 'tableau', 'comparer', 'resume_site', 'agents_site
  * phrase n'est pas une suite, ou ne va pas avec la question d'avant.
  */
 export function suivre(prec: Intention, texte: string, aujourdhui: string, o: OptionsComprendre = {}): Intention | null {
-  const mots = decouper(texte, o.darija)
+  const mots = decouper(texte, o)
   if (!['et', 'and', 'puis', 'w'].includes(mots[0])) return null
   const corps = mots.slice(1)
   if (corps.length === 0 || corps.length > 6) return null
   const p = prec as Intention & Record<string, unknown>
   const mois = lireMois(corps, aujourdhui, true)
   if (mois.moisPar !== 'defaut' && 'mois' in p) return { ...p, ...mois } as Intention
+  // « Qui est absent aujourd'hui ? » puis « et le mois dernier ? » (option) : le tableau du mois.
+  if (o.tout && mois.moisPar !== 'defaut' && p.genre === 'absents') {
+    const a = prec as Extract<Intention, { genre: 'absents' }>
+    return { genre: 'tableau', lettres: [a.lettre ?? 'AJ'], site: a.site, ...mois }
+  }
   const jour = lireJour(corps, aujourdhui, true)
+  // Le tableau d'une lettre, puis « et hier ? » (option) : qui l'avait ce jour-là.
+  if (o.tout && jour.date && p.genre === 'tableau') {
+    const tb = prec as Extract<Intention, { genre: 'tableau' }>
+    if (tb.lettres.length === 1) return { genre: 'absents', date: jour.date, lettre: tb.lettres[0], site: tb.site }
+  }
   if (jour.date) return 'date' in p ? { ...p, date: jour.date } as Intention : null
   if (AVEC_SITE.includes(p.genre)) {
     const site = lireSite(corps, new Set())
     if (site) return { ...p, site } as Intention
+    // « et à Souissi ? », « w f Souissi ? » (option) : le site sans le mot « site ».
+    if (o.tout && ['a', 'au', 'sur', 'chez', 'dans', 'pour'].includes(corps[0])) {
+      const nom = corps.slice(1).filter((m) => !VIDES.has(m)).join(' ')
+      if (nom) return { ...p, site: nom } as Intention
+    }
   }
   if ('agent' in p) {
     const agent = reste(corps, new Set(), [['pour', 'avec', 'about', 'chez']])
@@ -863,6 +988,24 @@ export function suivre(prec: Intention, texte: string, aujourdhui: string, o: Op
     if (corps.includes('lui') || corps.includes('elle')) return { ...p, agent: ICI } as Intention
   }
   return null
+}
+
+/**
+ * Comprendre une phrase en tenant compte de la question d'avant :
+ * « et le mois dernier ? » (option « Suite »), et aussi, quand toutes
+ * les façons d'écrire sont comprises, « le mois dernier ? », « hier ? »,
+ * « w chhar li fat ? » tout court, si la phrase seule ne veut rien dire.
+ */
+export function comprendreAvecSuite(prec: Intention | null, texte: string, aujourdhui: string,
+                                    o: OptionsComprendre = {}): Intention {
+  const suite = o.suite && prec ? suivre(prec, texte, aujourdhui, o) : null
+  if (suite) return suite
+  const i = comprendre(texte, aujourdhui, o)
+  if (o.suite && o.tout && prec && i.genre === 'inconnu') {
+    const implicite = suivre(prec, `et ${texte}`, aujourdhui, o)
+    if (implicite) return implicite
+  }
+  return i
 }
 
 /* ═══════ CE QUI EST OUVERT À L'ÉCRAN ═══════ */
@@ -1057,3 +1200,137 @@ export function ordonnerSuggestions(suggestions: string[], habitudes: Record<str
     .sort((a, b) => b.p - a.p || a.i - b.i)
     .map((x) => x.s)
 }
+
+/* ═══════ LES HABITUDES DE CHAQUE COMPTE (option « Habitudes », liste 2) ═══════ */
+
+/**
+ * La mémoire `habitudes` (une par compte, en base) garde déjà le nombre
+ * de questions par genre. On y ajoute, sous des clés à part :
+ *   « q:<question> » : combien de fois cette question a été posée ;
+ *   « a:<phrase pas comprise>→<question> » : ce que voulait dire une
+ *   phrase que l'assistant n'avait pas comprise (appris d'un clic).
+ * Ces clés ne gênent pas l'ordre des suggestions (lu par genre).
+ */
+const SANS_HABITUDE = ['pointer', 'effacer', 'groupe', 'annuler', 'rappel', 'incomplet', 'inconnu', 'hors_sujet',
+                       'merci', 'aide']
+const MAX_QUESTIONS = 30
+const MAX_ALIAS = 20
+
+/** Garde au plus `max` clés de ce préfixe : les moins utilisées partent. */
+function tailler(h: Record<string, number>, prefixe: string, max: number): Record<string, number> {
+  const cles = Object.keys(h).filter((k) => k.startsWith(prefixe))
+  if (cles.length <= max) return h
+  const garder = new Set(cles.sort((a, b) => h[b] - h[a]).slice(0, max))
+  return Object.fromEntries(Object.entries(h).filter(([k]) => !k.startsWith(prefixe) || garder.has(k)))
+}
+
+/** Une question posée : comptée (les actions, les salutations et l'incompris ne le sont pas). */
+export function noterQuestion(h: Record<string, number>, texte: string, genre: string): Record<string, number> {
+  const q = texte.trim().replace(/\s+/g, ' ')
+  if (SANS_HABITUDE.includes(genre) || q.length < 3 || q.length > 80) return h
+  const n = normaliser(q)
+  // La même question écrite autrement (majuscules, accents) compte pour la même.
+  const cle = Object.keys(h).find((k) => k.startsWith('q:') && normaliser(k.slice(2)) === n) ?? `q:${q}`
+  return tailler({ ...h, [cle]: (h[cle] ?? 0) + 1 }, 'q:', MAX_QUESTIONS)
+}
+
+/** Les questions habituelles de ce compte : posées au moins deux fois, les plus fréquentes d'abord. */
+export function questionsHabituelles(h: Record<string, number>, n = 4): string[] {
+  return Object.entries(h)
+    .filter(([k, v]) => k.startsWith('q:') && v >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, n)
+    .map(([k]) => k.slice(2))
+}
+
+/** Une phrase pas comprise, puis la question choisie à sa place : retenu pour la prochaine fois. */
+export function apprendreAlias(h: Record<string, number>, incomprise: string, voulue: string): Record<string, number> {
+  const n = normaliser(incomprise)
+  if (!n || n.length > 80) return h
+  const cle = `a:${n}→${voulue}`
+  return tailler({ ...h, [cle]: (h[cle] ?? 0) + 1 }, 'a:', MAX_ALIAS)
+}
+
+/** La question que voulait dire cette phrase, si elle a déjà été apprise. */
+export function aliasDe(h: Record<string, number>, texte: string): string | null {
+  const n = normaliser(texte)
+  const k = Object.keys(h).filter((c) => c.startsWith(`a:${n}→`)).sort((a, b) => h[b] - h[a])[0]
+  return k ? k.slice(`a:${n}→`.length) : null
+}
+
+/**
+ * « Vouliez-vous dire… » : les questions d'exemple qui partagent le plus
+ * de mots utiles avec la phrase pas comprise (au plus trois).
+ */
+export function prochesQuestions(texte: string, exemples: string[], o: OptionsComprendre = {}): string[] {
+  const utiles = (s: string) => new Set(decouper(s, o).filter((m) => m.length >= 3 && !VIDES.has(m)))
+  const tape = utiles(texte)
+  if (tape.size === 0) return []
+  return exemples
+    .map((e, i) => {
+      const mots = utiles(e)
+      let score = 0
+      for (const m of tape) if ([...mots].some((x) => x === m || (m.length >= 5 && distance(m, x) <= 1))) score++
+      return { e, i, score }
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, 3)
+    .map((x) => x.e)
+}
+
+/* ═══════ LES TÂCHES PROPOSÉES (option « Tâches », liste 2) ═══════ */
+
+export interface Tache {
+  texte: string
+  /** L'écran où l'on agit (route sous /c/<société>/). */
+  lien?: string
+  /** Une question à poser à l'assistant pour voir le détail. */
+  question?: string
+}
+
+/**
+ * Ce qu'il y a à faire aujourd'hui, tiré de ce qui est déjà lu : les
+ * alertes de la cloche (sites sans pointage, C.I.N., contrats, demandes,
+ * marchés), les rappels du jour, et la validation du mois quand la fin
+ * du mois approche et que le pointage n'est pas encore validé.
+ */
+export function tachesDuJour(
+  alertes: { genre: string; titre: string; detail: string; lien: string }[],
+  rappels: { texte: string; date: string; fait: boolean }[],
+  aujourdhui: string,
+  statutMois?: string | null,
+): Tache[] {
+  const par = new Map<string, typeof alertes>()
+  for (const a of alertes) par.set(a.genre, [...(par.get(a.genre) ?? []), a])
+  const n = (g: string) => par.get(g)?.length ?? 0
+  const premier = (g: string) => par.get(g)?.[0]?.lien
+  const pl = (k: number, un: string, plusieurs: string) => `${k} ${k > 1 ? plusieurs : un}`
+  const taches: Tache[] = []
+  if (n('site_sans_pointage')) {
+    taches.push({ texte: `Pointer ${pl(n('site_sans_pointage'), 'site resté sans pointage', 'sites restés sans pointage')}`,
+                  lien: n('site_sans_pointage') === 1 ? premier('site_sans_pointage') : 'validation' })
+  }
+  if (n('demande')) taches.push({ texte: `Traiter ${pl(n('demande'), 'demande en attente', 'demandes en attente')}`, lien: 'demandes', question: 'Demandes en attente' })
+  if (n('cin')) taches.push({ texte: `Renouveler ${pl(n('cin'), 'C.I.N. qui expire', 'C.I.N. qui expirent')}`, lien: premier('cin') ?? 'employes', question: 'C.I.N. qui expirent' })
+  if (n('contrat')) taches.push({ texte: `Voir ${pl(n('contrat'), 'contrat qui finit', 'contrats qui finissent')}`, lien: premier('contrat') ?? 'employes', question: 'Contrats qui finissent ce mois' })
+  if (n('fin_marche')) taches.push({ texte: `${pl(n('fin_marche'), 'marché finit', 'marchés finissent')} bientôt`, lien: premier('fin_marche') ?? 'sites' })
+  for (const r of rappels.filter((x) => !x.fait && x.date <= aujourdhui).slice(0, 3)) {
+    taches.push({ texte: `Rappel : ${r.texte}` })
+  }
+  const jour = Number(aujourdhui.slice(8, 10))
+  if (jour >= 25 && statutMois === 'ouvert') {
+    taches.push({ texte: 'Fin du mois : vérifier et valider le pointage', lien: 'validation', question: 'Tableau des absents du mois' })
+  }
+  return taches
+}
+
+/** Des questions d'exemple, pour « Vouliez-vous dire… » quand une phrase n'est pas comprise. */
+export const EXEMPLES_QUESTIONS = [
+  'Qui est absent aujourd’hui ?', 'Qui est malade aujourd’hui ?', 'Qui est en congé demain ?',
+  'Qui travaille aujourd’hui ?', 'Combien d’agents actifs ?', 'Combien de jours a travaillé … ce mois ?',
+  'Salaire de …', 'Où travaille … ?', 'Fin de contrat de …', 'C.I.N. qui expirent', 'Téléphone de …',
+  'Demandes en attente', 'Fériés du mois', 'Qui est sorti ce mois ?', 'Contrats qui finissent ce mois',
+  'Tableau des absents du mois', 'Résume ce que tu vois', 'Qu’est-ce que je dois faire aujourd’hui ?',
+  'Ouvre la paie', 'Ouvre les employés', 'Ouvre le pointage', 'Mes rappels', 'Alertes du jour',
+]
