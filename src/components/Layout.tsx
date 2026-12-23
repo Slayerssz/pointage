@@ -299,7 +299,7 @@ export default function Layout() {
   useEffect(() => () => arreterArabe(), [])
   useEffect(() => { poserLook(nouveauLook) }, [nouveauLook])
   // LA TROISIÈME LISTE (BLOC 121) : chacune éteinte, rien ne change.
-  useSynchroInstantanee(useOption('opt_synchro_instantanee'))
+  useSynchroInstantanee(useOption('opt_synchro_instantanee'), profile?.user_id)
   const chargementModerne = useOption('opt_chargement_moderne')
   useEffect(() => {
     // Lu par le Spinner, qui sert partout, même hors de ce cadre.
