@@ -67,7 +67,7 @@ const NOUVEAUTES: { option: string; titre: string; texte: string }[] = [
   { option: 'opt_graphiques_interactifs', titre: 'Graphiques interactifs', texte: 'Dans Analytics, cliquez sur une barre pour voir les agents.' },
   { option: 'opt_masquer_montants', titre: 'Masquer les montants', texte: 'Le bouton œil dans La Paie.' },
   { option: 'opt_enregistre_visible', titre: '« Enregistré » visible', texte: 'Un petit texte en haut confirme chaque enregistrement.' },
-  { option: 'opt_alerte_quitter', titre: 'Alerte avant de quitter', texte: 'Un message si une fiche n’est pas enregistrée.' },
+  { option: 'opt_alerte_quitter', titre: 'Alerte avant de quitter', texte: 'Un message si la fiche employé n’est pas enregistrée.' },
   { option: 'opt_chargement_moderne', titre: 'Chargement moderne', texte: 'Une animation pendant qu’une page se charge.' },
   { option: 'opt_noms_menu', titre: 'Noms au survol du menu', texte: 'Menu réduit : le nom de chaque section au survol.' },
   { option: 'opt_fete_cloture', titre: 'Fête de clôture', texte: 'Une petite fête quand un mois est validé.' },
