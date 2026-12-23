@@ -190,9 +190,11 @@ ok('allumées au départ, sauf l’assistant ouvert à tous',
 ok('les anciennes options gardent leur valeur',
    Object.entries(optionsAvant).every(([k, v]) => opts[k] === v), JSON.stringify(optionsAvant))
 const src = fs.readFileSync(path.join(ICI, '..', '..', 'src', 'lib', 'options.ts'), 'utf8')
-ok('chaque option neuve est connue de l’écran', NEUVES.every((k) => src.includes(`'${k}'`)))
+// « Enregistré » visible est retiré de l'écran en BLOC 123 (23 déc. 2026).
+const A_L_ECRAN = NEUVES.filter((k) => k !== 'opt_enregistre_visible')
+ok('chaque option neuve est connue de l’écran', A_L_ECRAN.every((k) => src.includes(`'${k}'`)))
 const page = fs.readFileSync(path.join(ICI, '..', '..', 'src', 'pages', 'admin', 'ParametresProgramme.tsx'), 'utf8')
-ok('chaque option neuve a sa ligne dans Paramètres', NEUVES.every((k) => page.includes(`'${k}'`)))
+ok('chaque option neuve a sa ligne dans Paramètres', A_L_ECRAN.every((k) => page.includes(`'${k}'`)))
 
 section('La paie ne bouge pas')
 await db.query(`select public.generer_lignes_paie($1)`, [mars])

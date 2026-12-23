@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import type { LignePaie } from '../lib/types'
 import { formatDH } from '../lib/montants'
 import { useFermerSurEchap } from '../lib/impression'
 
@@ -16,8 +15,22 @@ import { useFermerSurEchap } from '../lib/impression'
  * et la liste sort — sur le papier à en-tête, dans la mise en page
  * habituelle, inchangée. Ce choix ne touche ni la paie ni le pointage :
  * il ne décide que de ce qui est sur CETTE feuille.
+ *
+ * Sert aussi aux reçus d'espèces des remplaçants (23 déc. 2026, demande
+ * d'AYOUB) : d'où le type réduit aux seuls champs lus ici.
  */
-export default function ChoixAvantImpression({
+export interface LigneAChoisir {
+  id: string
+  nom_prenom: string
+  matricule?: number | string | null
+  rib?: string | null
+  mode_reglement?: string | null
+  site_nom?: string | null
+  site_principal_nom?: string | null
+  net_a_payer: number | string
+}
+
+export default function ChoixAvantImpression<L extends LigneAChoisir>({
   titre,
   lignes,
   onClose,
@@ -25,9 +38,9 @@ export default function ChoixAvantImpression({
 }: {
   /** « Liste des virements — ANP » */
   titre: string
-  lignes: LignePaie[]
+  lignes: L[]
   onClose: () => void
-  onValider: (choisies: LignePaie[]) => void
+  onValider: (choisies: L[]) => void
 }) {
   useFermerSurEchap(onClose)
   // Tout coché : le cas courant est « toute la liste », et décocher deux

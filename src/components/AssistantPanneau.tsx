@@ -1,0 +1,1472 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../lib/supabase'
+import { useOption } from '../lib/options'
+import { aLeDroit, estAdministrateur } from '../lib/roles'
+import { clausesRecherche } from '../lib/verifications'
+import { jourDeCasablancaLocal } from '../lib/fileHorsLigne'
+import { JOURS_SEMAINE, MOIS_FR, formatDateFr } from '../lib/dates'
+import { joursFeriesDuMois, type Ferie } from '../lib/feries'
+import { formatDH } from '../lib/montants'
+import { messageErreur } from '../lib/erreurBase'
+import { useContexteEcran, type ContexteEcran } from '../lib/contexteEcran'
+import { useAlertesDuJour, type Alerte } from './Cloche'
+import type { UserRole } from '../lib/types'
+import {
+  ECRANS, LIBELLE_LETTRE, ROLES_SALAIRE, chercherEchanges, classerAgents, classerAgentsFlou, comprendre,
+  decaler, echangesDuMois, morceauDeCin, ordonnerSuggestions, pageDeLAdresse, resoudreContexte, suivre,
+  trouverDocument, type Intention, type Lettre, type OptionsComprendre, type SiteResolu,
+} from '../lib/assistant'
+import { PROCEDURES, trouverProcedure } from '../lib/assistantAide'
+import { GraphiqueBarres, TableauAssistant, type Barre, type Tableau } from './AssistantTableau'
+import AssistantVoix from './AssistantVoix'
+
+/**
+ * L'ASSISTANT INTÉGRÉ — LE PANNEAU (chargé à la demande par Assistant.tsx).
+ *
+ * Un bouton rond en bas à droite, sur chaque écran. Il ne connaît que
+ * Pointage : les mêmes lectures que les écrans, avec les droits du
+ * compte (la base applique de toute façon les siens). Rien ne part
+ * ailleurs — pas d'IA extérieure.
+ *
+ * Une action (poser, effacer, tout un site, annuler) passe TOUJOURS par
+ * une carte à confirmer, puis par les fonctions de la grille
+ * (marquer_present, supprimer_pointage) : mois clos et sites tenus par
+ * un superviseur sont refusés par la base, et chaque écriture est notée
+ * au journal par le déclencheur des pointages.
+ *
+ * IL SAIT OÙ L'ON EST : la route, et ce que l'écran publie
+ * (lib/contexteEcran.ts) — le site et le mois de la grille, l'agent
+ * dont la fiche est ouverte, les filtres de La Paie dans l'adresse.
+ *
+ * LA VITESSE : à l'ouverture d'une page, une seule lecture (la mémoire).
+ * Les vérifications du jour (deux sites le même jour, point du matin)
+ * attendent que la page soit chargée et le navigateur au repos, une
+ * fois par jour et par compte.
+ */
+interface Agent {
+  id: string
+  nom_prenom: string
+  cin: string | null
+  matricule: number | null
+  company_id: string
+  site_id: string | null
+  date_sortie: string | null
+  site: { name: string } | null
+}
+
+/** Une case avant une action de l'assistant : ce qu'il faut remettre pour annuler. */
+interface CaseAvant { employee_id: string; nom: string; date: string; avant: string | null }
+
+type Action =
+  | { genre: 'pointer'; agent: Agent; date: string; lettre: Lettre }
+  | { genre: 'effacer'; agent: Agent; date: string; pointages: { id: string; type_garde: string | null }[] }
+  | { genre: 'groupe'; agents: { id: string; nom_prenom: string }[]; date: string; lettre: Lettre; site: string }
+  | { genre: 'annuler'; libelle: string; cases: CaseAvant[] }
+
+interface Choix {
+  libelle: string
+  agent?: Agent
+  intention?: Intention
+  lien?: string
+  /** Marque ce rappel comme fait. */
+  rappel?: string
+}
+
+interface Message {
+  id: string
+  de: 'moi' | 'assistant'
+  texte: string
+  quand: string
+  lignes?: string[]
+  choix?: Choix[]
+  action?: Action
+  etat?: 'attente' | 'envoi' | 'fait' | 'annule'
+  /** Un salaire : flouté avec les montants, et jamais gardé en mémoire. */
+  montant?: boolean
+  tableau?: Tableau
+  graphique?: Barre[]
+  /** L'agent dont parle la réponse : sa fiche s'ouvre d'un clic (option). */
+  agentLien?: { id: string; nom: string }
+}
+
+type Reponse = Omit<Message, 'id' | 'de' | 'quand'>
+
+interface Rappel { id: string; texte: string; date: string; fait: boolean }
+
+interface Memoire {
+  echanges: { de: 'moi' | 'assistant'; texte: string; quand: string }[]
+  habitudes: Record<string, number>
+  rappels?: Rappel[]
+  favoris?: string[]
+}
+
+const COLONNES_AGENT = 'id, nom_prenom, cin, matricule, company_id, site_id, date_sortie, site:sites(name)'
+/** Les lettres d'un jour travaillé, pour « présents » et les comparaisons. */
+const LETTRES_TRAVAIL = ['X', 'XX', 'RT', 'X05']
+
+const SUGGESTIONS_ADMIN = ['Alertes du jour', 'Ouvre la paie', 'Fériés du mois',
+                           'Combien d’agents actifs ?', 'Qui est absent aujourd’hui ?', 'Aide']
+const SUGGESTIONS_AUTRES = ['Qui est absent aujourd’hui ?', 'Va au pointage', 'Ouvre les employés',
+                            'Fériés du mois', 'Ouvre les documents RH', 'Aide']
+
+const QUI_A: Record<Lettre, [string, string]> = {
+  AJ: ['absent', 'absents'], M: ['malade', 'malades'], C: ['en congé', 'en congé'], R: ['en repos', 'en repos'],
+  X: ['présent', 'présents'], XX: ['en deux gardes', 'en deux gardes'], RT: ['en repos travaillé', 'en repos travaillé'],
+}
+
+let compteur = 0
+const nouvelId = () => `${Date.now()}-${compteur++}`
+
+function lireLocal<T>(cle: string): T | null {
+  try { const b = localStorage.getItem(cle); return b ? (JSON.parse(b) as T) : null } catch { return null }
+}
+function ecrireLocal(cle: string, v: unknown) {
+  try { localStorage.setItem(cle, JSON.stringify(v)) } catch { /* rien */ }
+}
+
+/** « Mardi 23/12/2026 ». */
+function jourLisible(iso: string): string {
+  const [a, m, j] = iso.split('-').map(Number)
+  const n = new Date(Date.UTC(a, m - 1, j)).getUTCDay()
+  return `${JOURS_SEMAINE[(n + 6) % 7]} ${formatDateFr(iso)}`
+}
+
+const moisLisible = (annee: number, mois: number) => `${MOIS_FR[mois - 1].toLowerCase()} ${annee}`
+const bornesMois = (annee: number, mois: number) => {
+  const debut = `${annee}-${String(mois).padStart(2, '0')}-01`
+  return { debut, fin: decaler(decaler(debut, 31).slice(0, 8) + '01', -1) }
+}
+const pluriel = (n: number, un: string, plusieurs = `${un}s`) => `${n} ${n > 1 ? plusieurs : un}`
+
+const nomAgent = (a: Agent) =>
+  `${a.nom_prenom} · ${a.cin ?? 'sans C.I.N.'} · ${a.site?.name ?? 'sans site'}${a.date_sortie ? ' · sorti' : ''}`
+
+const cleAlerte = (a: Alerte) => `${a.genre}:${a.ref_id ?? a.titre}:${a.quand ?? ''}`
+
+/** Attendre que la page soit chargée et le navigateur au repos. */
+function plusTard(f: () => void): () => void {
+  let id: number | undefined
+  const t = window.setTimeout(() => {
+    const w = window as unknown as { requestIdleCallback?: (f: () => void, o: { timeout: number }) => number }
+    if (w.requestIdleCallback) id = w.requestIdleCallback(f, { timeout: 10_000 })
+    else f()
+  }, 5000)
+  return () => {
+    window.clearTimeout(t)
+    const w = window as unknown as { cancelIdleCallback?: (id: number) => void }
+    if (id !== undefined) w.cancelIdleCallback?.(id)
+  }
+}
+
+export default function AssistantPanneau({ companyId, role, userId }: { companyId: string; role: UserRole; userId: string }) {
+  const naviguer = useNavigate()
+  const qc = useQueryClient()
+  const lieu = useLocation()
+  const contexteEcran = useContexteEcran()
+  const { alertes, visible: avecAlertes } = useAlertesDuJour(companyId)
+
+  // Les 22 idées, chacune sous son interrupteur.
+  const opt = {
+    ici: useOption('opt_asst_ici'), suggestions: useOption('opt_asst_suggestions'), suite: useOption('opt_asst_suite'),
+    darija: useOption('opt_asst_darija'), voix: useOption('opt_asst_voix'), groupe: useOption('opt_asst_actions_groupees'),
+    resume: useOption('opt_asst_resume_site'), comparer: useOption('opt_asst_comparaisons'), tableaux: useOption('opt_asst_tableaux'),
+    noms: useOption('opt_asst_noms_cliquables'), documents: useOption('opt_asst_documents'),
+    floue: useOption('opt_asst_recherche_floue'), expliquer: useOption('opt_asst_explications'),
+    rappels: useOption('opt_asst_rappels'), annuler: useOption('opt_asst_annuler'), raccourci: useOption('opt_asst_raccourci'),
+    favoris: useOption('opt_asst_favoris'), anomalies: useOption('opt_asst_anomalies'),
+    matin: useOption('opt_asst_point_matin'), aideLogiciel: useOption('opt_asst_aide_logiciel'),
+    historique: useOption('opt_asst_historique'), animation: useOption('opt_asst_animation'),
+  }
+
+  const [ouvert, setOuvert] = useState(false)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [habitudes, setHabitudes] = useState<Record<string, number>>({})
+  const [rappels, setRappels] = useState<Rappel[]>([])
+  const [favoris, setFavoris] = useState<string[]>([])
+  const [saisie, setSaisie] = useState('')
+  const [occupe, setOccupe] = useState(false)
+  const [nonLus, setNonLus] = useState(0)
+  const [charge, setCharge] = useState(false)
+  const [anime, setAnime] = useState<string | null>(null)
+  const horsBase = useRef(false)
+  /** Les colonnes rappels et favoris existent en base (BLOC 123) ; sinon, ce poste les garde. */
+  const colonnesNeuves = useRef(true)
+  const ouvertRef = useRef(false)
+  /** La dernière question comprise : « et le mois dernier ? » la reprend. */
+  const derniere = useRef<Intention | null>(null)
+  /** La dernière action faite par l'assistant, et les cases d'avant. */
+  const derniereAction = useRef<{ libelle: string; cases: CaseAvant[] } | null>(null)
+  const sitesConnus = useRef<{ annexes: { id: string; name: string; site_principal_id: string | null }[];
+                               principaux: { id: string; name: string }[] } | null>(null)
+  const fil = useRef<HTMLDivElement>(null)
+  const champ = useRef<HTMLInputElement>(null)
+  const cleMemoire = `pointage-assistant:${userId}:${companyId}`
+  const peut = (roles: UserRole[]) => roles.length === 0 || aLeDroit(role, roles)
+  const jour = jourDeCasablancaLocal()
+
+  /* ── CE QUI EST OUVERT : la page, et ce qu'elle publie. La Paie garde
+        ses filtres dans l'adresse (?m=2026-12&annexe=…&site=…). ── */
+  const page = pageDeLAdresse(lieu.pathname)
+  const ctx: ContexteEcran = (() => {
+    if (page?.segment !== 'paie') return contexteEcran
+    const p = new URLSearchParams(lieu.search)
+    const [a, m] = (p.get('m') ?? '').split('-').map(Number)
+    return {
+      ...contexteEcran,
+      titreSite: p.get('annexe') || p.get('site') || undefined,
+      ...(a && m >= 1 && m <= 12 ? { annee: a, mois: m } : {}),
+    }
+  })()
+  const decrireEcran = () => {
+    if (!page) return null
+    const morceaux = [page.nom]
+    if (ctx.titreSite) morceaux.push(ctx.titreSite)
+    if (ctx.agent) morceaux.push(`fiche de ${ctx.agent.nom}`)
+    if (ctx.annee && ctx.mois) morceaux.push(`${MOIS_FR[ctx.mois - 1]} ${ctx.annee}`)
+    return morceaux.join(' · ')
+  }
+  const optionsComprendre: OptionsComprendre = {
+    darija: opt.darija, documents: opt.documents, groupe: opt.groupe, resume: opt.resume, comparer: opt.comparer,
+    expliquer: opt.expliquer, rappels: opt.rappels, annuler: opt.annuler, aideLogiciel: opt.aideLogiciel,
+    historique: opt.historique, agentImplicite: opt.ici && Boolean(ctx.agent),
+  }
+
+  /* ── LA MÉMOIRE : une par compte et par société. En base si le bloc
+        est lancé, sinon dans ce poste (localStorage). Les échanges ne
+        gardent que le mois en cours ; habitudes, rappels et favoris
+        restent. « * » : sans les colonnes neuves, la lecture marche. ── */
+  useEffect(() => {
+    let fini = false
+    void (async () => {
+      let m: Memoire | null = null
+      try {
+        const { data, error } = await supabase.from('assistant_memoire')
+          .select('*').eq('user_id', userId).eq('company_id', companyId).maybeSingle()
+        if (error) throw error
+        m = (data as Memoire | null) ?? null
+        if (m && !('rappels' in m)) colonnesNeuves.current = false
+      } catch {
+        horsBase.current = true
+        m = lireLocal<Memoire>(cleMemoire)
+      }
+      if (fini) return
+      const locaux = lireLocal<{ rappels?: Rappel[]; favoris?: string[] }>(`${cleMemoire}:plus`)
+      setMessages(echangesDuMois(m?.echanges ?? []).map((e) => ({ ...e, id: nouvelId() })))
+      setHabitudes(m?.habitudes ?? {})
+      setRappels((colonnesNeuves.current && !horsBase.current ? m?.rappels : locaux?.rappels ?? m?.rappels) ?? [])
+      setFavoris((colonnesNeuves.current && !horsBase.current ? m?.favoris : locaux?.favoris ?? m?.favoris) ?? [])
+      setCharge(true)
+    })()
+    return () => { fini = true }
+  }, [userId, companyId, cleMemoire])
+
+  useEffect(() => {
+    if (!charge) return
+    const t = setTimeout(() => {
+      const echanges = echangesDuMois(
+        // Ni les salaires, ni les cartes d'action : elles ne valent que sur le moment.
+        messages.filter((x) => x.texte && !x.montant && !x.action).map(({ de, texte, quand }) => ({ de, texte, quand })),
+      ).slice(-50)
+      const m: Memoire = { echanges, habitudes, rappels, favoris }
+      if (horsBase.current) { ecrireLocal(cleMemoire, m); return }
+      const base: Record<string, unknown> = { user_id: userId, company_id: companyId, echanges, habitudes, maj_le: new Date().toISOString() }
+      if (!colonnesNeuves.current) ecrireLocal(`${cleMemoire}:plus`, { rappels, favoris })
+      void supabase.from('assistant_memoire')
+        .upsert(colonnesNeuves.current ? { ...base, rappels, favoris } : base, { onConflict: 'user_id,company_id' })
+        .then(async ({ error }) => {
+          if (!error) return
+          if (colonnesNeuves.current) {
+            // Le bloc 123 n'est pas lancé : rappels et favoris restent sur ce poste.
+            colonnesNeuves.current = false
+            ecrireLocal(`${cleMemoire}:plus`, { rappels, favoris })
+            const r = await supabase.from('assistant_memoire').upsert(base, { onConflict: 'user_id,company_id' })
+            if (!r.error) return
+          }
+          horsBase.current = true
+          ecrireLocal(cleMemoire, m)
+        })
+    }, 800)
+    return () => clearTimeout(t)
+  }, [messages, habitudes, rappels, favoris, charge, userId, companyId, cleMemoire])
+
+  const ajouter = (de: Message['de'], r: Reponse) => {
+    const id = nouvelId()
+    setMessages((l) => [...l, { id, de, quand: new Date().toISOString(), ...r }])
+    if (de === 'assistant' && opt.animation && !r.tableau && !r.action && !r.graphique
+        && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setAnime(id)
+    if (de === 'assistant' && !ouvertRef.current) setNonLus((n) => n + 1)
+  }
+  const modifier = (id: string, r: Partial<Message>) =>
+    setMessages((l) => l.map((x) => (x.id === id ? { ...x, ...r } : x)))
+
+  /* ── LES ALERTES DE LA CLOCHE, dites en messages. Une fois par jour
+        chacune : celles déjà dites aujourd'hui ne reviennent pas. ── */
+  useEffect(() => {
+    const liste = alertes.data ?? []
+    if (!charge || !avecAlertes || liste.length === 0) return
+    const cle = `${cleMemoire}:alertes`
+    const vues = lireLocal<{ jour: string; cles: string[] }>(cle)
+    const deja = vues?.jour === jour ? vues.cles : []
+    const nouvelles = liste.filter((a) => !deja.includes(cleAlerte(a)))
+    if (nouvelles.length === 0) return
+    ecrireLocal(cle, { jour, cles: [...deja, ...nouvelles.map(cleAlerte)] })
+    ajouter('assistant', reponseAlertes(nouvelles, 'à voir aujourd’hui'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alertes.data, charge, avecAlertes, cleMemoire])
+
+  /* ── LES RAPPELS DU JOUR (option) : dits une fois le jour venu. ── */
+  useEffect(() => {
+    if (!charge || !opt.rappels) return
+    const cle = `${cleMemoire}:rappels-dits`
+    const vus = lireLocal<{ jour: string; ids: string[] }>(cle)
+    const deja = vus?.jour === jour ? vus.ids : []
+    const dus = rappels.filter((r) => !r.fait && r.date <= jour && !deja.includes(r.id))
+    if (dus.length === 0) return
+    ecrireLocal(cle, { jour, ids: [...deja, ...dus.map((r) => r.id)] })
+    for (const r of dus) {
+      ajouter('assistant', {
+        texte: `Rappel${r.date < jour ? ` (du ${formatDateFr(r.date)})` : ''} : ${r.texte}`,
+        choix: [{ libelle: 'Marquer comme fait', rappel: r.id }],
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [charge, opt.rappels, rappels, cleMemoire, jour])
+
+  /* ── DEUX SITES LE MÊME JOUR (option) : une fois par jour et par
+        compte, quand la page est chargée et le navigateur au repos. ── */
+  useEffect(() => {
+    if (!charge || !opt.anomalies) return
+    const cle = `${cleMemoire}:anomalies`
+    if (lireLocal<string>(cle) === jour) return
+    return plusTard(() => {
+      ecrireLocal(cle, jour)
+      void chercherDoublonsDeSite().catch(() => { /* pas de message */ })
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [charge, opt.anomalies, cleMemoire, jour])
+
+  /* ── LE POINT DU MATIN (option) : à la première ouverture du jour. ── */
+  useEffect(() => {
+    if (!ouvert || !charge || !opt.matin) return
+    const cle = `${cleMemoire}:matin`
+    if (lireLocal<string>(cle) === jour) return
+    ecrireLocal(cle, jour)
+    void pointDuMatin().catch(() => { /* pas de message */ })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ouvert, charge, opt.matin, cleMemoire, jour])
+
+  /* ── CTRL + ESPACE (option) ouvre et ferme l'assistant de partout. ── */
+  useEffect(() => {
+    if (!opt.raccourci) return
+    const touche = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && (e.code === 'Space' || e.key === ' ')) {
+        e.preventDefault()
+        setOuvert((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', touche)
+    return () => window.removeEventListener('keydown', touche)
+  }, [opt.raccourci])
+
+  useEffect(() => {
+    ouvertRef.current = ouvert
+    if (!ouvert) { setAnime(null); return }
+    setNonLus(0)
+    champ.current?.focus()
+    const touche = (e: KeyboardEvent) => { if (e.key === 'Escape') setOuvert(false) }
+    window.addEventListener('keydown', touche)
+    return () => window.removeEventListener('keydown', touche)
+  }, [ouvert])
+
+  useEffect(() => {
+    fil.current?.scrollTo({ top: fil.current.scrollHeight })
+  }, [messages, ouvert])
+
+  /* ═══════ LES LECTURES ═══════ */
+
+  /** Les agents dont le nom ressemble, les présents avant les sortis. */
+  async function chercherAgents(nom: string, toutesSocietes: boolean): Promise<Agent[]> {
+    const lire = (clauses: string | null) => {
+      let q = supabase.from('employees').select(COLONNES_AGENT).is('archive_le', null)
+      if (clauses) q = q.or(clauses)
+      if (!toutesSocietes) q = q.eq('company_id', companyId)
+      return q.limit(clauses ? 50 : 3000)
+    }
+    const ranger = (l: Agent[]) => [...l]
+      .sort((a, b) => Number(Boolean(a.date_sortie)) - Number(Boolean(b.date_sortie)))
+      .slice(0, 8)
+    // RECHERCHE FLOUE (option) : un morceau de C.I.N. d'abord.
+    const cin = opt.floue ? morceauDeCin(nom) : null
+    if (cin) {
+      let q = supabase.from('employees').select(COLONNES_AGENT).is('archive_le', null).ilike('cin', `%${cin}%`)
+      if (!toutesSocietes) q = q.eq('company_id', companyId)
+      const r = await q.limit(20)
+      if (!r.error && (r.data ?? []).length > 0) return ranger(r.data as unknown as Agent[])
+    }
+    // Recherche tolérante d'abord (colonne nom_cle) ; sans elle, la simple.
+    let r = await lire(clausesRecherche(nom, true))
+    if (r.error) r = await lire(clausesRecherche(nom, false))
+    if (r.error) throw r.error
+    const recus = (r.data ?? []) as unknown as Agent[]
+    let trouves = classerAgents(nom, recus)
+    if (trouves.length === 0 && recus.length > 0) trouves = recus
+    if (trouves.length === 0) {
+      // Une faute de frappe : on compare à toute la liste de la société.
+      const t = await lire(null)
+      if (t.error) throw t.error
+      const tous = (t.data ?? []) as unknown as Agent[]
+      trouves = opt.floue ? classerAgentsFlou(nom, tous) : classerAgents(nom, tous)
+    }
+    return ranger(trouves)
+  }
+
+  /** Les annexes d'un site nommé (un site principal : toutes ses annexes). Lu une fois par ouverture. */
+  async function trouverSite(s: SiteResolu): Promise<{ ids: string[]; nom: string } | null> {
+    if (s.ids) return { ids: s.ids, nom: s.nom }
+    if (!sitesConnus.current) {
+      const [a, p] = await Promise.all([
+        supabase.from('sites').select('id, name, site_principal_id').eq('company_id', companyId),
+        supabase.from('sites_principaux').select('id, name').eq('company_id', companyId),
+      ])
+      if (a.error) throw a.error
+      sitesConnus.current = {
+        annexes: (a.data ?? []) as { id: string; name: string; site_principal_id: string | null }[],
+        principaux: p.error ? [] : (p.data ?? []) as { id: string; name: string }[],
+      }
+    }
+    const { annexes, principaux } = sitesConnus.current
+    const candidats = [
+      ...principaux.map((x) => ({ nom_prenom: x.name, cin: null, principal: x.id, id: x.id })),
+      ...annexes.map((x) => ({ nom_prenom: x.name, cin: null, principal: null as string | null, id: x.id })),
+    ]
+    const exact = candidats.find((c) => c.nom_prenom.toLowerCase() === s.nom.toLowerCase())
+    const choisi = exact ?? classerAgents(s.nom, candidats)[0] ?? classerAgentsFlou(s.nom, candidats)[0]
+    if (!choisi) return null
+    if (choisi.principal) {
+      const ids = annexes.filter((x) => x.site_principal_id === choisi.principal).map((x) => x.id)
+      return { ids: ids.length ? ids : [choisi.id], nom: choisi.nom_prenom }
+    }
+    return { ids: [choisi.id], nom: choisi.nom_prenom }
+  }
+
+  /** Toutes les lignes d'une lecture, par pages de mille (au plus `max`). */
+  async function toutLire<T>(lire: (de: number, a: number) => PromiseLike<{ data: unknown; error: unknown }>,
+                            max = 5000): Promise<T[]> {
+    const tout: T[] = []
+    for (let de = 0; de < max; de += 1000) {
+      const { data, error } = await lire(de, de + 999)
+      if (error) throw error
+      const l = (data ?? []) as T[]
+      tout.push(...l)
+      if (l.length < 1000) break
+    }
+    return tout
+  }
+
+  /** La fiche entière (« * » : une colonne récente absente ne fait pas tomber la lecture). */
+  async function lireFiche(id: string) {
+    const { data, error } = await supabase.from('employees').select('*').eq('id', id).maybeSingle()
+    if (error) throw error
+    return (data ?? {}) as Record<string, unknown>
+  }
+
+  function reponseAlertes(liste: Alerte[], quoi: string): Reponse {
+    return {
+      texte: `${liste.length} alerte${liste.length > 1 ? 's' : ''} ${quoi} :`,
+      choix: liste.slice(0, 10).map((a) => ({
+        libelle: `${a.titre} — ${a.detail}${a.quand && a.genre === 'site_sans_pointage' ? ` (${formatDateFr(a.quand)})` : ''}`,
+        lien: a.lien,
+      })),
+      lignes: liste.length > 10 ? [`… et ${liste.length - 10} autre(s), dans la cloche.`] : undefined,
+    }
+  }
+
+  function aide(): Reponse {
+    return {
+      texte: 'Je ne connais que ce qui est dans Pointage — rien ne sort du serveur. Vous pouvez me demander :',
+      lignes: [
+        '« Dans quelle société est Ahmed Benali ? », « Où travaille … ? », « Téléphone / C.I.N. / date d’embauche de … »',
+        '« Combien de jours a travaillé … ce mois / en novembre ? », « Fin de contrat de … »',
+        ...(peut(ROLES_SALAIRE) ? ['« Salaire de … »'] : []),
+        '« Qui est malade / en congé / absent aujourd’hui ? », « Qui travaille sur le site … ? »',
+        '« Tableau des absents de ce site », « Contrats qui finissent ce mois », « Qui est sorti ce mois ? »',
+        '« Demandes en attente », « Fériés du mois », « Combien d’agents actifs ? », « Où suis-je ? »',
+        '« Ouvre la paie / les employés / les documents RH… », « Ouvre la fiche de … »',
+        '« Mettre … absent aujourd’hui », « Efface le pointage de … hier » — une action attend toujours votre confirmation.',
+        ...(opt.groupe ? ['« Mets tout le site … en repos dimanche »'] : []),
+        ...(opt.resume ? ['« Résume ce site »'] : []),
+        ...(opt.comparer ? ['« Compare les absences de novembre et décembre »'] : []),
+        ...(opt.expliquer ? ['« Pourquoi … a 18 jours ? »'] : []),
+        ...(opt.rappels ? ['« Rappelle-moi de valider la paie vendredi », « Mes rappels »'] : []),
+        ...(opt.annuler ? ['« Annule » : défait ma dernière action'] : []),
+        ...(opt.aideLogiciel ? ['« Comment on sort un agent ? »'] : []),
+        ...(opt.historique ? ['« Cherche paie dans mes échanges » (ce mois-ci)'] : []),
+        ...(opt.darija ? ['La darija aussi : « chkoun ghayb lyoum ? »'] : []),
+      ],
+    }
+  }
+
+  /** Une liste d'agents : l'affichage choisit tableau (option « Tableaux ») ou lignes. */
+  const liste = (texte: string, tableau: Tableau): Reponse => ({ texte, tableau })
+
+  /** La réponse à une intention ; `agent` quand il a été choisi dans une liste. */
+  async function traiter(i: Intention, agent?: Agent, site?: SiteResolu, agentId?: string): Promise<Reponse> {
+    switch (i.genre) {
+      case 'aide': return aide()
+      case 'inconnu':
+        return { texte: 'Je n’ai pas compris. Je ne connais que Pointage : tapez « aide » pour voir ce que je sais faire.' }
+      case 'incomplet': return { texte: `Il me manque : ${i.manque}` }
+      case 'ou': {
+        const ecran = decrireEcran()
+        return { texte: ecran ? `Vous êtes sur : ${ecran}.` : 'Je ne reconnais pas cet écran.' }
+      }
+      case 'alertes': {
+        if (!avecAlertes) return { texte: 'Les alertes ne sont pas ouvertes pour ce compte (option « Alertes automatiques »).' }
+        const { data } = await alertes.refetch()
+        const l = data ?? []
+        return l.length === 0 ? { texte: 'Rien à signaler aujourd’hui.' } : reponseAlertes(l, 'aujourd’hui')
+      }
+      case 'ouvrir': {
+        const e = ECRANS.find((x) => x.cle === i.ecran)!
+        if (!peut(e.roles)) return { texte: `${e.libelle} : cet écran n’est pas ouvert pour ce compte.` }
+        aller(e.route)
+        return { texte: `J’ouvre ${e.libelle.charAt(0).toLowerCase()}${e.libelle.slice(1)}.` }
+      }
+      case 'feries': {
+        const { debut, fin } = bornesMois(i.annee, i.mois)
+        const { data, error } = await supabase.from('jours_feries')
+          .select('id, company_id, nom, date_debut, date_fin, created_at')
+          .or(`company_id.is.null,company_id.eq.${companyId}`)
+          .lte('date_debut', fin).gte('date_fin', debut)
+        if (error) throw error
+        const jours = [...joursFeriesDuMois(data as Ferie[], i.annee, i.mois).entries()].sort()
+        const mois = moisLisible(i.annee, i.mois)
+        if (jours.length === 0) return { texte: `Aucun jour férié en ${mois}.` }
+        return { texte: `Jours fériés de ${mois} :`, lignes: jours.map(([d, nom]) => `${jourLisible(d)} — ${nom}`) }
+      }
+      case 'actifs': {
+        const { count, error } = await supabase.from('employees').select('id', { count: 'exact', head: true })
+          .eq('company_id', companyId).eq('actif', true).is('archive_le', null)
+        if (error) throw error
+        return { texte: `${count ?? 0} agent${(count ?? 0) > 1 ? 's' : ''} actif${(count ?? 0) > 1 ? 's' : ''} dans cette société.` }
+      }
+      case 'absents': {
+        const lettre = i.lettre ?? 'AJ'
+        const s = site ? await trouverSite(site) : null
+        if (site && !s) return { texte: `Je ne trouve aucun site « ${site.nom} ».` }
+        let q = supabase.from('pointages')
+          .select('employee_id, employee:employees(nom_prenom), site:sites(name)')
+          .eq('company_id', companyId).eq('pointed_on', i.date).neq('status', 'refused')
+        q = lettre === 'X' ? q.in('type_garde', LETTRES_TRAVAIL) : q.eq('type_garde', lettre)
+        if (s) q = q.in('site_id', s.ids)
+        const { data, error } = await q.limit(500)
+        if (error) throw error
+        const vus = new Map<string, { nom: string; site: string }>()
+        for (const p of (data ?? []) as unknown as { employee_id: string; employee: { nom_prenom: string } | null; site: { name: string } | null }[]) {
+          if (p.employee) vus.set(p.employee_id, { nom: p.employee.nom_prenom, site: p.site?.name ?? '' })
+        }
+        const lignes = [...vus.entries()].sort((a, b) => a[1].nom.localeCompare(b[1].nom, 'fr'))
+        const [un, plusieurs] = QUI_A[lettre]
+        const ou = s ? ` sur ${s.nom}` : ''
+        if (lignes.length === 0) return { texte: `Personne n’est marqué ${un} le ${jourLisible(i.date)}${ou}.` }
+        const texte = `${lignes.length} ${lignes.length > 1 ? plusieurs : un} le ${jourLisible(i.date)}${ou}${i.compter ? '.' : ' :'}`
+        if (i.compter) return { texte }
+        return liste(texte, {
+          colonnes: s && s.ids.length === 1 ? ['Agent'] : ['Agent', 'Site'],
+          lignes: lignes.map(([, v]) => (s && s.ids.length === 1 ? [v.nom] : [v.nom, v.site])),
+          ids: lignes.map(([id]) => id), liste: true,
+          titre: `${plusieurs} ${formatDateFr(i.date)}${ou}`,
+        })
+      }
+      case 'agents_site': {
+        const s = site ? await trouverSite(site) : null
+        if (!s) return { texte: `Je ne trouve aucun site « ${site?.nom ?? i.site} ».` }
+        if (i.compter) {
+          const { count, error } = await supabase.from('employees').select('id', { count: 'exact', head: true })
+            .eq('company_id', companyId).in('site_id', s.ids).eq('actif', true).is('archive_le', null)
+          if (error) throw error
+          return { texte: `${pluriel(count ?? 0, 'agent actif', 'agents actifs')} sur ${s.nom}.` }
+        }
+        const { data, error } = await supabase.from('employees').select('id, nom_prenom, cin, site:sites(name)')
+          .eq('company_id', companyId).in('site_id', s.ids).eq('actif', true).is('archive_le', null)
+          .order('nom_prenom').limit(1000)
+        if (error) throw error
+        const l = (data ?? []) as unknown as { id: string; nom_prenom: string; cin: string | null; site: { name: string } | null }[]
+        if (l.length === 0) return { texte: `Aucun agent actif sur ${s.nom}.` }
+        const plusieursSites = s.ids.length > 1
+        return liste(`${pluriel(l.length, 'agent actif', 'agents actifs')} sur ${s.nom} :`, {
+          colonnes: plusieursSites ? ['Agent', 'C.I.N.', 'Annexe'] : ['Agent', 'C.I.N.'],
+          lignes: l.map((a) => (plusieursSites ? [a.nom_prenom, a.cin ?? '—', a.site?.name ?? ''] : [a.nom_prenom, a.cin ?? '—'])),
+          ids: l.map((a) => a.id), liste: true, titre: `Agents ${s.nom}`,
+        })
+      }
+      case 'contrats_fin': {
+        const { debut, fin } = bornesMois(i.annee, i.mois)
+        const { data, error } = await supabase.from('contrats_courants')
+          .select('employee_id, type_contrat, date_fin').eq('company_id', companyId)
+          .gte('date_fin', debut).lte('date_fin', fin).order('date_fin').limit(500)
+        if (error) throw error
+        const c = (data ?? []) as { employee_id: string; type_contrat: string | null; date_fin: string }[]
+        const mois = moisLisible(i.annee, i.mois)
+        if (c.length === 0) return { texte: `Aucun contrat ne finit en ${mois}.` }
+        const noms = await nomsDesAgents(c.map((x) => x.employee_id))
+        return liste(`${pluriel(c.length, 'contrat finit', 'contrats finissent')} en ${mois} :`, {
+          colonnes: ['Agent', 'Fin', 'Type'],
+          lignes: c.map((x) => [noms.get(x.employee_id) ?? '—', formatDateFr(x.date_fin), x.type_contrat ?? '']),
+          ids: c.map((x) => x.employee_id), titre: `Contrats fin ${mois}`,
+        })
+      }
+      case 'demandes_attente': {
+        if (!peut(['validator', 'admin', 'rh'])) return { texte: 'Les demandes ne sont pas ouvertes pour ce compte.' }
+        const compter = async (rpc: string, filtrer: boolean) => {
+          const { data, error } = await supabase.rpc(rpc, { p_company: companyId })
+          if (error) return null
+          const l = (data ?? []) as { statut?: string }[]
+          return filtrer ? l.filter((d) => d.statut === 'en_attente').length : l.length
+        }
+        const [conges, avances, sorties] = await Promise.all([
+          compter('demandes_conge_liste', true), compter('demandes_avance_liste', true),
+          compter('demandes_sortie_en_attente', false),
+        ])
+        const lignes = [
+          conges != null ? `Congés : ${conges}` : '', avances != null ? `Avances : ${avances}` : '',
+          sorties != null ? `Sorties : ${sorties}` : '',
+        ].filter(Boolean)
+        const total = (conges ?? 0) + (avances ?? 0) + (sorties ?? 0)
+        return {
+          texte: total === 0 ? 'Aucune demande en attente.' : `${pluriel(total, 'demande en attente', 'demandes en attente')} :`,
+          lignes: total === 0 ? undefined : lignes,
+          choix: total === 0 ? undefined : [
+            { libelle: 'Ouvrir les demandes', lien: 'demandes' },
+            ...(sorties ? [{ libelle: 'Ouvrir les demandes de sortie', lien: 'sortie?vue=demandes' }] : []),
+          ],
+        }
+      }
+      case 'sortis': {
+        const { debut, fin } = bornesMois(i.annee, i.mois)
+        const { data, error } = await supabase.from('employees').select('id, nom_prenom, date_sortie, site:sites(name)')
+          .eq('company_id', companyId).gte('date_sortie', debut).lte('date_sortie', fin).order('date_sortie').limit(500)
+        if (error) throw error
+        const l = (data ?? []) as unknown as { id: string; nom_prenom: string; date_sortie: string; site: { name: string } | null }[]
+        const mois = moisLisible(i.annee, i.mois)
+        if (l.length === 0) return { texte: `Personne n’est sorti en ${mois}.` }
+        return liste(`${pluriel(l.length, 'agent sorti', 'agents sortis')} en ${mois} :`, {
+          colonnes: ['Agent', 'Sortie', 'Site'],
+          lignes: l.map((a) => [a.nom_prenom, formatDateFr(a.date_sortie), a.site?.name ?? '']),
+          ids: l.map((a) => a.id), titre: `Sorties ${mois}`,
+        })
+      }
+      case 'tableau': return tableauDuMois(i, site)
+      case 'groupe': {
+        const s = site ? await trouverSite(site) : null
+        if (!s) return { texte: `Je ne trouve aucun site « ${site?.nom ?? i.site} ».` }
+        const { data, error } = await supabase.from('employees').select('id, nom_prenom, date_sortie')
+          .eq('company_id', companyId).in('site_id', s.ids).eq('actif', true).is('archive_le', null)
+          .order('nom_prenom').limit(500)
+        if (error) throw error
+        const agents = ((data ?? []) as { id: string; nom_prenom: string; date_sortie: string | null }[])
+          .filter((a) => !a.date_sortie || a.date_sortie >= i.date)
+        if (agents.length === 0) return { texte: `Aucun agent actif sur ${s.nom}.` }
+        return { texte: 'À confirmer :', action: { genre: 'groupe', agents, date: i.date, lettre: i.lettre, site: s.nom }, etat: 'attente' }
+      }
+      case 'resume_site': return resumerSite(site)
+      case 'comparer': return comparer(i, site)
+      case 'rappel': {
+        const r: Rappel = { id: nouvelId(), texte: i.texte, date: i.date, fait: false }
+        setRappels((l) => [...l, r])
+        return { texte: `C’est noté : je vous le rappellerai le ${jourLisible(i.date)} — « ${i.texte} ».` }
+      }
+      case 'rappels': {
+        const ouverts = rappels.filter((r) => !r.fait).sort((a, b) => a.date.localeCompare(b.date))
+        if (ouverts.length === 0) return { texte: 'Aucun rappel en cours. Dites par exemple « rappelle-moi de valider la paie vendredi ».' }
+        return {
+          texte: `${pluriel(ouverts.length, 'rappel', 'rappels')} :`,
+          choix: ouverts.map((r) => ({ libelle: `${formatDateFr(r.date)} — ${r.texte} (marquer fait)`, rappel: r.id })),
+        }
+      }
+      case 'annuler': {
+        const a = derniereAction.current
+        if (!a) return { texte: 'Rien à annuler : je n’ai rien changé depuis l’ouverture de cette page.' }
+        return { texte: 'Annuler ma dernière action ? À confirmer :', action: { genre: 'annuler', libelle: a.libelle, cases: a.cases }, etat: 'attente' }
+      }
+      case 'comment': {
+        const p = trouverProcedure(i.sujet)
+        if (!p) {
+          return {
+            texte: 'Je n’ai pas d’explication pour ça. Je sais expliquer :',
+            choix: PROCEDURES.filter((x) => peut(x.roles)).map((x) => ({ libelle: x.titre, intention: { genre: 'comment', sujet: x.titre } as Intention })),
+          }
+        }
+        return {
+          texte: `${p.titre} :`,
+          lignes: p.etapes.map((e, k) => `${k + 1}. ${e}`),
+          choix: peut(p.roles) ? [{ libelle: `${p.bouton} →`, lien: p.route }] : undefined,
+        }
+      }
+      case 'chercher': {
+        const trouves = chercherEchanges(messages.filter((m) => m.texte), i.mots)
+        if (trouves.length === 0) return { texte: `Rien sur « ${i.mots} » dans les échanges de ce mois.` }
+        return {
+          texte: `${pluriel(trouves.length, 'échange trouvé', 'échanges trouvés')} ce mois-ci :`,
+          lignes: trouves.slice(-15).map((m) => {
+            const d = new Date(m.quand)
+            const quand = `${formatDateFr(jourDeCasablancaLocal(d))} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Casablanca' })}`
+            return `${quand} — ${m.de === 'moi' ? 'Vous' : 'Assistant'} : ${m.texte.length > 90 ? `${m.texte.slice(0, 90)}…` : m.texte}`
+          }),
+        }
+      }
+      default: break
+    }
+
+    // ── Ce qui porte sur un agent ──
+    if (i.genre === 'salaire' && !peut(ROLES_SALAIRE)) {
+      return { texte: 'Les salaires ne sont pas ouverts pour ce compte.' }
+    }
+    if (i.genre === 'fiche' && !peut(ECRANS.find((x) => x.cle === 'employes')!.roles)) {
+      return { texte: 'L’écran des employés n’est pas ouvert pour ce compte.' }
+    }
+    // La liste des documents n'est chargée que pour cette question : elle est lourde.
+    const doc = i.genre === 'document'
+      ? trouverDocument(i.doc, (await import('../lib/documentsRh')).DOCUMENTS_RH) : null
+    if (i.genre === 'document' && !doc) {
+      return { texte: `Je ne trouve pas de document RH « ${i.doc} ». Ouvrez les documents RH pour voir la liste.` }
+    }
+    if (!agent && agentId) {
+      // L'agent ouvert à l'écran : pas de recherche par nom.
+      const { data } = await supabase.from('employees').select(COLONNES_AGENT).eq('id', agentId).maybeSingle()
+      if (data) agent = data as unknown as Agent
+    }
+    if (!agent) {
+      if (!('agent' in i)) return aide()
+      const l = await chercherAgents(i.agent, i.genre === 'societe')
+      if (l.length === 0) {
+        return { texte: `Je ne trouve aucun agent « ${i.agent} »${i.genre === 'societe' ? '' : ' dans cette société'}.` }
+      }
+      if (l.length > 1) {
+        return {
+          texte: `${l.length} agents correspondent à « ${i.agent} ». Lequel ?`,
+          choix: l.map((a) => ({ libelle: nomAgent(a), agent: a, intention: i })),
+        }
+      }
+      agent = l[0]
+    }
+    const r = await reponseAgent(i, agent, doc)
+    // NOMS CLIQUABLES (option) : la fiche de l'agent d'un clic.
+    if (opt.noms && !r.action && i.genre !== 'fiche' && peut(ECRANS.find((x) => x.cle === 'employes')!.roles)) {
+      r.agentLien = { id: agent.id, nom: agent.nom_prenom }
+    }
+    return r
+  }
+
+  async function reponseAgent(i: Intention, agent: Agent, doc: { cle: string; libelle: string } | null): Promise<Reponse> {
+    switch (i.genre) {
+      case 'societe': {
+        const { data } = await supabase.from('companies').select('name').eq('id', agent.company_id).maybeSingle()
+        const societe = (data as { name: string } | null)?.name ?? 'une société que ce compte ne voit pas'
+        return { texte: `${agent.nom_prenom} est chez ${societe}${agent.site ? `, sur le site ${agent.site.name}` : ''}${agent.date_sortie ? ` (sorti le ${formatDateFr(agent.date_sortie)})` : ''}.` }
+      }
+      case 'site':
+        return { texte: agent.site
+          ? `${agent.nom_prenom} travaille sur le site ${agent.site.name}${agent.date_sortie ? ` (sorti le ${formatDateFr(agent.date_sortie)})` : ''}.`
+          : `${agent.nom_prenom} n’a pas de site sur sa fiche.` }
+      case 'jours': {
+        const { data, error } = await supabase.rpc('jours_du_mois', {
+          p_company: agent.company_id, p_annee: i.annee, p_mois: i.mois,
+        })
+        if (error) throw error
+        const j = ((data ?? {}) as Record<string, { travailles: number; conge: number; maladie: number }>)[agent.id]
+        const mois = moisLisible(i.annee, i.mois)
+        if (!j) return { texte: `Aucun jour pointé pour ${agent.nom_prenom} en ${mois}.` }
+        const plus = [j.conge ? `${j.conge} de congé` : '', j.maladie ? `${j.maladie} de maladie` : ''].filter(Boolean)
+        return { texte: `${agent.nom_prenom} : ${j.travailles} jour${j.travailles > 1 ? 's' : ''} travaillé${j.travailles > 1 ? 's' : ''} en ${mois}${plus.length ? ` (et ${plus.join(', ')})` : ''}.` }
+      }
+      case 'expliquer': return expliquerJours(agent, i.annee, i.mois)
+      case 'salaire': {
+        const e = await lireFiche(agent.id) as { salaire?: number | null; salaire_net?: number | null; mode_paiement?: string | null }
+        if (e.salaire == null) return { texte: `Pas de salaire sur la fiche de ${agent.nom_prenom}.` }
+        return {
+          montant: true,
+          texte: `Salaire sur la fiche de ${agent.nom_prenom} : ${formatDH(e.salaire)}${e.mode_paiement === 'heure' ? ' (paie à l’heure)' : ''}.`,
+          lignes: e.salaire_net != null ? [`Net annoncé : ${formatDH(e.salaire_net)}`] : undefined,
+        }
+      }
+      case 'contrat': {
+        const { data, error } = await supabase.from('contrats_courants')
+          .select('numero, type_contrat, date_debut, date_fin, poste, statut, jours_restants')
+          .eq('employee_id', agent.id).limit(1).maybeSingle()
+        if (error) throw error
+        const c = data as { numero: string | null; type_contrat: string | null; date_debut: string | null; date_fin: string | null;
+                            poste: string | null; jours_restants: number | null } | null
+        if (!c) return { texte: `Pas de contrat en cours pour ${agent.nom_prenom}.` }
+        const reste = c.jours_restants != null
+          ? (c.jours_restants < 0 ? ` — fini depuis ${pluriel(-c.jours_restants, 'jour')}` : ` — encore ${pluriel(c.jours_restants, 'jour')}`) : ''
+        return {
+          texte: c.date_fin
+            ? `Contrat de ${agent.nom_prenom} : ${c.type_contrat ?? 'contrat'} jusqu’au ${formatDateFr(c.date_fin)}${reste}.`
+            : `Contrat de ${agent.nom_prenom} : ${c.type_contrat ?? 'contrat'} sans date de fin.`,
+          lignes: [c.date_debut ? `Début : ${formatDateFr(c.date_debut)}` : '', c.poste ? `Poste : ${c.poste}` : '',
+                   c.numero ? `N° ${c.numero}` : ''].filter(Boolean),
+        }
+      }
+      case 'cin': {
+        const e = await lireFiche(agent.id) as { cin?: string | null; cin_valide_jusqu_au?: string | null }
+        if (!e.cin) return { texte: `Pas de C.I.N. sur la fiche de ${agent.nom_prenom}.` }
+        const v = e.cin_valide_jusqu_au
+        const etat = v ? (v < jour ? ` — expirée depuis le ${formatDateFr(v)} !` : ` — valide jusqu’au ${formatDateFr(v)}`) : ' (date de validité non saisie)'
+        return { texte: `C.I.N. de ${agent.nom_prenom} : ${e.cin}${etat}.` }
+      }
+      case 'telephone': {
+        const e = await lireFiche(agent.id) as { telephone?: string | null }
+        return { texte: e.telephone ? `Téléphone de ${agent.nom_prenom} : ${e.telephone}.` : `Pas de téléphone sur la fiche de ${agent.nom_prenom}.` }
+      }
+      case 'embauche': {
+        const e = await lireFiche(agent.id) as { date_embauche?: string | null }
+        if (!e.date_embauche) return { texte: `Pas de date d’embauche sur la fiche de ${agent.nom_prenom}.` }
+        const [a1, m1, j1] = e.date_embauche.split('-').map(Number)
+        const [a2, m2, j2] = (agent.date_sortie ?? jour).split('-').map(Number)
+        let mois = (a2 - a1) * 12 + (m2 - m1) - (j2 < j1 ? 1 : 0)
+        if (mois < 0) mois = 0
+        const anc = [Math.floor(mois / 12) ? pluriel(Math.floor(mois / 12), 'an') : '', mois % 12 ? `${mois % 12} mois` : '']
+          .filter(Boolean).join(' et ') || 'moins d’un mois'
+        return { texte: `${agent.nom_prenom} : embauché le ${formatDateFr(e.date_embauche)} — ancienneté ${anc}${agent.date_sortie ? ` (sorti le ${formatDateFr(agent.date_sortie)})` : ''}.` }
+      }
+      case 'fiche':
+        aller(`employes?agent=${agent.id}`)
+        return { texte: `J’ouvre la fiche de ${agent.nom_prenom}.` }
+      case 'document':
+        aller(`documents?doc=${doc!.cle}&agent=${agent.id}`)
+        return { texte: `J’ouvre « ${doc!.libelle} » pour ${agent.nom_prenom}.` }
+      case 'pointer':
+        return {
+          texte: 'À confirmer :',
+          action: { genre: 'pointer', agent, date: i.date, lettre: i.lettre },
+          etat: 'attente',
+        }
+      case 'effacer': {
+        const { data, error } = await supabase.from('pointages').select('id, type_garde')
+          .eq('employee_id', agent.id).eq('pointed_on', i.date)
+        if (error) throw error
+        const pointages = (data ?? []) as { id: string; type_garde: string | null }[]
+        if (pointages.length === 0) return { texte: `Rien à effacer : la case de ${agent.nom_prenom} est vide le ${jourLisible(i.date)}.` }
+        return { texte: 'À confirmer :', action: { genre: 'effacer', agent, date: i.date, pointages }, etat: 'attente' }
+      }
+      default:
+        return aide()
+    }
+  }
+
+  async function nomsDesAgents(ids: string[]): Promise<Map<string, string>> {
+    const uniques = [...new Set(ids)]
+    if (uniques.length === 0) return new Map()
+    const { data } = await supabase.from('employees').select('id, nom_prenom').in('id', uniques.slice(0, 500))
+    return new Map(((data ?? []) as { id: string; nom_prenom: string }[]).map((e) => [e.id, e.nom_prenom]))
+  }
+
+  /** Le tableau du mois : une ligne par agent, une colonne par lettre, et les totaux. */
+  async function tableauDuMois(i: Extract<Intention, { genre: 'tableau' }>, site?: SiteResolu): Promise<Reponse> {
+    const s = site ? await trouverSite(site) : null
+    if (site && !s) return { texte: `Je ne trouve aucun site « ${site.nom} ».` }
+    const { debut, fin } = bornesMois(i.annee, i.mois)
+    const types = i.lettres.flatMap((l) => (l === 'X' ? LETTRES_TRAVAIL : [l]))
+    const lignes = await toutLire<{ employee_id: string; type_garde: string; employee: { nom_prenom: string } | null }>((de, a) => {
+      let q = supabase.from('pointages').select('employee_id, type_garde, employee:employees(nom_prenom)')
+        .eq('company_id', companyId).gte('pointed_on', debut).lte('pointed_on', fin)
+        .in('type_garde', types).neq('status', 'refused')
+      if (s) q = q.in('site_id', s.ids)
+      return q.order('employee_id').range(de, a)
+    })
+    const mois = moisLisible(i.annee, i.mois)
+    const ou = s ? ` — ${s.nom}` : ''
+    if (lignes.length === 0) {
+      return { texte: `Aucun ${i.lettres.map((l) => LIBELLE_LETTRE[l].toLowerCase()).join(', ')} en ${mois}${ou}.` }
+    }
+    const parAgent = new Map<string, { nom: string; n: Record<string, number> }>()
+    for (const p of lignes) {
+      const l = LETTRES_TRAVAIL.includes(p.type_garde) ? 'X' : p.type_garde
+      const a = parAgent.get(p.employee_id) ?? { nom: p.employee?.nom_prenom ?? '—', n: {} }
+      a.n[l] = (a.n[l] ?? 0) + 1
+      parAgent.set(p.employee_id, a)
+    }
+    const rang = [...parAgent.entries()].sort((a, b) => a[1].nom.localeCompare(b[1].nom, 'fr'))
+    const totaux = i.lettres.map((l) => rang.reduce((t, [, a]) => t + (a.n[l] ?? 0), 0))
+    return {
+      texte: `${i.lettres.map((l) => LIBELLE_LETTRE[l]).join(', ')} — ${mois}${ou} (${pluriel(rang.length, 'agent')}) :`,
+      tableau: {
+        colonnes: ['Agent', ...i.lettres.map((l) => `${LIBELLE_LETTRE[l]} (${l === 'AJ' ? 'A' : l})`)],
+        lignes: [...rang.map(([, a]) => [a.nom, ...i.lettres.map((l) => a.n[l] ?? 0)]), ['Total', ...totaux]],
+        ids: [...rang.map(([id]) => id), null],
+        total: true,
+        titre: `Tableau ${mois}${ou}`,
+      },
+    }
+  }
+
+  /** « Résume ce site » : effectif, absences du jour, fiches manquantes. */
+  async function resumerSite(site?: SiteResolu): Promise<Reponse> {
+    const s = site ? await trouverSite(site) : null
+    if (!s) return { texte: site ? `Je ne trouve aucun site « ${site.nom} ».` : 'Il me manque : le nom du site.' }
+    const [effectif, jourJ, fiches] = await Promise.all([
+      supabase.from('employees').select('id', { count: 'exact', head: true })
+        .eq('company_id', companyId).in('site_id', s.ids).eq('actif', true).is('archive_le', null),
+      supabase.from('pointages').select('type_garde').eq('company_id', companyId).eq('pointed_on', jour)
+        .in('site_id', s.ids).neq('status', 'refused').limit(2000),
+      peut(['validator', 'admin', 'rh'])
+        ? supabase.rpc('fiches_manquantes', { p_company: companyId, p_jour: jour })
+        : Promise.resolve({ data: null, error: null }),
+    ])
+    if (effectif.error) throw effectif.error
+    const n: Record<string, number> = {}
+    for (const p of (jourJ.data ?? []) as { type_garde: string | null }[]) {
+      const l = p.type_garde && LETTRES_TRAVAIL.includes(p.type_garde) ? 'X' : (p.type_garde ?? '')
+      n[l] = (n[l] ?? 0) + 1
+    }
+    const manquantes = fiches.error || !fiches.data ? null
+      : (fiches.data as { site_id: string }[]).filter((f) => s.ids.includes(f.site_id)).length
+    const pointes = (jourJ.data ?? []).length
+    return {
+      texte: `${s.nom} — ${jourLisible(jour)} :`,
+      lignes: [
+        `Effectif : ${pluriel(effectif.count ?? 0, 'agent actif', 'agents actifs')}`,
+        `Pointés aujourd’hui : ${pointes} (présents ${n.X ?? 0}, repos ${n.R ?? 0})`,
+        `Absents ${n.AJ ?? 0} · malades ${n.M ?? 0} · en congé ${n.C ?? 0}`,
+        ...(manquantes != null ? [`Fiches de superviseur manquantes aujourd’hui : ${manquantes}`] : []),
+      ],
+      choix: peut(['validator', 'admin', 'rh']) ? [{ libelle: `Tableau du mois de ${s.nom}`,
+        intention: { genre: 'tableau', lettres: ['AJ', 'M', 'C', 'R'], site: s.nom, annee: Number(jour.slice(0, 4)), mois: Number(jour.slice(5, 7)) } as Intention }] : undefined,
+    }
+  }
+
+  /** Deux mois (ou plus) côte à côte, avec un petit graphique. */
+  async function comparer(i: Extract<Intention, { genre: 'comparer' }>, site?: SiteResolu): Promise<Reponse> {
+    const s = site ? await trouverSite(site) : null
+    if (site && !s) return { texte: `Je ne trouve aucun site « ${site.nom} ».` }
+    const types = i.mesure === 'travail' ? LETTRES_TRAVAIL : [i.mesure]
+    const comptes = await Promise.all(i.periodes.map(async (p) => {
+      const { debut, fin } = bornesMois(p.annee, p.mois)
+      let q = supabase.from('pointages').select('id', { count: 'exact', head: true })
+        .eq('company_id', companyId).gte('pointed_on', debut).lte('pointed_on', fin)
+        .in('type_garde', types).neq('status', 'refused')
+      if (s) q = q.in('site_id', s.ids)
+      const { count, error } = await q
+      if (error) throw error
+      return count ?? 0
+    }))
+    const quoi = i.mesure === 'travail' ? 'Jours travaillés (X, XX, RT)' : `${LIBELLE_LETTRE[i.mesure]} (${i.mesure === 'AJ' ? 'A' : i.mesure})`
+    const barres = i.periodes.map((p, k) => ({ libelle: `${MOIS_FR[p.mois - 1].slice(0, 4)}. ${p.annee}`, valeur: comptes[k] }))
+    const a = comptes[comptes.length - 2] ?? 0
+    const b = comptes[comptes.length - 1] ?? 0
+    const ecart = b - a
+    return {
+      texte: `${quoi}${s ? ` — ${s.nom}` : ''} : ${i.periodes.map((p, k) => `${moisLisible(p.annee, p.mois)} ${comptes[k]}`).join(' · ')}`
+        + `${comptes.length >= 2 ? ` (${ecart === 0 ? 'pareil' : `${ecart > 0 ? '+' : ''}${ecart}${a ? `, ${ecart > 0 ? '+' : ''}${Math.round((ecart / a) * 100)} %` : ''}`}).` : '.'}`,
+      graphique: barres,
+    }
+  }
+
+  /** « Pourquoi Karim a 18 jours ? » : les lettres du mois, comptées, et leurs dates. */
+  async function expliquerJours(agent: Agent, annee: number, mois: number): Promise<Reponse> {
+    const { debut, fin } = bornesMois(annee, mois)
+    const [cases, total] = await Promise.all([
+      supabase.from('pointages').select('pointed_on, type_garde').eq('employee_id', agent.id)
+        .gte('pointed_on', debut).lte('pointed_on', fin).neq('status', 'refused').order('pointed_on'),
+      supabase.rpc('jours_du_mois', { p_company: agent.company_id, p_annee: annee, p_mois: mois }),
+    ])
+    if (cases.error) throw cases.error
+    const l = (cases.data ?? []) as { pointed_on: string; type_garde: string | null }[]
+    const m = moisLisible(annee, mois)
+    if (l.length === 0) return { texte: `Aucune case remplie pour ${agent.nom_prenom} en ${m}.` }
+    const parLettre = new Map<string, number[]>()
+    for (const c of l) {
+      const k = c.type_garde ?? '?'
+      parLettre.set(k, [...(parLettre.get(k) ?? []), Number(c.pointed_on.slice(8, 10))])
+    }
+    const ordre = ['X', 'XX', 'RT', 'X05', 'R', 'M', 'C', 'AJ']
+    const lettres = [...parLettre.keys()].sort((a, b) => (ordre.indexOf(a) + 99) % 99 - (ordre.indexOf(b) + 99) % 99)
+    const officiel = total.error ? null
+      : ((total.data ?? {}) as Record<string, { travailles: number }>)[agent.id]?.travailles ?? null
+    return {
+      texte: `${agent.nom_prenom} — les cases de ${m} :`,
+      lignes: [
+        ...lettres.map((k) => {
+          const libelle = (LIBELLE_LETTRE as Record<string, string>)[k] ?? k
+          return `${k === 'AJ' ? 'A' : k} (${libelle}) : ${parLettre.get(k)!.length} — le ${parLettre.get(k)!.join(', ')}`
+        }),
+        ...(officiel != null ? [`Jours travaillés retenus : ${officiel} (calcul de la base, jours_du_mois — le même que La Paie). La paie n’est pas recalculée ici.`] : []),
+      ],
+    }
+  }
+
+  /* ═══════ LES MESSAGES QUE L'ASSISTANT PREND L'INITIATIVE D'ÉCRIRE ═══════ */
+
+  /** Un agent pointé sur deux sites différents le même jour, ce mois-ci. */
+  async function chercherDoublonsDeSite() {
+    const debut = `${jour.slice(0, 8)}01`
+    const l = await toutLire<{ employee_id: string; site_id: string; pointed_on: string }>((de, a) =>
+      supabase.from('pointages').select('employee_id, site_id, pointed_on')
+        .eq('company_id', companyId).gte('pointed_on', debut).lte('pointed_on', jour)
+        .not('type_garde', 'is', null).neq('status', 'refused').order('pointed_on').range(de, a))
+    const parCase = new Map<string, Set<string>>()
+    for (const p of l) {
+      const k = `${p.employee_id}|${p.pointed_on}`
+      parCase.set(k, (parCase.get(k) ?? new Set()).add(p.site_id))
+    }
+    const doublons = [...parCase.entries()].filter(([, s]) => s.size > 1)
+      .map(([k, s]) => ({ employee_id: k.split('|')[0], date: k.split('|')[1], sites: [...s] }))
+    if (doublons.length === 0) return
+    const [noms, sites] = await Promise.all([
+      nomsDesAgents(doublons.map((d) => d.employee_id)),
+      supabase.from('sites').select('id, name').in('id', [...new Set(doublons.flatMap((d) => d.sites))]),
+    ])
+    const nomSite = new Map(((sites.data ?? []) as { id: string; name: string }[]).map((x) => [x.id, x.name]))
+    doublons.sort((a, b) => a.date.localeCompare(b.date))
+    ajouter('assistant', {
+      texte: `À vérifier : ${pluriel(doublons.length, 'case', 'cases')} où un agent est pointé sur deux sites le même jour, ce mois-ci :`,
+      tableau: {
+        colonnes: ['Agent', 'Jour', 'Sites'],
+        lignes: doublons.slice(0, 100).map((d) => [noms.get(d.employee_id) ?? '—', formatDateFr(d.date),
+                                                   d.sites.map((x) => nomSite.get(x) ?? '?').join(' + ')]),
+        ids: doublons.slice(0, 100).map((d) => d.employee_id),
+        titre: 'Deux sites le même jour',
+      },
+    })
+  }
+
+  /** Le point du matin : alertes, absents du jour, rappels, fiches manquantes. */
+  async function pointDuMatin() {
+    const [absents, fiches] = await Promise.all([
+      supabase.from('pointages').select('id', { count: 'exact', head: true })
+        .eq('company_id', companyId).eq('pointed_on', jour).eq('type_garde', 'AJ').neq('status', 'refused'),
+      peut(['validator', 'admin', 'rh'])
+        ? supabase.rpc('fiches_manquantes', { p_company: companyId, p_jour: jour })
+        : Promise.resolve({ data: null, error: null }),
+    ])
+    const dus = rappels.filter((r) => !r.fait && r.date <= jour).length
+    const lignes = [
+      ...(avecAlertes ? [`${pluriel((alertes.data ?? []).length, 'alerte')} dans la cloche`] : []),
+      ...(absents.error ? [] : [`${pluriel(absents.count ?? 0, 'absent')} marqué${(absents.count ?? 0) > 1 ? 's' : ''} aujourd’hui`]),
+      ...(opt.rappels ? [`${pluriel(dus, 'rappel')} pour aujourd’hui`] : []),
+      ...(fiches.error || !fiches.data ? [] : [`${pluriel((fiches.data as unknown[]).length, 'fiche de superviseur manquante', 'fiches de superviseur manquantes')}`]),
+    ]
+    ajouter('assistant', { texte: `Bonjour. Le point du ${jourLisible(jour)} :`, lignes })
+  }
+
+  /* ═══════ RÉPONDRE ═══════ */
+
+  function aller(route: string) {
+    naviguer(`/c/${companyId}/${route}`)
+    // Sur un téléphone, le panneau couvre l'écran : on le ferme.
+    if (window.innerWidth < 768) setOuvert(false)
+  }
+
+  async function repondre(i: Intention, agent?: Agent) {
+    setOccupe(true)
+    try {
+      const r = resoudreContexte(i, ctx, opt.ici)
+      ajouter('assistant', await traiter(r.intention, agent, r.site, r.agentId))
+    } catch (e) {
+      ajouter('assistant', { texte: `Je n’ai pas pu répondre : ${messageErreur(e as Error) || 'erreur inconnue'}.` })
+    } finally {
+      setOccupe(false)
+    }
+  }
+
+  function envoyer(texte: string) {
+    const t = texte.trim()
+    if (!t || occupe) return
+    setSaisie('')
+    ajouter('moi', { texte: t })
+    // LA SUITE (option) : « et le mois dernier ? » reprend la question d'avant.
+    const suite = opt.suite && derniere.current ? suivre(derniere.current, t, jour, optionsComprendre) : null
+    const i = suite ?? comprendre(t, jour, optionsComprendre)
+    if (!['inconnu', 'incomplet', 'aide'].includes(i.genre)) derniere.current = i
+    setHabitudes((h) => ({ ...h, [i.genre]: (h[i.genre] ?? 0) + 1 }))
+    void repondre(i)
+  }
+
+  /** Les cases telles qu'elles sont avant une action (option « Annuler »). */
+  async function casesAvant(agents: { id: string; nom_prenom: string }[], date: string): Promise<CaseAvant[]> {
+    if (!opt.annuler) return []
+    const { data, error } = await supabase.from('pointages').select('employee_id, type_garde')
+      .in('employee_id', agents.map((a) => a.id)).eq('pointed_on', date)
+    if (error) return []
+    const avant = new Map(((data ?? []) as { employee_id: string; type_garde: string | null }[]).map((p) => [p.employee_id, p.type_garde]))
+    return agents.map((a) => ({ employee_id: a.id, nom: a.nom_prenom, date, avant: avant.get(a.id) ?? null }))
+  }
+
+  async function confirmer(m: Message) {
+    const a = m.action
+    if (!a || m.etat !== 'attente') return
+    modifier(m.id, { etat: 'envoi' })
+    const rafraichir = () => {
+      for (const cle of ['pointages-des-annexes', 'site-week-pointages', 'site-pointages',
+                         'periode-du-mois', 'jours-du-mois']) {
+        void qc.invalidateQueries({ queryKey: [cle] })
+      }
+    }
+    try {
+      if (a.genre === 'pointer') {
+        const avant = await casesAvant([a.agent], a.date)
+        const { error } = await supabase.rpc('marquer_present', {
+          p_employee_id: a.agent.id, p_date: a.date, p_type: a.lettre,
+        })
+        if (error) throw error
+        if (avant.length) derniereAction.current = { libelle: `${a.agent.nom_prenom} en ${a.lettre} le ${jourLisible(a.date)}`, cases: avant }
+      } else if (a.genre === 'effacer') {
+        for (const p of a.pointages) {
+          const { error } = await supabase.rpc('supprimer_pointage', { p_pointage_id: p.id })
+          if (error) throw error
+        }
+        if (opt.annuler) {
+          derniereAction.current = {
+            libelle: `case de ${a.agent.nom_prenom} effacée le ${jourLisible(a.date)}`,
+            cases: [{ employee_id: a.agent.id, nom: a.agent.nom_prenom, date: a.date, avant: a.pointages[0]?.type_garde ?? null }],
+          }
+        }
+      } else if (a.genre === 'groupe' || a.genre === 'annuler') {
+        await confirmerPlusieurs(m, a)
+        rafraichir()
+        return
+      }
+      rafraichir()
+      modifier(m.id, { etat: 'fait' })
+      ajouter('assistant', { texte: a.genre === 'pointer'
+        ? `C’est fait : ${a.agent.nom_prenom} est en ${a.lettre} (${LIBELLE_LETTRE[a.lettre]}) le ${jourLisible(a.date)}.`
+        : `C’est fait : la case de ${a.agent.nom_prenom} du ${jourLisible(a.date)} est vide.` })
+    } catch (e) {
+      modifier(m.id, { etat: 'annule' })
+      ajouter('assistant', { texte: `La base a refusé : ${messageErreur(e as Error) || 'erreur inconnue'}` })
+    }
+  }
+
+  /** Tout un site, ou l'annulation : une case après l'autre, arrêt au premier refus. */
+  async function confirmerPlusieurs(m: Message, a: Extract<Action, { genre: 'groupe' | 'annuler' }>) {
+    const cases = a.genre === 'groupe'
+      ? a.agents.map((x) => ({ employee_id: x.id, nom: x.nom_prenom, date: a.date, lettre: a.lettre as string | null }))
+      : a.cases.map((c) => ({ employee_id: c.employee_id, nom: c.nom, date: c.date, lettre: c.avant }))
+    const avant = a.genre === 'groupe' ? await casesAvant(a.agents, a.date) : []
+    let faits = 0
+    let refus: string | null = null
+    for (const c of cases) {
+      let error: unknown = null
+      if (c.lettre) {
+        ({ error } = await supabase.rpc('marquer_present', { p_employee_id: c.employee_id, p_date: c.date, p_type: c.lettre }))
+      } else {
+        // La case était vide : on retire ce que l'assistant y a posé.
+        const r = await supabase.from('pointages').select('id').eq('employee_id', c.employee_id).eq('pointed_on', c.date)
+        error = r.error
+        for (const p of (r.data ?? []) as { id: string }[]) {
+          if (error) break
+          ;({ error } = await supabase.rpc('supprimer_pointage', { p_pointage_id: p.id }))
+        }
+      }
+      if (error) { refus = `${c.nom} : ${messageErreur(error as Error) || 'refusé'}`; break }
+      faits++
+    }
+    modifier(m.id, { etat: faits > 0 ? 'fait' : 'annule' })
+    if (a.genre === 'groupe' && avant.length && faits > 0) {
+      derniereAction.current = { libelle: `${a.site} en ${a.lettre} le ${jourLisible(a.date)}`, cases: avant.slice(0, faits) }
+    }
+    if (a.genre === 'annuler' && faits === cases.length) derniereAction.current = null
+    const quoi = a.genre === 'groupe' ? `${faits} case${faits > 1 ? 's' : ''} sur ${cases.length} en ${a.lettre}` : `${faits} case${faits > 1 ? 's' : ''} sur ${cases.length} remise${faits > 1 ? 's' : ''} comme avant`
+    ajouter('assistant', { texte: refus ? `${quoi}. Arrêt au premier refus de la base — ${refus}` : `C’est fait : ${quoi}.` })
+  }
+
+  function marquerRappelFait(id: string) {
+    setRappels((l) => l.map((r) => (r.id === id ? { ...r, fait: true } : r)))
+    ajouter('assistant', { texte: 'Rappel marqué comme fait.' })
+  }
+
+  function basculerFavori(texte: string) {
+    setFavoris((l) => (l.includes(texte) ? l.filter((x) => x !== texte) : [...l, texte].slice(-12)))
+  }
+
+  /* ── LES SUGGESTIONS : celles de l'écran ouvert d'abord (option). ── */
+  const generales = ordonnerSuggestions(
+    (estAdministrateur(role) ? SUGGESTIONS_ADMIN : SUGGESTIONS_AUTRES).filter((s) => {
+      const i = comprendre(s, jour)
+      if (i.genre === 'ouvrir') return peut(ECRANS.find((x) => x.cle === i.ecran)!.roles)
+      if (i.genre === 'alertes') return avecAlertes
+      return true
+    }),
+    habitudes, jour,
+  )
+  const deLEcran = (() => {
+    if (!opt.suggestions || !page) return []
+    const seg = page.segment
+    if ((seg === 'validation' || seg === 'pointage') && ctx.sites?.length) {
+      return ['Qui est absent ici aujourd’hui ?', 'Tableau des absents de ce site',
+              opt.resume ? 'Résume ce site' : 'Qui travaille ici ?']
+    }
+    if (seg === 'employes' && ctx.agent) {
+      return ['Fin de contrat de cet agent', 'C.I.N. de cet agent',
+              opt.expliquer ? 'Pourquoi cet agent a ces jours ce mois ?' : 'Jours de cet agent ce mois']
+    }
+    if (seg === 'employes') return ['Qui est sorti ce mois ?', 'Contrats qui finissent ce mois', 'Combien d’agents actifs ?']
+    if (seg === 'paie') return ['Contrats qui finissent ce mois', 'Qui est sorti ce mois ?', 'Ouvre les bulletins']
+    if (seg === 'demandes' || seg === 'conges') return ['Demandes en attente', 'Qui est en congé aujourd’hui ?', 'Qui est en congé demain ?']
+    if (seg === 'sites') return ['Qui est absent aujourd’hui ?', 'Qui est malade aujourd’hui ?', 'Combien d’agents actifs ?']
+    if (seg === 'validation') return ['Qui est absent aujourd’hui ?', 'Tableau des absents du mois', 'Demandes en attente']
+    return []
+  })()
+  const suggestions = [...deLEcran, ...generales.filter((s) => !deLEcran.includes(s))].slice(0, deLEcran.length ? 6 : 5)
+  const ecran = decrireEcran()
+
+  function soumettre(e: FormEvent) {
+    e.preventDefault()
+    envoyer(saisie)
+  }
+
+  const ouvrirFiche = opt.noms && peut(ECRANS.find((x) => x.cle === 'employes')!.roles)
+    ? (id: string) => aller(`employes?agent=${id}`) : undefined
+
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="assistant-bouton"
+        onClick={() => setOuvert((v) => !v)}
+        title={opt.raccourci ? 'Assistant (Ctrl + Espace)' : 'Assistant'}
+        aria-label={nonLus > 0 ? `Assistant : ${nonLus} message(s) non lu(s)` : 'Assistant'}
+        aria-expanded={ouvert}
+        className="fixed right-4 bottom-20 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg ring-1 ring-black/10 transition hover:bg-emerald-700 md:bottom-6 print:hidden"
+      >
+        {ouvert ? (
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" strokeLinejoin="round" />
+            <path d="M8.5 11h.01M12 11h.01M15.5 11h.01" strokeWidth="2.6" strokeLinecap="round" />
+          </svg>
+        )}
+        {nonLus > 0 && !ouvert && (
+          <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold text-white">
+            {nonLus > 9 ? '9+' : nonLus}
+          </span>
+        )}
+      </button>
+
+      {ouvert && (
+        <div
+          data-testid="assistant-panneau"
+          role="dialog"
+          aria-label="Assistant"
+          className="fixed right-4 bottom-36 z-40 flex h-[min(600px,70vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:bottom-20 print:hidden"
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-900 px-4 py-3 text-white">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Assistant</p>
+              <p className="text-[11px] text-slate-400">Ne connaît que Pointage · rien ne sort du serveur</p>
+              {ecran && (
+                <p data-testid="assistant-ecran" className="truncate text-[11px] text-emerald-300" title={ecran}>
+                  Vous êtes sur : {ecran}
+                </p>
+              )}
+            </div>
+            <button type="button" onClick={() => setOuvert(false)} aria-label="Fermer"
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+
+          {opt.favoris && favoris.length > 0 && (
+            <div data-testid="assistant-favoris" className="flex gap-1.5 overflow-x-auto border-b border-slate-100 bg-amber-50/60 px-3 py-1.5">
+              {favoris.map((f) => (
+                <button key={f} type="button" onClick={() => envoyer(f)} disabled={occupe}
+                  className="flex-none rounded-full border border-amber-300 bg-white px-2.5 py-0.5 text-xs text-amber-800 hover:bg-amber-100 disabled:opacity-50">
+                  ★ {f}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div ref={fil} className="flex-1 space-y-2 overflow-y-auto bg-slate-50 px-3 py-3">
+            {messages.length === 0 && (
+              <p className="rounded-xl bg-white px-3 py-2 text-sm text-slate-600 shadow-sm">
+                Bonjour. Posez une question sur Pointage, ou demandez d’ouvrir un écran. Tapez « aide » pour la liste.
+              </p>
+            )}
+            {messages.map((m) => (
+              <div key={m.id} className={`group flex items-start gap-1 ${m.de === 'moi' ? 'justify-end' : 'justify-start'}`}>
+                {m.de === 'moi' && opt.favoris && (
+                  <button type="button" onClick={() => basculerFavori(m.texte)}
+                    title={favoris.includes(m.texte) ? 'Retirer des favoris' : 'Garder cette question en favori'}
+                    aria-label={favoris.includes(m.texte) ? 'Retirer des favoris' : 'Ajouter aux favoris'}
+                    className={`mt-1.5 text-sm ${favoris.includes(m.texte) ? 'text-amber-500' : 'text-slate-300 opacity-0 group-hover:opacity-100 focus:opacity-100'}`}>
+                    ★
+                  </button>
+                )}
+                <div
+                  {...(m.montant ? { 'data-montant': '' } : {})}
+                  className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${
+                    m.de === 'moi' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-800 shadow-sm'}`}
+                >
+                  <p className="whitespace-pre-line">
+                    {anime === m.id ? <TexteAnime texte={m.texte} /> : m.texte}
+                  </p>
+                  {m.lignes && (
+                    <ul className="mt-1 space-y-0.5 text-[13px] text-slate-600">
+                      {m.lignes.map((l, k) => <li key={k}>• {l}</li>)}
+                    </ul>
+                  )}
+                  {m.tableau && (m.tableau.liste && !opt.tableaux ? (
+                    <ul className="mt-1 space-y-0.5 text-[13px] text-slate-600">
+                      {m.tableau.lignes.map((l, k) => {
+                        const id = m.tableau!.ids?.[k]
+                        return (
+                          <li key={k}>• {id && ouvrirFiche ? (
+                            <button type="button" onClick={() => ouvrirFiche(id)}
+                              className="text-emerald-700 underline decoration-emerald-300 underline-offset-2 hover:text-emerald-900">
+                              {l[0]}
+                            </button>
+                          ) : l[0]}{l.length > 1 ? ` — ${l.slice(1).join(' · ')}` : ''}</li>
+                        )
+                      })}
+                    </ul>
+                  ) : (
+                    <TableauAssistant tableau={m.tableau} excel={opt.tableaux} onAgent={ouvrirFiche} />
+                  ))}
+                  {m.graphique && <GraphiqueBarres barres={m.graphique} />}
+                  {m.agentLien && (
+                    <button type="button" onClick={() => aller(`employes?agent=${m.agentLien!.id}`)}
+                      className="mt-1.5 text-[12px] font-medium text-emerald-700 underline decoration-emerald-300 underline-offset-2 hover:text-emerald-900">
+                      Fiche de {m.agentLien.nom} →
+                    </button>
+                  )}
+                  {m.choix && (
+                    <div className="mt-2 flex flex-col gap-1">
+                      {m.choix.map((c, k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          disabled={occupe}
+                          onClick={() => {
+                            if (c.rappel) marquerRappelFait(c.rappel)
+                            else if (c.lien) aller(c.lien)
+                            else if (c.intention) {
+                              ajouter('moi', { texte: c.agent?.nom_prenom ?? c.libelle })
+                              void repondre(c.intention, c.agent)
+                            }
+                          }}
+                          className="rounded-lg border border-slate-200 px-2 py-1.5 text-left text-[13px] text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 disabled:opacity-50"
+                        >
+                          {c.libelle}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {m.action && <CarteAction m={m} onConfirmer={() => void confirmer(m)}
+                                             onAnnuler={() => modifier(m.id, { etat: 'annule' })} />}
+                </div>
+              </div>
+            ))}
+            {occupe && <p className="px-1 text-xs text-slate-400">…</p>}
+          </div>
+
+          <div className="flex gap-1.5 overflow-x-auto border-t border-slate-100 px-3 pt-2">
+            {suggestions.map((s) => (
+              <button key={s} type="button" onClick={() => envoyer(s)} disabled={occupe}
+                className="flex-none rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50">
+                {s}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={soumettre} className="flex gap-2 p-3">
+            <input
+              ref={champ}
+              value={saisie}
+              onChange={(e) => setSaisie(e.target.value)}
+              placeholder="Votre question…"
+              aria-label="Votre question"
+              className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+            />
+            {opt.voix && <AssistantVoix onTexte={envoyer} desactive={occupe} />}
+            <button type="submit" disabled={occupe || !saisie.trim()}
+              className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+              Envoyer
+            </button>
+          </form>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** La réponse qui s'écrit au fil de l'eau (option), en moins de deux secondes. */
+function TexteAnime({ texte }: { texte: string }) {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    const duree = Math.min(1500, Math.max(300, texte.length * 12))
+    const debut = performance.now()
+    let raf = 0
+    const pas = (t: number) => {
+      const k = Math.min(1, (t - debut) / duree)
+      setN(Math.ceil(k * texte.length))
+      if (k < 1) raf = requestAnimationFrame(pas)
+    }
+    raf = requestAnimationFrame(pas)
+    return () => cancelAnimationFrame(raf)
+  }, [texte])
+  return <>{texte.slice(0, n)}</>
+}
+
+/** La carte d'une action : tout ce qui sera écrit, puis Confirmer / Annuler. */
+function CarteAction({ m, onConfirmer, onAnnuler }:
+  { m: Message; onConfirmer: () => void; onAnnuler: () => void }) {
+  const a = m.action!
+  const lignes: [string, string][] = a.genre === 'pointer' || a.genre === 'effacer' ? [
+    ['Agent', a.agent.nom_prenom],
+    ['C.I.N.', a.agent.cin ?? '—'],
+    ['Site', a.agent.site?.name ?? '—'],
+    ['Date', jourLisible(a.date)],
+    a.genre === 'pointer'
+      ? ['Lettre', `${a.lettre} — ${LIBELLE_LETTRE[a.lettre]}`]
+      : ['Effacer', a.pointages.map((p) => p.type_garde ?? '?').join(', ')],
+  ] : a.genre === 'groupe' ? [
+    ['Site', a.site],
+    ['Date', jourLisible(a.date)],
+    ['Lettre', `${a.lettre} — ${LIBELLE_LETTRE[a.lettre]}`],
+    ['Agents', `${a.agents.length}`],
+  ] : [
+    ['Annuler', a.libelle],
+    ['Cases', `${a.cases.length}`],
+  ]
+  const detail = a.genre === 'groupe' ? a.agents.map((x) => x.nom_prenom)
+    : a.genre === 'annuler' ? a.cases.map((c) => `${c.nom} — ${formatDateFr(c.date)} : ${c.avant ?? 'vide'}`) : null
+  return (
+    <div data-testid="assistant-confirmation" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
+        {lignes.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-slate-500">{k}</dt>
+            <dd className="font-medium text-slate-800">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {detail && (
+        <ul className="mt-1.5 max-h-32 overflow-y-auto rounded-lg bg-white/70 px-2 py-1 text-[12px] text-slate-700">
+          {detail.map((d, k) => <li key={k}>• {d}</li>)}
+        </ul>
+      )}
+      {m.etat === 'attente' || m.etat === 'envoi' ? (
+        <div className="mt-2 flex gap-2">
+          <button type="button" onClick={onConfirmer} disabled={m.etat === 'envoi'}
+            className="flex-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+            {m.etat === 'envoi' ? 'Envoi…' : 'Confirmer'}
+          </button>
+          <button type="button" onClick={onAnnuler} disabled={m.etat === 'envoi'}
+            className="flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+            Annuler
+          </button>
+        </div>
+      ) : (
+        <p className="mt-1.5 text-xs text-slate-500">{m.etat === 'fait' ? 'Fait.' : 'Annulé.'}</p>
+      )}
+    </div>
+  )
+}

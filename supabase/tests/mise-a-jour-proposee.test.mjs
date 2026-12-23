@@ -1,10 +1,13 @@
 /**
- * LA MISE À JOUR PROPOSÉE, JAMAIS IMPOSÉE (22 décembre 2026).
+ * LA MISE À JOUR OBLIGATOIRE (23 décembre 2026, remplace la règle
+ * « proposée, jamais imposée » du 22).
  *
- * Le site ne se recharge plus tout seul (service worker en « prompt »),
- * un avis en bas à gauche propose « Mettre à jour » ; l'application de
- * bureau fait de même pour son enveloppe ; seules les 1.0.0 / 1.0.1 restent
- * arrêtées.
+ * Nouvelle version du site : la saisie est gardée (événement
+ * « pointage-avant-maj », écouté par le brouillon de la fiche), PUIS une
+ * fenêtre au milieu, impossible à fermer, annonce « Mise à jour
+ * obligatoire » avec un seul bouton « Mettre à jour ». L'enveloppe de
+ * bureau garde son propre avis ; seules les 1.0.0 / 1.0.1 restent arrêtées.
+ * (Le nom du fichier est resté.)
  *
  *   node supabase/tests/mise-a-jour-proposee.test.mjs
  */
@@ -31,14 +34,32 @@ vrai('seules les 1.0.0 / 1.0.1 sont arrêtées', main.includes("bureau === 'obso
 const veille = lire('src/lib/miseAJourSite.ts')
 vrai('l\'avis vient de onNeedRefresh (vraie nouvelle version)', /onNeedRefresh\(\)\s*{\s*signalerDisponible\(\)/.test(veille))
 vrai('vérification régulière', veille.includes('enregistrement.update()') && veille.includes('setInterval'))
-vrai('« Plus tard » revient au bout de 30 min', veille.includes('30 * 60 * 1000'))
+vrai('vérification au retour sur la fenêtre', veille.includes('visibilitychange'))
+vrai('plus de « Plus tard »', !/plusTard|DELAI_PLUS_TARD|revoirApresPlusTard/.test(veille))
+const signaler = veille.slice(veille.indexOf('export function signalerDisponible'))
+vrai('le travail est gardé AVANT la fenêtre',
+  signaler.indexOf('dispatchEvent(new Event(EVENEMENT_AVANT_MAJ))') > 0
+  && signaler.indexOf('dispatchEvent(new Event(EVENEMENT_AVANT_MAJ))') < signaler.indexOf("etat = 'disponible'"))
+vrai('événement « pointage-avant-maj »', veille.includes("EVENEMENT_AVANT_MAJ = 'pointage-avant-maj'"))
+vrai('essai à l\'écran en développement seulement', /if \(import\.meta\.env\.DEV\)[\s\S]*__essaiMiseAJour/.test(veille))
 const avis = lire('src/components/AvisMiseAJour.tsx')
-vrai('avis en bas à gauche', avis.includes('left-4') && !/\bright-\d/.test(avis))
+vrai('fenêtre au milieu, plein écran', avis.includes('fixed inset-0') && avis.includes('items-center justify-center'))
+vrai('au-dessus de tout', /z-\[2147483\d+\]/.test(avis))
+vrai('plus en bas à gauche', !avis.includes('left-4') && !avis.includes('bottom-20'))
+vrai('fenêtre bloquante', avis.includes('role="alertdialog"') && avis.includes('aria-modal="true"'))
 vrai('rien sans nouvelle version', avis.includes("if (etat === 'rien') return null"))
-vrai('bouton « Mettre à jour »', avis.includes('Mettre à jour'))
-vrai('bouton « Plus tard »', avis.includes('Plus tard'))
+vrai('titre « Mise à jour obligatoire »', avis.includes('Mise à jour obligatoire'))
+vrai('dit que le travail est enregistré', avis.includes('Votre travail a été enregistré'))
+vrai('bouton « Mettre à jour »', avis.includes('Mettre à jour') && avis.includes('mettreAJour()'))
+vrai('« Mise à jour en cours… » après le clic', avis.includes('Mise à jour en cours…'))
+vrai('pas de « Plus tard »', !avis.includes('Plus tard') && !avis.includes('plusTard'))
+const brouillon = lire('src/lib/brouillon.ts')
+vrai('le brouillon écoute l\'événement', brouillon.includes('addEventListener(EVENEMENT_AVANT_MAJ'))
+vrai('gardé même option éteinte, marqué « maj »', brouillon.includes('maj: true'))
+vrai('rendu même option éteinte', brouillon.includes('if (!actif && !garde?.maj) return'))
 const arabe = lire('src/lib/arabe.ts')
-vrai('titre traduit en arabe', arabe.includes('"Une mise à jour est disponible":'))
+vrai('titre traduit en arabe', arabe.includes('"Mise à jour obligatoire":'))
+vrai('texte traduit en arabe', arabe.includes('"Une nouvelle version de Pointage est en ligne. Votre travail a été enregistré.'))
 
 // --- L'enveloppe de bureau (bandeau.js, dans une page factice) -----------
 const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' })

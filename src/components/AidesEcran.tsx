@@ -1,50 +1,15 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
-import { EVENEMENT_ENREGISTRE } from '../lib/supabase'
 import { useOptions } from '../lib/options'
 
 /**
- * TROIS PETITES AIDES DE L'ÉCRAN (troisième liste, BLOC 121) :
- *   - « Enregistré il y a 2 s » après chaque écriture ;
+ * PETITES AIDES DE L'ÉCRAN (troisième liste, BLOC 121) :
  *   - le panneau « Nouveautés », une fois après la mise à jour ;
  *   - la visite guidée, à la première connexion d'un compte.
  * Chacune a son interrupteur ; éteinte, elle ne montre rien.
+ *
+ * « Enregistré il y a 2 s » est retiré (23 déc. 2026, BLOC 123) : AYOUB le
+ * trouvait gênant. L'enregistrement reste instantané, en silence.
  */
-
-/* ───────────── « Enregistré » visible ───────────── */
-
-function depuis(ms: number) {
-  const s = Math.round(ms / 1000)
-  if (s < 3) return 'à l’instant'
-  if (s < 60) return `il y a ${s} s`
-  return `il y a ${Math.floor(s / 60)} min`
-}
-
-export function EnregistreVisible({ actif }: { actif: boolean }) {
-  const [quand, setQuand] = useState<number | null>(null)
-  const [, setTic] = useState(0)
-  useEffect(() => {
-    if (!actif) return
-    const noter = () => setQuand(Date.now())
-    window.addEventListener(EVENEMENT_ENREGISTRE, noter)
-    return () => window.removeEventListener(EVENEMENT_ENREGISTRE, noter)
-  }, [actif])
-  useEffect(() => {
-    if (!actif || quand === null) return
-    const t = setInterval(() => setTic((n) => n + 1), 1000)
-    return () => clearInterval(t)
-  }, [actif, quand])
-  // Au bout de deux minutes, le petit texte s'en va.
-  if (!actif || quand === null || Date.now() - quand > 120_000) return null
-  return (
-    <div data-testid="enregistre-visible"
-      className="enregistre-visible pointer-events-none fixed right-4 top-16 z-30 flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-xs font-medium text-emerald-700 shadow-sm ring-1 ring-emerald-200 md:top-3 print:hidden">
-      <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="currentColor">
-        <path d="M16.7 5.3a1 1 0 0 1 0 1.4l-8 8a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.4L8 12.6l7.3-7.3a1 1 0 0 1 1.4 0z" />
-      </svg>
-      Enregistré {depuis(Date.now() - quand)}
-    </div>
-  )
-}
 
 /* ───────────── Panneau « Nouveautés » ───────────── */
 
@@ -66,7 +31,6 @@ const NOUVEAUTES: { option: string; titre: string; texte: string }[] = [
   { option: 'opt_deplacer_sites', titre: 'Déplacer entre sites', texte: 'Dans la vue kanban, glissez un agent vers une autre annexe.' },
   { option: 'opt_graphiques_interactifs', titre: 'Graphiques interactifs', texte: 'Dans Analytics, cliquez sur une barre pour voir les agents.' },
   { option: 'opt_masquer_montants', titre: 'Masquer les montants', texte: 'Le bouton œil dans La Paie.' },
-  { option: 'opt_enregistre_visible', titre: '« Enregistré » visible', texte: 'Un petit texte en haut confirme chaque enregistrement.' },
   { option: 'opt_alerte_quitter', titre: 'Alerte avant de quitter', texte: 'Un message si la fiche employé n’est pas enregistrée.' },
   { option: 'opt_chargement_moderne', titre: 'Chargement moderne', texte: 'Une animation pendant qu’une page se charge.' },
   { option: 'opt_noms_menu', titre: 'Noms au survol du menu', texte: 'Menu réduit : le nom de chaque section au survol.' },

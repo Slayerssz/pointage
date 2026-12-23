@@ -1,10 +1,16 @@
 import { useSyncExternalStore } from 'react'
-import { abonner, lireEtat, mettreAJour, plusTard } from '../lib/miseAJourSite'
+import { abonner, lireEtat, mettreAJour } from '../lib/miseAJourSite'
 
 /**
- * L'avis « Une mise à jour est disponible », en bas à gauche (voir
+ * La fenêtre « Mise à jour obligatoire », au milieu de l'écran (voir
  * lib/miseAJourSite.ts). Rien ne s'affiche tant qu'il n'y a pas de
- * nouvelle version. Il ne bloque rien : on continue à travailler dessous.
+ * nouvelle version. Quand elle est là, elle couvre tout et ne se ferme
+ * pas : le seul bouton redémarre Pointage sur la nouvelle version. La
+ * saisie en cours a été gardée juste avant qu'elle apparaisse.
+ *
+ * Son id n'est plus « pointage-maj-site » : l'avis de l'enveloppe de
+ * bureau (bandeau.js) se posait au-dessus de cet id, ce qui n'a plus de
+ * sens pour une fenêtre plein écran ; il reste donc dans son coin.
  */
 export default function AvisMiseAJour() {
   const etat = useSyncExternalStore(abonner, lireEtat, lireEtat)
@@ -12,42 +18,38 @@ export default function AvisMiseAJour() {
   const enCours = etat === 'en-cours'
   return (
     <div
-      id="pointage-maj-site"
-      role="status"
-      aria-live="polite"
+      id="pointage-maj-obligatoire"
       dir="ltr"
-      className="avis-maj fixed bottom-20 left-4 z-[60] w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl border border-emerald-400/40 bg-slate-900 ring-1 ring-black/20 p-4 text-slate-100 shadow-2xl md:bottom-5 md:left-5"
+      className="fixed inset-0 z-[2147483001] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
     >
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-emerald-500/15">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="pointage-maj-titre"
+        className="avis-maj w-[400px] max-w-full rounded-2xl border border-emerald-400/40 bg-slate-900 p-6 text-center text-slate-100 shadow-2xl ring-1 ring-black/20"
+      >
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"
+            className={enCours ? 'animate-spin' : undefined}>
             <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4" fill="none" stroke="#34d399"
               strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[14.5px] font-semibold leading-snug">
-            {enCours ? 'Mise à jour en cours…' : 'Une mise à jour est disponible'}
-          </p>
-          <p className="mt-1 text-[13px] leading-snug text-slate-400">
-            {enCours
-              ? 'Pointage redémarre dans un instant.'
-              : 'Enregistrez votre saisie en cours, puis cliquez sur « Mettre à jour ». Pointage redémarre avec la dernière version.'}
-          </p>
-        </div>
-      </div>
-      {!enCours && (
-        <div className="mt-3 flex justify-end gap-1.5">
-          <button type="button" onClick={plusTard}
-            className="rounded-lg px-3 py-2 text-[13px] font-semibold text-slate-400 hover:bg-slate-800 hover:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
-            Plus tard
-          </button>
-          <button type="button" onClick={() => { void mettreAJour() }}
-            className="rounded-lg bg-emerald-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-emerald-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400">
+        <p id="pointage-maj-titre" className="mt-4 text-[17px] font-semibold leading-snug">
+          {enCours ? 'Mise à jour en cours…' : 'Mise à jour obligatoire'}
+        </p>
+        <p className="mt-2 text-[13.5px] leading-snug text-slate-400">
+          {enCours
+            ? 'Pointage redémarre dans un instant.'
+            : 'Une nouvelle version de Pointage est en ligne. Votre travail a été enregistré. Cliquez sur « Mettre à jour » : Pointage redémarre avec la nouvelle version.'}
+        </p>
+        {!enCours && (
+          <button type="button" autoFocus onClick={() => { void mettreAJour() }}
+            className="mt-5 w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-[14px] font-semibold text-white hover:bg-emerald-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400">
             Mettre à jour
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

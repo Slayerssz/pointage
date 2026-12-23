@@ -12,8 +12,9 @@ import App from './App'
 import BureauObsolete from './components/BureauObsolete'
 import { etatBureau, type FenetreBureau } from './lib/versionBureau'
 
-// Nouvelle version en ligne : proposée par un avis en bas à gauche,
-// jamais imposée (voir lib/miseAJourSite.ts).
+// Nouvelle version en ligne : la saisie est gardée, puis la fenêtre
+// « Mise à jour obligatoire » s'affiche au milieu (23 déc. 2026, voir
+// lib/miseAJourSite.ts).
 demarrerVeille()
 
 // Les réglages du poste AVANT le premier rendu : sans cela l'écran
@@ -36,7 +37,8 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {/* Seules les 1.0.0 et 1.0.1, qui ne savent pas se mettre à jour,
         sont encore arrêtées. Depuis le 22 décembre, aucune version 1.0.2
-        ou plus n'est plus bloquée : sa mise à jour lui est proposée. */}
+        ou plus n'est plus bloquée par ici : depuis le 23 décembre, les
+        nouveautés du site lui arrivent par la mise à jour obligatoire. */}
     {bureau === 'obsolete'
       ? <BureauObsolete etat={bureau} />
       : <><App /><AvisMiseAJour /></>}

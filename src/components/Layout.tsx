@@ -16,7 +16,7 @@ import { usePeutPointer, useSociete } from '../lib/queries'
 import { estAdministrateur, estAuDessus } from '../lib/roles'
 import GardeFou from './GardeFou'
 import Assistant from './Assistant'
-import { BulleMenu, EnregistreVisible, Nouveautes, VisiteGuidee } from './AidesEcran'
+import { BulleMenu, Nouveautes, VisiteGuidee } from './AidesEcran'
 import { useSynchroInstantanee } from '../lib/synchro'
 import { Spinner } from './ui'
 import type { UserRole } from '../lib/types'
@@ -307,7 +307,6 @@ export default function Layout() {
     else delete document.documentElement.dataset.chargement
   }, [chargementModerne])
   const nomsMenu = useOption('opt_noms_menu')
-  const enregistreVisible = useOption('opt_enregistre_visible')
   const nouveautes = useOption('opt_nouveautes')
   const visiteGuidee = useOption('opt_visite_guidee')
   const [bulle, setBulle] = useState<{ texte: string; top: number } | null>(null)
@@ -619,7 +618,6 @@ export default function Layout() {
       <main className={`nl-main min-w-0 flex-1 px-4 pb-24 pt-18 md:px-8 md:pb-10 md:pt-8 transition-[margin] duration-200 ${
         replie ? 'md:ml-[4.5rem]' : 'md:ml-60'
       }`}>
-        <EnregistreVisible actif={enregistreVisible} />
         {nouveauLook && (
           <BarreHaut
             societe={company?.name}

@@ -12,6 +12,7 @@ import { estAdministrateur } from '../../lib/roles'
 import { useSites, useSitesPrincipaux, useSociete } from '../../lib/queries'
 import RecusEspecePrint from '../../components/RecusEspecePrint'
 import EtatRemplacantsPrint from '../../components/EtatRemplacantsPrint'
+import ChoixAvantImpression from '../../components/ChoixAvantImpression'
 
 /**
  * LES REMPLAÇANTS.
@@ -68,7 +69,7 @@ export default function RemplacantsPage() {
   const [depuisEmploye, setDepuisEmploye] = useState(false)
   const [fiche, setFiche] = useState<Remplacant | null | 'nouveau'>(null)
   const [deplie, setDeplie] = useState<string | null>(null)
-  const [aImprimer, setAImprimer] = useState<'recus' | 'etat' | null>(null)
+  const [aImprimer, setAImprimer] = useState<'choix-recus' | 'recus' | 'etat' | null>(null)
   const [aTitulariser, setATitulariser] = useState<Remplacant | null>(null)
   const { companyId } = useParams()
   const { data: societe } = useSociete(companyId)
@@ -138,8 +139,14 @@ export default function RemplacantsPage() {
       matricule: p.matricule,
       site_nom: [...new Set(p.par_societe.map((x) => x.societe))].join(' · ') || null,
       site_principal_nom: null,
+      // Tous payés en espèces : pas d'avertissement « sans R.I.B. ».
+      mode_reglement: 'Espèces',
       net_a_payer: Number(p.montant),
     })), [paie])
+  /* LES REÇUS À ÉCARTER (23 déc. 2026, demande d'AYOUB) : comme l'ordre de
+     virement de La Paie, on décoche avant d'imprimer ceux qui ne doivent
+     pas sortir. Tous cochés au départ ; rien n'est modifié ailleurs. */
+  const [recusChoisis, setRecusChoisis] = useState<typeof recus>([])
 
   const totalMois = (paie ?? []).reduce((s, p) => s + Number(p.montant), 0)
   const joursMois = (paie ?? []).reduce((s, p) => s + Number(p.jours), 0)
@@ -155,9 +162,17 @@ export default function RemplacantsPage() {
           onClose={() => setAImprimer(null)}
         />
       )}
+      {aImprimer === 'choix-recus' && (
+        <ChoixAvantImpression
+          titre={`Reçus d’espèces — ${MOIS_FR[mois - 1]} ${annee}`}
+          lignes={recus}
+          onClose={() => setAImprimer(null)}
+          onValider={(choisies) => { setRecusChoisis(choisies); setAImprimer('recus') }}
+        />
+      )}
       {aImprimer === 'recus' && (
         <RecusEspecePrint
-          lignes={recus}
+          lignes={recusChoisis}
           entreprise={societe?.name ?? ''}
           annee={annee}
           mois={mois}
@@ -226,7 +241,7 @@ export default function RemplacantsPage() {
           État du mois
         </button>
         <button
-          onClick={() => setAImprimer('recus')}
+          onClick={() => setAImprimer('choix-recus')}
           disabled={(paie ?? []).length === 0}
           title="Un talon à signer par remplaçant, pour l'argent remis en main propre"
           className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"

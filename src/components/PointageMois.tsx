@@ -21,6 +21,7 @@ import { EmptyState, ErrorNote, Spinner } from './ui'
 import { useOption } from '../lib/options'
 import { CarteSurvol, usePhotosListe } from './PhotosListe'
 import { cleRecherche } from '../lib/verifications'
+import { usePublierContexte } from '../lib/contexteEcran'
 import {
   dansUnChamp, empiler, estCtrlZ, etapesAnnulation, faireGeste, type Geste,
 } from '../lib/annulerPointage'
@@ -285,6 +286,13 @@ export default function PointageMois({
     )
     return aJour?.annexes ?? annexes
   }, [ouvrables, principalId, annexes])
+
+  // L'assistant sait quel site et quel mois la grille montre (« ici », « ce mois »).
+  const annexeVue = annexeChoisie ? annexesVues.find((a) => a.id === annexeChoisie) : undefined
+  usePublierContexte({
+    sites: (annexeVue ? [annexeVue] : annexesVues).map((a) => ({ id: a.id, nom: a.name })),
+    titreSite: annexeVue?.name ?? titre, annee, mois,
+  })
 
   const idsAnnexes = annexesVues.map((a) => a.id)
   const employes = useEmployesDesAnnexes(idsAnnexes, true, {

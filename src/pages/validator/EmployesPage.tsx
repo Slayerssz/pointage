@@ -14,6 +14,7 @@ import { useEtatMemorise } from '../../lib/memoire'
 import { CarteSurvol, MiniPhoto, usePhotosListe } from '../../components/PhotosListe'
 import { useClavierFiche } from '../../lib/clavierFiche'
 import { useAlerteQuitter } from '../../lib/alerteQuitter'
+import { usePublierContexte } from '../../lib/contexteEcran'
 import { useColonnesTableau } from '../../lib/colonnesTableau'
 import { MenuColonnes, PoigneeColonne } from '../../components/ColonnesTableau'
 import { ListeCinPrint, RapportACorrigerPrint } from '../../components/RapportsEmployes'
@@ -217,6 +218,9 @@ export default function EmployesPage() {
 
   const [editing, setEditing] = useState<Employee | null>(null)
   const [adding, setAdding] = useState(false)
+  // L'assistant sait quelle fiche est ouverte (« cet agent », « lui »).
+  const ficheOuverte = editing ?? apercu
+  usePublierContexte(ficheOuverte ? { agent: { id: ficheOuverte.id, nom: ficheOuverte.nom_prenom } } : null)
 
   useEffect(() => {
     const t = setTimeout(() => {
