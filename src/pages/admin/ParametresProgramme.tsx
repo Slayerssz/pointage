@@ -69,6 +69,9 @@ export default function ParametresProgramme() {
   const liste3 = ORDRE_LISTE_3
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
+  const assistant = ORDRE_ASSISTANT
+    .map((cle) => toutes.find((r) => r.cle === cle))
+    .filter((r): r is Reglage => Boolean(r))
 
   const listeOptions = (groupe: Reglage[]) => (
         <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
@@ -225,6 +228,20 @@ export default function ParametresProgramme() {
           {listeOptions(liste3)}
         </div>
       )}
+
+      {assistant.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-base font-semibold text-slate-900">L’assistant (23 décembre 2026)</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Ce que l’assistant sait faire en plus. Il reste réservé aux administrateurs tant que
+            « Assistant ouvert à tous les utilisateurs » est éteint, et rien ne sort du serveur.
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            {`${assistant.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${assistant.length}.`}
+          </p>
+          {listeOptions(assistant)}
+        </div>
+      )}
     </div>
   )
 }
@@ -252,7 +269,6 @@ const ORDRE_LISTE_3 = [
   'opt_synchro_instantanee',
   'opt_chargement_moderne',
   'opt_noms_menu',
-  'opt_enregistre_visible',
   'opt_nouveautes',
   'opt_visite_guidee',
   'opt_calendrier_mois',
@@ -270,6 +286,32 @@ const ORDRE_LISTE_3 = [
   'opt_fete_cloture',
   'opt_assistant',
   'opt_assistant_tous',
+]
+
+/** BLOC 122 — les 22 idées de l'assistant, dans l'ordre de la liste d'AYOUB. */
+const ORDRE_ASSISTANT = [
+  'opt_asst_ici',
+  'opt_asst_suggestions',
+  'opt_asst_suite',
+  'opt_asst_darija',
+  'opt_asst_voix',
+  'opt_asst_actions_groupees',
+  'opt_asst_resume_site',
+  'opt_asst_comparaisons',
+  'opt_asst_tableaux',
+  'opt_asst_noms_cliquables',
+  'opt_asst_documents',
+  'opt_asst_recherche_floue',
+  'opt_asst_explications',
+  'opt_asst_rappels',
+  'opt_asst_annuler',
+  'opt_asst_raccourci',
+  'opt_asst_favoris',
+  'opt_asst_anomalies',
+  'opt_asst_point_matin',
+  'opt_asst_aide_logiciel',
+  'opt_asst_historique',
+  'opt_asst_animation',
 ]
 
 /** Un interrupteur : un clic l'allume ou l'éteint, et il le dit. */
