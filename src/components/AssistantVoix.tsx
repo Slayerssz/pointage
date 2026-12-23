@@ -40,27 +40,29 @@ function constructeur(): ConstructeurReconnaissance | null {
   return C
 }
 
-export default function AssistantVoix({ onTexte, desactive }: { onTexte: (t: string) => void; desactive?: boolean }) {
-  const [dispo, setDispo] = useState(false)
+export default function AssistantVoix({ onTexte, desactive, onRefus }: {
+  onTexte: (t: string) => void; desactive?: boolean; onRefus?: (t: string) => void
+}) {
   const [ecoute, setEcoute] = useState(false)
   const reco = useRef<Reconnaissance | null>(null)
+  useEffect(() => () => reco.current?.stop(), [])
 
-  useEffect(() => {
-    const C = constructeur()
-    if (!C) return
-    let fini = false
-    C.available!({ langs: ['fr-FR'], processLocally: true })
-      .then((r) => { if (!fini) setDispo(r === 'available') })
-      .catch(() => { /* pas de dictée */ })
-    return () => { fini = true; reco.current?.stop() }
-  }, [])
+  // Le bouton ne paraît que si le navigateur connaît le mode « sur
+  // l'appareil ». La vérification du modèle installé (available) ne se
+  // fait QU'AU CLIC : lancée à l'ouverture de l'assistant, elle a fait
+  // tomber l'onglet d'un navigateur d'essai (23 déc. 2026).
+  if (!constructeur()) return null
 
-  if (!dispo) return null
-
-  function basculer() {
+  async function basculer() {
     if (ecoute) { reco.current?.stop(); return }
     const C = constructeur()
     if (!C) return
+    let etat = 'unavailable'
+    try { etat = await C.available!({ langs: ['fr-FR'], processLocally: true }) } catch { /* indisponible */ }
+    if (etat !== 'available') {
+      onRefus?.('La dictée n’est pas disponible sur cet ordinateur : il ne sait pas reconnaître la voix sans l’envoyer à un service extérieur.')
+      return
+    }
     const r = new C()
     r.lang = 'fr-FR'
     r.processLocally = true
@@ -78,7 +80,7 @@ export default function AssistantVoix({ onTexte, desactive }: { onTexte: (t: str
   }
 
   return (
-    <button type="button" onClick={basculer} disabled={desactive}
+    <button type="button" onClick={() => { void basculer() }} disabled={desactive}
       title={ecoute ? 'J’écoute… (cliquer pour arrêter)' : 'Dicter (reconnaissance sur cet appareil, rien n’est envoyé)'}
       aria-label={ecoute ? 'Arrêter la dictée' : 'Dicter la question'}
       className={`rounded-xl border px-2.5 py-2 text-sm disabled:opacity-50 ${

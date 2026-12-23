@@ -1230,7 +1230,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         title={opt.raccourci ? 'Assistant (Ctrl + Espace)' : 'Assistant'}
         aria-label={nonLus > 0 ? `Assistant : ${nonLus} message(s) non lu(s)` : 'Assistant'}
         aria-expanded={ouvert}
-        className="fixed right-4 bottom-20 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg ring-1 ring-black/10 transition hover:bg-emerald-700 md:bottom-6 print:hidden"
+        className="fixed right-4 bottom-20 z-[55] flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg ring-1 ring-black/10 transition hover:bg-emerald-700 md:bottom-6 print:hidden"
       >
         {ouvert ? (
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
@@ -1254,7 +1254,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
           data-testid="assistant-panneau"
           role="dialog"
           aria-label="Assistant"
-          className="fixed right-4 bottom-36 z-40 flex h-[min(600px,70vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:bottom-20 print:hidden"
+          className="fixed right-4 bottom-36 z-[55] flex h-[min(600px,70vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:bottom-20 print:hidden"
         >
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-900 px-4 py-3 text-white">
             <div className="min-w-0">
@@ -1385,7 +1385,8 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
               aria-label="Votre question"
               className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
             />
-            {opt.voix && <AssistantVoix onTexte={envoyer} desactive={occupe} />}
+            {opt.voix && <AssistantVoix onTexte={envoyer} desactive={occupe}
+              onRefus={(t) => ajouter('assistant', { texte: t })} />}
             <button type="submit" disabled={occupe || !saisie.trim()}
               className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
               Envoyer
