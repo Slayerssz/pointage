@@ -68,15 +68,28 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
   const [ouverte, setOuverte] = useState<string | null>(null)
 
   const leJour = jour || aujourdhui || ''
+  /* TOUT LE MOIS D'UN COUP (option, liste 2) : les fiches du mois
+     choisi, au lieu de jour par jour. Éteinte, rien ne change. */
+  const optionMois = useOption('opt_fiches_sup_mois')
+  const [periode, setPeriode] = useParamUrl('per', 'jour')
+  const [moisChoisi, setMois] = useParamUrl('m')
+  const parMois = optionMois && periode === 'mois' && vue === 'file'
+  const leMois = moisChoisi || leJour.slice(0, 7)
+  const finMois = leMois ? new Date(Date.UTC(Number(leMois.slice(0, 4)), Number(leMois.slice(5, 7)), 0))
+    .toISOString().slice(0, 10) : ''
 
   const fiches = useQuery({
-    queryKey: ['fiches-a-verifier', companyId, leJour, statut],
+    queryKey: ['fiches-a-verifier', companyId, parMois ? leMois : leJour, statut],
     enabled: Boolean(companyId && leJour),
     refetchInterval: 60_000,
     queryFn: async (): Promise<FicheListe[]> => {
-      const { data, error } = await supabase.rpc('fiches_a_verifier', {
-        p_company: companyId, p_jour: leJour, p_statut: statut || null,
-      })
+      const { data, error } = parMois
+        ? await supabase.rpc('fiches_a_verifier_periode', {
+            p_company: companyId, p_du: `${leMois}-01`, p_au: finMois, p_statut: statut || null,
+          })
+        : await supabase.rpc('fiches_a_verifier', {
+            p_company: companyId, p_jour: leJour, p_statut: statut || null,
+          })
       if (error) throw error
       return (data ?? []) as FicheListe[]
     },
@@ -87,11 +100,11 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
      bloqué : c'est une information pour le bureau. */
   const optionPosition = useOption('opt_pointage_position')
   const positions = useQuery({
-    queryKey: ['positions-des-fiches', companyId, leJour],
+    queryKey: ['positions-des-fiches', companyId, parMois ? leMois : leJour],
     enabled: Boolean(optionPosition && companyId && leJour),
     queryFn: async () => {
       const { data, error } = await supabase.rpc('positions_des_fiches', {
-        p_company: companyId, p_du: leJour, p_au: leJour,
+        p_company: companyId, p_du: parMois ? `${leMois}-01` : leJour, p_au: parMois ? finMois : leJour,
       })
       if (error) throw error
       const m = new Map<string, { distance_m: number | null; loin: boolean }>()
@@ -155,12 +168,36 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
       </div>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <input
-          type="date"
-          value={leJour}
-          onChange={(e) => setJour(e.target.value)}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-        />
+        {optionMois && vue === 'file' && (
+          <div className="flex overflow-hidden rounded-lg border border-slate-300">
+            {([['jour', 'Par jour'], ['mois', 'Tout le mois']] as const).map(([v, l]) => (
+              <button
+                key={v}
+                onClick={() => setPeriode(v)}
+                className={`px-3 py-2 text-sm font-medium ${
+                  (parMois ? 'mois' : 'jour') === v ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600'
+                }`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        )}
+        {parMois ? (
+          <input
+            type="month"
+            value={leMois}
+            onChange={(e) => setMois(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        ) : (
+          <input
+            type="date"
+            value={leJour}
+            onChange={(e) => setJour(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        )}
         <div className="flex overflow-hidden rounded-lg border border-slate-300">
           {([['file', 'À vérifier'], ['manquantes', 'Fiches manquantes']] as const)
             .map(([v, l]) => (
@@ -226,7 +263,7 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
           {fiches.isLoading && <Spinner label="Chargement…" />}
           {fiches.error && <ErrorNote>{messageErreur(fiches.error as Error)}</ErrorNote>}
           {(fiches.data ?? []).length === 0 && !fiches.isLoading && (
-            <EmptyState>Aucune fiche dans cet état ce jour-là.</EmptyState>
+            <EmptyState>Aucune fiche dans cet état {parMois ? 'ce mois-là' : 'ce jour-là'}.</EmptyState>
           )}
 
           <ul className="space-y-3">

@@ -2,7 +2,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
 import { ErrorNote, Spinner } from '../../components/ui'
-import { CLE_OPTIONS } from '../../lib/options'
+import { useState } from 'react'
+import { CLE_OPTIONS, useOption } from '../../lib/options'
 
 /**
  * LES RÉGLAGES DU LOGICIEL LUI-MÊME.
@@ -30,6 +31,10 @@ interface Reglage {
 
 export default function ParametresProgramme() {
   const qc = useQueryClient()
+  // RANGÉS PAR CATÉGORIES (option, liste 2) : chaque option sous sa
+  // famille, avec une recherche. Éteinte, l'écran est celui d'avant.
+  const parCategories = useOption('opt_parametres_categories')
+  const [cherche, setCherche] = useState('')
 
   const liste = useQuery({
     queryKey: ['parametres-programme'],
@@ -178,6 +183,40 @@ export default function ParametresProgramme() {
         ))}
       </ul>
 
+      {parCategories && (() => {
+        const opts = toutes.filter((r) => r.cle.startsWith('opt_'))
+        const mot = sansAccents(cherche.trim())
+        const vues = opts.filter((r) => !mot || sansAccents(`${r.libelle} ${r.aide}`).includes(mot))
+        return (
+          <div className="mt-8">
+            <input
+              value={cherche}
+              onChange={(e) => setCherche(e.target.value)}
+              placeholder="Chercher un réglage…"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            {CATEGORIES.map(([titre]) => {
+              const groupe = vues.filter((r) => categorieDe(r.cle) === titre)
+              if (groupe.length === 0) return null
+              return (
+                <div key={titre} className="mt-6">
+                  <h2 className="text-base font-semibold text-slate-900">{titre}</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {`${groupe.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${
+                      groupe.filter((r) => r.genre === 'oui_non').length}`}
+                  </p>
+                  {listeOptions(groupe)}
+                </div>
+              )
+            })}
+            {vues.length === 0 && (
+              <p className="mt-4 text-sm text-slate-500">Aucun réglage ne correspond à « {cherche} ».</p>
+            )}
+          </div>
+        )
+      })()}
+
+      {!parCategories && <>
       {/* ── LES OPTIONS DE CONFORT ── */}
       <div className="mt-8">
         <h2 className="text-base font-semibold text-slate-900">Options de confort</h2>
@@ -242,8 +281,44 @@ export default function ParametresProgramme() {
           {listeOptions(assistant)}
         </div>
       )}
+      </>}
     </div>
   )
+}
+
+const sansAccents = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** LES CATÉGORIES (liste 2). Une option absente de toutes tombe dans « Autres ». */
+const CATEGORIES: [string, string[]][] = [
+  ['Affichage et menu', ['opt_nouveau_look', 'opt_chargement_moderne', 'opt_noms_menu',
+    'opt_menu_categories', 'opt_parametres_categories', 'opt_nouveautes', 'opt_visite_guidee',
+    'opt_arabe_complet', 'opt_fete_cloture', 'opt_aujourdhui', 'opt_ligne_colonne', 'opt_compteur',
+    'opt_graphiques_interactifs']],
+  ['Pointage', ['opt_impression_periode', 'opt_pointage_position', 'opt_position_distance',
+    'opt_remplacement_absent', 'opt_pointage_hors_ligne', 'opt_annuler_pointage',
+    'opt_calendrier_mois', 'opt_zoom_grille', 'opt_selection_cases', 'opt_fiches_sup_mois']],
+  ['Sites et annexes', ['opt_fin_marche', 'opt_sites_favoris', 'opt_deplacer_sites', 'opt_annexe_tous']],
+  ['Paie', ['opt_resume_cloture', 'opt_sauvegarde_mois', 'opt_ecarts_paie', 'opt_masquer_montants',
+    'opt_paie_photos', 'opt_paie_colonnes']],
+  ['Employés et remplaçants', ['opt_cin_validite', 'opt_fiche_historique', 'opt_brouillon_fiche',
+    'opt_son_fiche', 'opt_photos_listes', 'opt_photo_deposer', 'opt_alerte_quitter',
+    'opt_rapport_a_corriger', 'opt_liste_cin', 'opt_colonnes_largeur', 'opt_colonnes_choix',
+    'opt_remplacants_photos']],
+  ['Saisie et vérifications', ['opt_rib_verifie', 'opt_telephone_verifie', 'opt_cnss_verifie',
+    'opt_cin_format', 'opt_noms_nettoyes', 'opt_dates_rapides', 'opt_entree_suivant',
+    'opt_telephone_espace', 'opt_carte_survol', 'opt_champ_manquant']],
+  ['Recherche et raccourcis', ['opt_recherche_rapide', 'opt_recherche_tolerante',
+    'opt_filtres_memorises', 'opt_ctrl_s', 'opt_echap_ferme']],
+  ['Alertes, journal et données', ['opt_alertes', 'opt_journal_admin', 'opt_corbeille',
+    'opt_synchro_instantanee']],
+  ['Assistant', ['opt_assistant', 'opt_assistant_tous']],
+  ['Autres', []],
+]
+
+/** La catégorie d'une option : les « opt_asst_ » vont avec l'assistant. */
+function categorieDe(cle: string): string {
+  if (cle.startsWith('opt_asst_')) return 'Assistant'
+  return CATEGORIES.find(([, c]) => c.includes(cle))?.[0] ?? 'Autres'
 }
 
 /** L'ordre dans lequel les options ont été décidées. */

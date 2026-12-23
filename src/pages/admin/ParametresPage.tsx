@@ -13,6 +13,7 @@ import BaremeIgr from '../../components/BaremeIgr'
 import { AgentsAutomatises, Automatisations } from './AutomatisationPointage'
 import ParametresProgramme from './ParametresProgramme'
 import ReglagesPage from '../ReglagesPage'
+import { useOption } from '../../lib/options'
 
 /**
  * LES PARAMÈTRES.
@@ -42,6 +43,14 @@ const ONGLETS = [
 
 type Onglet = (typeof ONGLETS)[number]['cle']
 
+/** Les onglets rangés par catégories (option, liste 2). */
+const CATEGORIES_ONGLETS: [string, Onglet[]][] = [
+  ['Pointage', ['raccourcis', 'programmes']],
+  ['Paie', ['paie']],
+  ['Accès', ['permissions', 'postes']],
+  ['Logiciel', ['reglages', 'programme']],
+]
+
 export default function ParametresPage() {
   const { profile } = useAuth()
   /* La fenêtre ouverte vit dans l'adresse : « /reglages » y mène
@@ -49,6 +58,7 @@ export default function ParametresPage() {
   const [vue, setVue] = useParamUrl('vue', 'raccourcis')
   const onglet = (ONGLETS.some((o) => o.cle === vue) ? vue : 'raccourcis') as Onglet
   const setOnglet = (o: Onglet) => setVue(o)
+  const parCategories = useOption('opt_parametres_categories')
 
   if (!estAdministrateur(profile?.role)) {
     return (
@@ -70,6 +80,30 @@ export default function ParametresPage() {
         </p>
       </div>
 
+      {parCategories ? (
+        <div className="mb-5 flex flex-wrap gap-x-6 gap-y-3 border-b border-slate-200 pb-1">
+          {CATEGORIES_ONGLETS.map(([titre, cles]) => (
+            <div key={titre}>
+              <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{titre}</p>
+              <div className="flex flex-wrap gap-1">
+                {cles.map((cle) => (
+                  <button
+                    key={cle}
+                    onClick={() => setOnglet(cle)}
+                    className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition ${
+                      onglet === cle
+                        ? 'border-emerald-600 text-emerald-700'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {ONGLETS.find((o) => o.cle === cle)?.titre}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
       <div className="mb-5 flex flex-wrap gap-1 border-b border-slate-200">
         {ONGLETS.map((o) => (
           <button
@@ -85,6 +119,7 @@ export default function ParametresPage() {
           </button>
         ))}
       </div>
+      )}
 
       {/* Chaque onglet dans son garde-fou : une panne de l'un ne vide
           pas l'écran des autres. */}
