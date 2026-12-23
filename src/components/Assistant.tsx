@@ -1,7 +1,9 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useOption } from '../lib/options'
 import { useAuth } from '../contexts/AuthContext'
 import { estAdministrateur } from '../lib/roles'
+import { supabase } from '../lib/supabase'
+import { empreintePoste } from '../lib/poste'
 
 /**
  * L'ASSISTANT INTÉGRÉ (option « Assistant intégré »).
@@ -23,6 +25,14 @@ export default function Assistant({ companyId }: { companyId?: string }) {
   const actif = useOption('opt_assistant')
   const tous = useOption('opt_assistant_tous')
   const { profile } = useAuth()
+  // IDÉE 103 : chaque poste dit sa version, une fois, quand le navigateur est au repos.
+  const versions = useOption('opt_asst_postes_a_jour')
+  useEffect(() => {
+    if (!versions || !profile) return
+    const dire = () => { void supabase.rpc('noter_version_poste', { p_empreinte: empreintePoste(), p_version: __VERSION_APP__ }).then(() => { /* rien */ }) }
+    const w = window as Window & { requestIdleCallback?: (f: () => void) => number }
+    if (w.requestIdleCallback) w.requestIdleCallback(dire); else window.setTimeout(dire, 3000)
+  }, [versions, profile])
   if (!actif || !companyId || !profile) return null
   if (!estAdministrateur(profile.role) && !tous) return null
   return (

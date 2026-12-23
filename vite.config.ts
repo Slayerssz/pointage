@@ -5,6 +5,12 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // La version de ce poste, pour l'assistant (« quels postes ne sont pas à jour ? ») :
+  // le commit chez Vercel, sinon le jour de la construction.
+  define: {
+    __VERSION_APP__: JSON.stringify((process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7)
+      || new Date().toISOString().slice(0, 10)),
+  },
   plugins: [
     react(),
     tailwindcss(),

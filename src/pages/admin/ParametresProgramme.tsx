@@ -74,9 +74,12 @@ export default function ParametresProgramme() {
   const liste3 = ORDRE_LISTE_3
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
-  const assistant = ORDRE_ASSISTANT
-    .map((cle) => toutes.find((r) => r.cle === cle))
-    .filter((r): r is Reglage => Boolean(r))
+  const assistant = [
+    ...ORDRE_ASSISTANT.map((cle) => toutes.find((r) => r.cle === cle)).filter((r): r is Reglage => Boolean(r)),
+    // BLOC 130 — les 119 idées : « Assistant N : … », dans l'ordre de la liste.
+    ...toutes.filter((r) => /^Assistant \d+ :/.test(r.libelle ?? ''))
+      .sort((x, y) => Number(/\d+/.exec(x.libelle)![0]) - Number(/\d+/.exec(y.libelle)![0])),
+  ]
 
   const listeOptions = (groupe: Reglage[]) => (
         <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">

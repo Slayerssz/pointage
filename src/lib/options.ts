@@ -110,6 +110,8 @@ export type CleOption =
   | 'opt_fiches_sup_mois'
   | 'opt_menu_categories'
   | 'opt_annexe_tous'
+  // Les 119 idées de l'assistant (23 déc. 2026, BLOC 130) : lues ensemble par lib/assistantIdees.ts.
+  | 'opt_asst_postes_a_jour'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 

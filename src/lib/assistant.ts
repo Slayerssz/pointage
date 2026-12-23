@@ -265,7 +265,7 @@ const MOIS: [number, string[]][] = [
   [11, ['novembre', 'nov', 'november']], [12, ['decembre', 'dec', 'december']],
 ]
 
-function moisDuMot(mot: string): number | null {
+export function moisDuMot(mot: string): number | null {
   // Une seule faute pardonnée : « feries » ne doit pas devenir « fevrier ».
   for (const [n, noms] of MOIS) {
     if (noms.some((c) => mot === c || (c.length >= 5 && distance(mot, c) <= 1))) return n
@@ -290,7 +290,7 @@ const JOURS_NOMMES: Record<string, number> = {
  * (le prochain, aujourd'hui compris ; « lundi dernier » : le précédent).
  * Rien trouvé : date nulle.
  */
-function lireJour(mots: string[], aujourdhui: string, numeroSeul: boolean) {
+export function lireJour(mots: string[], aujourdhui: string, numeroSeul: boolean) {
   const [an, mo] = aujourdhui.split('-').map(Number)
   const pris = new Set<number>()
   for (let i = 0; i < mots.length; i++) {
@@ -334,7 +334,7 @@ function lireJour(mots: string[], aujourdhui: string, numeroSeul: boolean) {
  * jours travaillés (`passe`), un mois nommé qui n'est pas encore venu
  * est celui de l'an dernier.
  */
-function lireMois(mots: string[], aujourdhui: string, passe: boolean): { annee: number; mois: number; moisPar: MoisPar } {
+export function lireMois(mots: string[], aujourdhui: string, passe: boolean): { annee: number; mois: number; moisPar: MoisPar } {
   const [an, mo] = aujourdhui.split('-').map(Number)
   const t = ` ${mots.join(' ')} `
   const decale = (n: number) => {
@@ -426,12 +426,12 @@ const LETTRES: [Lettre, string[]][] = [
   ['C', ['conge', 'conges', 'vacances', 'leave', 'c']],
   ['R', ['repos', 'rest', 'r']],
 ]
-const LETTRES_LONGUES = LETTRES.flatMap(([, noms]) => noms.filter((n) => n.length > 3))
+export const LETTRES_LONGUES = LETTRES.flatMap(([, noms]) => noms.filter((n) => n.length > 3))
 /** Des mots qui ressemblent à une lettre à deux fautes près, et n'en sont pas. */
 const PAS_LETTRE = new Set(['agents', 'agent', 'agence', 'agences', 'agente', 'presse', 'reposer'])
 
 /** Les mots qui ne sont jamais un nom. Les particules des noms (el, ben, ait…) n'y sont pas. */
-const VIDES = new Set([
+export const VIDES = new Set([
   'le', 'la', 'les', 'l', 'un', 'une', 'des', 'de', 'du', 'd', 'au', 'aux', 'a', 'en', 'est', 'et',
   'pour', 'par', 'sur', 'dans', 'ce', 'cet', 'cette', 'ces', 'mon', 'ma', 'mes', 'son', 'sa', 'ses',
   'quel', 'quelle', 'quels', 'quelles', 'qui', 'que', 'quoi', 'combien', 'comment', 'il', 'elle',
@@ -447,7 +447,7 @@ const VIDES = new Set([
 ])
 
 /** Les mots restés après avoir retiré ceux qui ont servi : c'est le nom. */
-function reste(mots: string[], pris: Set<number>, retirer: string[][] = []): string {
+export function reste(mots: string[], pris: Set<number>, retirer: string[][] = []): string {
   return mots
     .filter((m, i) => !pris.has(i) && !VIDES.has(m) && !/^\d+$/.test(m)
       && !retirer.some((liste) => proche(m, liste)) && moisDuMot(m) == null)
@@ -455,7 +455,7 @@ function reste(mots: string[], pris: Set<number>, retirer: string[][] = []): str
 }
 
 /** La lettre demandée et le mot qui la porte (null s'il n'y en a pas). */
-function lireLettre(mots: string[], pris: Set<number>, action: boolean) {
+export function lireLettre(mots: string[], pris: Set<number>, action: boolean) {
   const t = ` ${mots.join(' ')} `
   // Les lettres en deux mots d'abord.
   const doubles: [Lettre, RegExp, string[]][] = [
@@ -500,7 +500,7 @@ function lireLettres(mots: string[], pris: Set<number>): Lettre[] {
  * qui finit le nom (« en », « pour », une date…). « ce site », « ici » :
  * ICI. Rien : undefined. Les mots pris sont ajoutés à `pris`.
  */
-function lireSite(mots: string[], pris: Set<number>): string | undefined {
+export function lireSite(mots: string[], pris: Set<number>): string | undefined {
   const i = mots.findIndex((m, k) => !pris.has(k) && ['site', 'annexe', 'chantier'].includes(m))
   const ici = mots.indexOf('ici')
   if (i < 0) {
@@ -532,7 +532,7 @@ function lireEcran(mots: string[]): string | null {
   return null
 }
 
-const contient = (mots: string[], cles: string[]) => mots.some((m) => proche(m, cles))
+export const contient = (mots: string[], cles: string[]) => mots.some((m) => proche(m, cles))
 
 /**
  * Le grand dictionnaire (lib/assistantLexique.ts), chargé par le panneau
@@ -545,7 +545,7 @@ export interface Lexique {
 }
 
 /** La phrase, découpée, passée par le grand dictionnaire et la darija si les options sont allumées. */
-function decouper(texte: string, o: OptionsComprendre = {}): string[] {
+export function decouper(texte: string, o: OptionsComprendre = {}): string[] {
   let mots = normaliser(texte).split(' ').filter(Boolean)
   if (o.tout && o.lexique) mots = o.lexique.elargir(mots)
   return o.darija || o.tout ? traduireDarija(mots) : mots

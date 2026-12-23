@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { useOption } from '../lib/options'
+import { useOption, useOptions } from '../lib/options'
 import { aLeDroit, estAdministrateur } from '../lib/roles'
 import { clausesRecherche } from '../lib/verifications'
 import { jourDeCasablancaLocal } from '../lib/fileHorsLigne'
@@ -22,6 +22,14 @@ import {
 import { PROCEDURES, trouverProcedure } from '../lib/assistantAide'
 import { GraphiqueBarres, TableauAssistant, type Barre, type Tableau } from './AssistantTableau'
 import AssistantVoix from './AssistantVoix'
+import {
+  EXEMPLES_IDEES, IDEES, appliquerSurnoms, casesDuTableau, comprendrePlus, datesLibres, ideesActives, languesMelangees, lireUneCase, marquerSites,
+  raccourcir, regleLisible, tombeLe, type Plus, type Regle,
+} from '../lib/assistantIdees'
+import {
+  enLectureSeule, partageEcrire, preparerCases, questionsDuJour, recus, traiterPlus,
+  type ActionP, type EnvPlus, type Preferences, type ReponseP,
+} from '../lib/assistantPlus'
 
 /**
  * L'ASSISTANT INTÉGRÉ — LE PANNEAU (chargé à la demande par Assistant.tsx).
@@ -66,6 +74,8 @@ type Action =
   | { genre: 'effacer'; agent: Agent; date: string; pointages: { id: string; type_garde: string | null }[] }
   | { genre: 'groupe'; agents: { id: string; nom_prenom: string }[]; date: string; lettre: Lettre; site: string }
   | { genre: 'annuler'; libelle: string; cases: CaseAvant[] }
+  /** Les 119 idées : une action décrite case par case (lib/assistantPlus.ts). */
+  | ActionP
 
 interface Choix {
   libelle: string
@@ -78,6 +88,8 @@ interface Choix {
   question?: string
   /** La phrase pas comprise que cette question remplace : retenue (option « Habitudes »). */
   apprendre?: string
+  /** Un geste fait au clic (idées) : ouvrir un document, régler un droit… */
+  faire?: () => Promise<ReponseP>
 }
 
 interface Message {
@@ -97,6 +109,21 @@ interface Message {
   agentLien?: { id: string; nom: string }
   /** Les tâches proposées (option « Tâches ») : une carte chacune, avec ses boutons. */
   taches?: Tache[]
+  /* ── Les 119 idées ── */
+  chiffre?: { valeur: string; legende: string }
+  source?: { libelle: string; lien?: string }
+  brouillon?: string
+  etapes?: { texte: string; fait?: boolean; lien?: string }[]
+  groupe?: { ids: string[]; libelle: string }
+  /** Le garde-fou (24) et le détail case par case (52) d'une carte d'action. */
+  avertissements?: string[]
+  details?: string[]
+  /** La question qui a donné cette réponse (avis, signalement, hors connexion). */
+  question?: string
+  avis?: 'plus' | 'moins'
+  signale?: boolean
+  /** La réponse entière quand elle a été raccourcie (57). */
+  complet?: { lignes?: string[]; tableau?: Tableau }
 }
 
 type Reponse = Omit<Message, 'id' | 'de' | 'quand'>
@@ -108,6 +135,7 @@ interface Memoire {
   habitudes: Record<string, number>
   rappels?: Rappel[]
   favoris?: string[]
+  preferences?: Preferences
 }
 
 const COLONNES_AGENT = 'id, nom_prenom, cin, matricule, company_id, site_id, date_sortie, site:sites(name)'
@@ -192,8 +220,28 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     habitudes: useOption('opt_asst_habitudes'),
   }
 
+  // Les 119 idées (BLOC 130) : un seul objet d'options, lu une fois.
+  const { data: lesOptions } = useOptions()
+  const actives = useMemo(() => ideesActives(lesOptions), [lesOptions])
+  const a = (n: number) => actives.has(n)
+  const a_ = a
+
   const [ouvert, setOuvert] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
+  const [prefs, setPrefs] = useState<Preferences>({})
+  const [peutAgir, setPeutAgir] = useState(true)
+  const [grand, setGrand] = useState(false)
+  /** La dernière liste d'agents (114) et le dernier agent cité (115). */
+  const dernierGroupe = useRef<{ ids: string[]; libelle: string } | null>(null)
+  const dernierAgent = useRef<{ id: string; nom: string } | null>(null)
+  /** Les réponses de la minute (54), par question. */
+  const cache = useRef(new Map<string, { r: Reponse; quand: number }>())
+  /** La phrase qui attend un nom (77). */
+  const enAttente = useRef<string | null>(null)
+  /** La visite d'avant (86), lue au chargement. */
+  const visitePrecedente = useRef<string | undefined>(undefined)
+  const photoRef = useRef<HTMLInputElement>(null)
+  const tableurRef = useRef<HTMLInputElement>(null)
   const [habitudes, setHabitudes] = useState<Record<string, number>>({})
   const [rappels, setRappels] = useState<Rappel[]>([])
   const [favoris, setFavoris] = useState<string[]>([])
@@ -205,6 +253,8 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   const horsBase = useRef(false)
   /** Les colonnes rappels et favoris existent en base (BLOC 123) ; sinon, ce poste les garde. */
   const colonnesNeuves = useRef(true)
+  /** La colonne « preferences » existe en base (BLOC 130). */
+  const colonnePrefs = useRef(true)
   const ouvertRef = useRef(false)
   /** La dernière question comprise : « et le mois dernier ? » la reprend. */
   const derniere = useRef<Intention | null>(null)
@@ -273,6 +323,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         if (error) throw error
         m = (data as Memoire | null) ?? null
         if (m && !('rappels' in m)) colonnesNeuves.current = false
+        if (m && !('preferences' in m)) colonnePrefs.current = false
       } catch {
         horsBase.current = true
         m = lireLocal<Memoire>(cleMemoire)
@@ -283,6 +334,10 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
       setHabitudes(m?.habitudes ?? {})
       setRappels((colonnesNeuves.current && !horsBase.current ? m?.rappels : locaux?.rappels ?? m?.rappels) ?? [])
       setFavoris((colonnesNeuves.current && !horsBase.current ? m?.favoris : locaux?.favoris ?? m?.favoris) ?? [])
+      // Les réglages de chacun (surnoms, ton, longueur, répétitions) : en base, sinon sur ce poste.
+      const p = { ...(lireLocal<Preferences>(`${cleMemoire}:prefs`) ?? {}), ...(m?.preferences ?? {}) }
+      visitePrecedente.current = p.derniereVisite
+      setPrefs({ ...p, derniereVisite: new Date().toISOString() })
       setCharge(true)
     })()
     return () => { fini = true }
@@ -296,13 +351,21 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         messages.filter((x) => x.texte && !x.montant && !x.action).map(({ de, texte, quand }) => ({ de, texte, quand })),
       ).slice(-50)
       const m: Memoire = { echanges, habitudes, rappels, favoris }
+      ecrireLocal(`${cleMemoire}:prefs`, prefs)
       if (horsBase.current) { ecrireLocal(cleMemoire, m); return }
       const base: Record<string, unknown> = { user_id: userId, company_id: companyId, echanges, habitudes, maj_le: new Date().toISOString() }
       if (!colonnesNeuves.current) ecrireLocal(`${cleMemoire}:plus`, { rappels, favoris })
       void supabase.from('assistant_memoire')
-        .upsert(colonnesNeuves.current ? { ...base, rappels, favoris } : base, { onConflict: 'user_id,company_id' })
+        .upsert(colonnesNeuves.current ? { ...base, rappels, favoris, ...(colonnePrefs.current ? { preferences: prefs } : {}) } : base,
+                { onConflict: 'user_id,company_id' })
         .then(async ({ error }) => {
           if (!error) return
+          if (colonnePrefs.current) {
+            // Le bloc 130 n'est pas lancé : les réglages restent sur ce poste.
+            colonnePrefs.current = false
+            const r0 = await supabase.from('assistant_memoire').upsert({ ...base, rappels, favoris }, { onConflict: 'user_id,company_id' })
+            if (!r0.error) return
+          }
           if (colonnesNeuves.current) {
             // Le bloc 123 n'est pas lancé : rappels et favoris restent sur ce poste.
             colonnesNeuves.current = false
@@ -315,7 +378,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         })
     }, 800)
     return () => clearTimeout(t)
-  }, [messages, habitudes, rappels, favoris, charge, userId, companyId, cleMemoire])
+  }, [messages, habitudes, rappels, favoris, prefs, charge, userId, companyId, cleMemoire])
 
   const ajouter = (de: Message['de'], r: Reponse) => {
     const id = nouvelId()
@@ -423,6 +486,173 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     fil.current?.scrollTo({ top: fil.current.scrollHeight })
   }, [messages, ouvert])
 
+  /* ═══════ LES 119 IDÉES : CE QUI ARRIVE TOUT SEUL ═══════ */
+
+  /* ── À L'OUVERTURE : droits (30, 53), messages reçus (84, 85, 106),
+        répétitions dues (16, 88), nouveautés (90), et une fois par jour
+        questions du jour (108), routine (62), bilan du lundi (63). ── */
+  const ouvertureFaite = useRef(false)
+  useEffect(() => {
+    if (!ouvert || !charge || ouvertureFaite.current || actives.size === 0) return
+    ouvertureFaite.current = true
+    const e = env()
+    void (async () => {
+      try {
+        if (a(30) || a(53)) setPeutAgir(!(await enLectureSeule(e)))
+        if (a(84) || a(85) || a(106)) for (const r of await recus(e)) ajouter('assistant', r as Reponse)
+        // 90 : après une mise à jour, ce qui est nouveau.
+        const cleV = `${cleMemoire}:version`
+        const vue = lireLocal<string>(cleV)
+        if (a(90) && vue && vue !== e.versionApp) {
+          ajouter('assistant', {
+            texte: 'Pointage a été mis à jour. Nouveau dans l’assistant :',
+            lignes: IDEES.filter((x) => !x.existant && actives.has(x.n)).slice(0, 6).map((x) => `${x.libelle} — ${x.aide}`),
+            choix: [{ libelle: 'Tout ce que je sais faire', question: 'Aide' }],
+          })
+        }
+        ecrireLocal(cleV, e.versionApp)
+        // 16 et 88 : les répétitions du jour.
+        const dus = (prefs.recurrents ?? []).filter((x) => x.dernier !== jour && (await_tombe(x.regle)))
+        if (dus.length) {
+          majPrefs({ recurrents: (prefs.recurrents ?? []).map((x) => (dus.includes(x) ? { ...x, dernier: jour } : x)) })
+          for (const x of dus) {
+            if (x.genre === 'rappel') ajouter('assistant', { texte: `Rappel (${regleLisibleCourt(x.regle)}) : ${x.texte}` })
+            else { ajouter('assistant', { texte: `Rapport programmé (${regleLisibleCourt(x.regle)}) :` }); await envoyerSilencieux(x.texte) }
+          }
+        }
+        const cleJour = `${cleMemoire}:idees-jour`
+        if (lireLocal<string>(cleJour) === jour) return
+        ecrireLocal(cleJour, jour)
+        // 108 : trois questions utiles.
+        if (a(108)) {
+          const q = questionsDuJour(jour, alertes.data ?? [], actives)
+          if (q.length) ajouter('assistant', { texte: 'Questions utiles ce matin :', choix: q.map((x) => ({ libelle: x, question: x })) })
+        }
+        // 63 : le lundi, le bilan de la semaine passée.
+        const [y, mo, j] = jour.split('-').map(Number)
+        if (a(63) && new Date(Date.UTC(y, mo - 1, j)).getUTCDay() === 1) await repondrePlus({ genre: 'plus', n: 63 }, 'Bilan de la semaine')
+        // 62 : le site qu'on regarde le plus, d'abord.
+        const favori = Object.entries(prefs.sitesVus ?? {}).sort((x, z) => z[1] - x[1])[0]
+        if (a(62) && favori && favori[1] >= 3) {
+          ajouter('assistant', { texte: `Vous commencez souvent par ${favori[0]} :` })
+          await repondre(comprendre(`Résume le site ${favori[0]}`, jour, optionsComprendre))
+        }
+      } catch { /* rien : ces messages ne sont qu'un plus */ }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ouvert, charge, actives])
+
+  /* ── 61 (après 10 h) et 11 (après 17 h) : une fois par jour, même
+        assistant fermé — la pastille rouge le dit. 39 : les rappels
+        reportés d'une heure. Une horloge toutes les minutes, qui ne lit
+        la base qu'à l'heure dite. ── */
+  useEffect(() => {
+    if (!charge || !(a(61) || a(11) || a(39))) return
+    const tic = () => {
+      const h = Number(new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Africa/Casablanca' }))
+      for (const [n, heure] of [[61, 10], [11, 17]] as const) {
+        const cle = `${cleMemoire}:idee-${n}`
+        if (!a(n) || h < heure || lireLocal<string>(cle) === jour) continue
+        ecrireLocal(cle, jour)
+        void traiterPlus({ genre: 'plus', n }, env(), actives).then((r) => {
+          if (r.tableau) ajouter('assistant', { ...(r as Reponse), texte: `${n === 61 ? 'Il est plus de 10 h' : 'Fin de journée'} : ${r.texte.charAt(0).toLowerCase()}${r.texte.slice(1)}` })
+        }).catch(() => { /* rien */ })
+      }
+      if (a(39)) {
+        const cle = `pointage-assistant:${userId}:reportes`
+        const l = lireLocal<{ texte: string; quand: string }[]>(cle) ?? []
+        const dus = l.filter((x) => x.quand <= new Date().toISOString())
+        if (dus.length) {
+          ecrireLocal(cle, l.filter((x) => !dus.includes(x)))
+          for (const x of dus) ajouter('assistant', { texte: `Rappel reporté : ${x.texte}` })
+        }
+      }
+    }
+    const premier = plusTard(tic)
+    const t = window.setInterval(tic, 60_000)
+    return () => { premier(); window.clearInterval(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [charge, actives, jour])
+
+  /** Une question posée par l'assistant lui-même (rapport programmé) : la réponse seule s'affiche. */
+  async function envoyerSilencieux(texte: string) {
+    const o = opt.tout ? { ...optionsComprendre, lexique: await chargerLexique() } : optionsComprendre
+    const phrase = await preparerPhrase(texte)
+    const plus = comprendrePlus(phrase, jour, actives, o)
+    if (plus) { await repondrePlus(plus, texte); return }
+    await repondre(comprendre(phrase, jour, o), undefined, texte)
+  }
+  const await_tombe = (r: Regle) => tombeLe(r, jour)
+  const regleLisibleCourt = (r: Regle) => regleLisible(r)
+
+  /* ── 81 et 82 : une photo de fiche, ou un Excel, vers le pointage. ── */
+  async function tousLesAgents(): Promise<Agent[]> {
+    const { data, error } = await supabase.from('employees').select(COLONNES_AGENT).eq('company_id', companyId)
+      .is('archive_le', null).is('date_sortie', null).limit(5000)
+    if (error) throw error
+    return (data ?? []) as unknown as Agent[]
+  }
+
+  async function carteDepuisCases(cases: { agent: string; date: string; lettre: Lettre }[], d_ou: string, ignorees: number) {
+    const tous = await tousLesAgents()
+    const trouves: { agent: Agent; date: string; lettre: Lettre }[] = []
+    const inconnus: string[] = []
+    for (const c of cases) {
+      const ag = classerAgents(c.agent, tous)[0] ?? classerAgentsFlou(c.agent, tous)[0]
+      if (ag) trouves.push({ agent: ag, date: c.date, lettre: c.lettre }); else if (!inconnus.includes(c.agent)) inconnus.push(c.agent)
+    }
+    if (trouves.length === 0) {
+      ajouter('assistant', { texte: `Je n’ai reconnu aucun agent dans ${d_ou}.${inconnus.length ? ` Noms lus : ${inconnus.slice(0, 8).join(', ')}.` : ''}` })
+      return
+    }
+    const p = await preparerCases(env(), trouves, a(24))
+    const c = trouves.map((x) => ({ employee_id: x.agent.id, nom: x.agent.nom_prenom, date: x.date, lettre: x.lettre }))
+    const { executerCasesPubliques } = await import('../lib/assistantPlus')
+    ajouter('assistant', {
+      texte: `${trouves.length} case${trouves.length > 1 ? 's' : ''} lue${trouves.length > 1 ? 's' : ''} dans ${d_ou}. Vérifiez avant de confirmer.`,
+      lignes: [...(inconnus.length ? [`Noms non reconnus : ${inconnus.slice(0, 10).join(', ')}`] : []), ...(ignorees ? [`${ignorees} ligne(s) ignorée(s) (sans nom ou sans lettre connue)`] : [])],
+      action: { genre: 'plus', libelle: `Pointage depuis ${d_ou}`, details: p.details, avertissements: p.avert, cases: c, executer: executerCasesPubliques(c) },
+    })
+  }
+
+  async function lirePhoto(f: File) {
+    ajouter('moi', { texte: `📷 ${f.name}` })
+    setOccupe(true)
+    try {
+      const { lireParOcr } = await import('../lib/ocr')
+      const r = await lireParOcr(f)
+      const texte = r.paragraphes.join('\n')
+      if (!texte.trim()) { ajouter('assistant', { texte: `Je n’ai pas pu lire de texte sur cette photo${r.perdu?.length ? ` (${r.perdu.join(' ')})` : ''}. L’écriture à la main est mal lue ; une fiche imprimée marche mieux.` }); return }
+      const lignes = texte.split(/\n+/).map((l) => l.trim().split(/\s{2,}|\t|\s*[|;]\s*/)).filter((l) => l.length >= 1)
+      const cases = lignes.flatMap((l) => {
+        const brut = l.join(' ').trim()
+        const m = /^(.*?[A-Za-zÀ-ÿ].*?)\s+(XX|RT|X|AJ|A|M|C|R|P|présente?|absente?|malade|congé|repos)\s*$/i.exec(brut)
+        if (!m) return []
+        const x = lireUneCase(`${m[1]} ${m[2]}`)
+        return x ? [{ agent: x.agent, date: jour, lettre: x.lettre }] : []
+      })
+      await carteDepuisCases(cases, 'la photo', Math.max(0, lignes.length - cases.length))
+    } catch (e) {
+      ajouter('assistant', { texte: `Je n’ai pas pu lire la photo : ${messageErreur(e as Error) || 'erreur inconnue'}.` })
+    } finally { setOccupe(false) }
+  }
+
+  async function lireFichierTableur(f: File) {
+    ajouter('moi', { texte: `📎 ${f.name}` })
+    setOccupe(true)
+    try {
+      const { lireTableur } = await import('../lib/lireTableur')
+      const lignes = await lireTableur(f)
+      const [y, mo] = jour.split('-').map(Number)
+      const annee = ctx.annee ?? y
+      const mois = ctx.mois ?? mo
+      const { cases, ignorees } = casesDuTableau(lignes, annee, mois, jour)
+      await carteDepuisCases(cases, `« ${f.name} »`, ignorees)
+    } catch (e) {
+      ajouter('assistant', { texte: `Je n’ai pas pu lire ce fichier : ${messageErreur(e as Error) || 'erreur inconnue'}. Un .xlsx ou un .csv avec le nom en première colonne.` })
+    } finally { setOccupe(false) }
+  }
+
   /* ═══════ LES LECTURES ═══════ */
 
   /** Les agents dont le nom ressemble, les présents avant les sortis. */
@@ -462,8 +692,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   }
 
   /** Les annexes d'un site nommé (un site principal : toutes ses annexes). Lu une fois par ouverture. */
-  async function trouverSite(s: SiteResolu): Promise<{ ids: string[]; nom: string } | null> {
-    if (s.ids) return { ids: s.ids, nom: s.nom }
+  async function chargerSites() {
     if (!sitesConnus.current) {
       const [a, p] = await Promise.all([
         supabase.from('sites').select('id, name, site_principal_id').eq('company_id', companyId),
@@ -475,19 +704,29 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         principaux: p.error ? [] : (p.data ?? []) as { id: string; name: string }[],
       }
     }
-    const { annexes, principaux } = sitesConnus.current
+    return sitesConnus.current
+  }
+
+  async function trouverSite(s: SiteResolu): Promise<{ ids: string[]; nom: string; devine?: string[] } | null> {
+    if (s.ids) return { ids: s.ids, nom: s.nom }
+    const { annexes, principaux } = await chargerSites()
     const candidats = [
       ...principaux.map((x) => ({ nom_prenom: x.name, cin: null, principal: x.id, id: x.id })),
       ...annexes.map((x) => ({ nom_prenom: x.name, cin: null, principal: null as string | null, id: x.id })),
     ]
     const exact = candidats.find((c) => c.nom_prenom.toLowerCase() === s.nom.toLowerCase())
-    const choisi = exact ?? classerAgents(s.nom, candidats)[0] ?? classerAgentsFlou(s.nom, candidats)[0]
+    const proches = exact ? [] : [...classerAgents(s.nom, candidats), ...classerAgentsFlou(s.nom, candidats)]
+    const choisi = exact ?? proches[0]
     if (!choisi) return null
+    // DOUTE (idée 76) : un nom deviné, et les autres possibles.
+    const devine = !exact && a(76)
+      ? [...new Set(proches.map((x) => x.nom_prenom))].filter((n) => n !== choisi.nom_prenom).slice(0, 2) : undefined
+    const nomDevine = !exact && a(76) ? `${choisi.nom_prenom}` : choisi.nom_prenom
     if (choisi.principal) {
       const ids = annexes.filter((x) => x.site_principal_id === choisi.principal).map((x) => x.id)
-      return { ids: ids.length ? ids : [choisi.id], nom: choisi.nom_prenom }
+      return { ids: ids.length ? ids : [choisi.id], nom: nomDevine, devine: devine?.length ? devine : undefined }
     }
-    return { ids: [choisi.id], nom: choisi.nom_prenom }
+    return { ids: [choisi.id], nom: nomDevine, devine: devine?.length ? devine : undefined }
   }
 
   /** Toutes les lignes d'une lecture, par pages de mille (au plus `max`). */
@@ -1270,11 +1509,109 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     if (window.innerWidth < 768) setOuvert(false)
   }
 
-  async function repondre(i: Intention, agent?: Agent) {
+  /* ═══════ LES 119 IDÉES : L'ENVIRONNEMENT, ET LA FIN DE CHAQUE RÉPONSE ═══════ */
+
+  const majPrefs = (p: Partial<Preferences>) => setPrefs((x) => ({ ...x, ...p }))
+
+  function env(): EnvPlus {
+    return {
+      companyId, role, userId, jour, ctx, admin: estAdministrateur(role), peut,
+      chercherAgents: (nom) => chercherAgents(nom, false),
+      trouverSite, aller, prefs: { ...prefs, derniereVisite: visitePrecedente.current }, majPrefs,
+      dernierGroupe: dernierGroupe.current,
+      questionsDuJour: messages.filter((m) => m.de === 'moi' && m.quand.slice(0, 10) === new Date().toISOString().slice(0, 10))
+        .map(({ texte, quand }) => ({ texte, quand })),
+      peutAgir: !(a(30) || a(53)) || peutAgir,
+      dernierAgent: dernierAgent.current,
+      ajouterRappel: (texte, date) => setRappels((l) => [...l, { id: nouvelId(), texte, date, fait: false }]),
+      versionApp: typeof __VERSION_APP__ === 'string' ? __VERSION_APP__ : '?',
+    }
+  }
+
+  /** Ce que toute réponse fait en sortant : la liste retenue (114), l'agent (115), la longueur (57), la question. */
+  function finir(r: Reponse, question?: string): Reponse {
+    const x: Reponse = { ...r, question }
+    if (r.groupe) dernierGroupe.current = r.groupe
+    else if (r.tableau?.ids?.some(Boolean)) dernierGroupe.current = { ids: r.tableau.ids.filter(Boolean) as string[], libelle: 'cette liste' }
+    if (r.agentLien) dernierAgent.current = r.agentLien
+    if (a(57) && prefs.longueur === 'court') {
+      const l = raccourcir(r.lignes, true)
+      const t = raccourcir(r.tableau?.lignes, true, 8)
+      if (l.caches || t.caches) {
+        x.complet = { lignes: r.lignes, tableau: r.tableau }
+        x.lignes = l.liste
+        if (r.tableau) x.tableau = { ...r.tableau, lignes: t.liste ?? [], ids: r.tableau.ids?.slice(0, 8) }
+      }
+    }
+    return x
+  }
+
+  /** Une ligne au journal de l'assistant (29) : sans attendre, sans bloquer. */
+  function journaliser(action: string) {
+    if (!a(29)) return
+    void partageEcrire(env(), 'journal', { action, par: role }).then(() => { /* rien */ })
+  }
+
+  const cleCache = (t: string) => `${companyId}|${t.trim().toLowerCase().replace(/\s+/g, ' ')}`
+
+  async function repondre(i: Intention, agent?: Agent, question?: string) {
+    setOccupe(true)
+    const q = question ? cleCache(question) : null
+    try {
+      // RÉPONSES RAPIDES (54) : la même question dans la minute.
+      const deja = q && a(54) ? cache.current.get(q) : undefined
+      if (deja && Date.now() - deja.quand < 60_000 && !['pointer', 'effacer', 'groupe', 'annuler', 'rappel'].includes(i.genre)) {
+        ajouter('assistant', { ...deja.r }); return
+      }
+      // « lui » (115) : le dernier agent cité, quand aucune fiche n'est ouverte.
+      const c = a(115) && !ctx.agent && dernierAgent.current ? { ...ctx, agent: dernierAgent.current } : ctx
+      const r = resoudreContexte(i, c, opt.ici)
+      // QUESTION DE RETOUR (77) : il manque un nom — la réponse suivante complète la question.
+      if (r.intention.genre === 'incomplet' && a(77) && question && /nom/i.test(r.intention.manque)) {
+        enAttente.current = question
+        ajouter('assistant', { texte: `${r.intention.manque.replace(/\.$/, '')} ? Tapez-le simplement, je complète votre question.` })
+        return
+      }
+      // ROUTINE (62) : les sites regardés.
+      if (a(62) && r.site?.nom) majPrefs({ sitesVus: { ...(prefs.sitesVus ?? {}), [r.site.nom]: (prefs.sitesVus?.[r.site.nom] ?? 0) + 1 } })
+      const rep = await traiter(r.intention, agent, r.site, r.agentId)
+      // LE GARDE-FOU (24) et LE DÉTAIL AVANT CONFIRMATION (52) sur les actions d'avant.
+      if (rep.action?.genre === 'pointer' && a(24)) {
+        rep.avertissements = (await preparerCases(env(), [{ agent: rep.action.agent, date: rep.action.date, lettre: rep.action.lettre }], true)).avert
+      }
+      if (rep.action?.genre === 'groupe' && (a(52) || a(24))) {
+        const g = rep.action
+        const p = await preparerCases(env(), g.agents.map((x) => ({ agent: { ...x, cin: null, matricule: null, company_id: companyId, site_id: null, date_sortie: null, site: null }, date: g.date, lettre: g.lettre })), a(24))
+        if (a(52)) rep.details = p.details
+        rep.avertissements = p.avert
+      }
+      if (rep.action && (a(30) || a(53)) && !peutAgir) {
+        ajouter('assistant', { texte: 'Ce compte est en lecture seule pour l’assistant : je peux répondre, pas agir.' }); return
+      }
+      const fin = finir(rep, question)
+      ajouter('assistant', fin)
+      if (q && !rep.action) {
+        cache.current.set(q, { r: fin, quand: Date.now() })
+        if (a(55) && !rep.montant) ecrireLocal(`${cleMemoire}:hl:${q}`, { r: { texte: fin.texte, lignes: fin.lignes, tableau: fin.tableau }, quand: new Date().toISOString() })
+      }
+    } catch (e) {
+      // HORS CONNEXION (55) : la dernière réponse connue à la même question.
+      const hl = q && a(55) ? lireLocal<{ r: Reponse; quand: string }>(`${cleMemoire}:hl:${q}`) : null
+      if (hl && (!navigator.onLine || /fetch|network|réseau|Failed/i.test(String((e as Error)?.message)))) {
+        ajouter('assistant', { ...hl.r, texte: `Pas de connexion. Dernière réponse connue (${new Date(hl.quand).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}) : ${hl.r.texte}` })
+      } else {
+        ajouter('assistant', { texte: `Je n’ai pas pu répondre : ${messageErreur(e as Error) || 'erreur inconnue'}.` })
+      }
+    } finally {
+      setOccupe(false)
+    }
+  }
+
+  async function repondrePlus(i: Plus, question: string) {
     setOccupe(true)
     try {
-      const r = resoudreContexte(i, ctx, opt.ici)
-      ajouter('assistant', await traiter(r.intention, agent, r.site, r.agentId))
+      const r = await traiterPlus(i, env(), actives) as Reponse
+      ajouter('assistant', finir(r, question))
     } catch (e) {
       ajouter('assistant', { texte: `Je n’ai pas pu répondre : ${messageErreur(e as Error) || 'erreur inconnue'}.` })
     } finally {
@@ -1282,17 +1619,56 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     }
   }
 
+  /** Un bouton qui fait un geste (idées) : la réponse s'ajoute à la conversation. */
+  async function faireChoix(c: Choix) {
+    ajouter('moi', { texte: c.libelle })
+    setOccupe(true)
+    try { ajouter('assistant', finir(await c.faire!() as Reponse)) }
+    catch (e) { ajouter('assistant', { texte: `Je n’ai pas pu : ${messageErreur(e as Error) || 'erreur inconnue'}.` }) }
+    finally { setOccupe(false) }
+  }
+
+  /** La phrase, réécrite par les idées qui comprennent plus (23, 116, 20, 78, 117). */
+  async function preparerPhrase(t: string): Promise<string> {
+    let x = t
+    if ((a(23) || a(116)) && prefs.surnoms) x = appliquerSurnoms(x, prefs.surnoms)
+    if (a(20)) x = datesLibres(x, jour)
+    if (a(78)) x = languesMelangees(x)
+    if (a(117)) {
+      try {
+        const s = await chargerSites()
+        x = marquerSites(x, [...s.principaux.map((p) => p.name), ...s.annexes.map((p) => p.name)])
+      } catch { /* sans les sites */ }
+    }
+    return x
+  }
+
   /** `apprise` : la phrase pas comprise à laquelle cette question répond (option « Habitudes »). */
   async function envoyer(texte: string, apprise?: string) {
-    const t = texte.trim()
+    let t = texte.trim()
     if (!t || occupe) return
     setSaisie('')
     ajouter('moi', { texte: t })
+    // QUESTION DE RETOUR (77) : un nom tapé seul complète la question d'avant.
+    if (a(77) && enAttente.current && t.split(/\s+/).length <= 4) t = `${enAttente.current} ${t}`
+    enAttente.current = null
     const o = opt.tout ? { ...optionsComprendre, lexique: await chargerLexique() } : optionsComprendre
     // HABITUDES (option) : une phrase déjà apprise se comprend comme la question choisie alors.
     const appris = opt.habitudes ? aliasDe(habitudes, t) : null
+    const phrase = await preparerPhrase(appris ?? t)
+    // LES 119 IDÉES d'abord : une phrase qu'elles ne connaissent pas suit les règles d'avant.
+    const plus = actives.size ? comprendrePlus(phrase, jour, actives, o) : null
+    if (plus) {
+      setHabitudes((h) => {
+        let x = { ...h, [`plus:${plus.n}`]: (h[`plus:${plus.n}`] ?? 0) + 1 }
+        if (opt.habitudes) x = noterQuestion(x, t, 'plus')
+        return x
+      })
+      void repondrePlus(plus, t)
+      return
+    }
     // LA SUITE (option) : « et le mois dernier ? » reprend la question d'avant.
-    const i = comprendreAvecSuite(derniere.current, appris ?? t, jour, o)
+    const i = comprendreAvecSuite(derniere.current, phrase, jour, o)
     if (!['inconnu', 'incomplet', 'aide', 'merci', 'hors_sujet'].includes(i.genre)) derniere.current = i
     setHabitudes((h) => {
       let x = { ...h, [i.genre]: (h[i.genre] ?? 0) + 1 }
@@ -1313,7 +1689,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
       })
       return
     }
-    void repondre(i)
+    void repondre(i, undefined, t)
   }
 
   /** Un bouton qui pose une question : « … » la met dans le champ, à compléter (un nom). */
@@ -1348,6 +1724,29 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
       }
     }
     try {
+      if ((a.genre === 'plus' || (a.genre !== 'annuler')) && (a_(30) || a_(53)) && !peutAgir) {
+        modifier(m.id, { etat: 'annule' })
+        ajouter('assistant', { texte: 'Ce compte est en lecture seule pour l’assistant : rien n’a été écrit.' })
+        return
+      }
+      if (a.genre === 'plus') {
+        // Les cases d'avant, pour « annule » (7).
+        let avant: CaseAvant[] = []
+        if (a.cases?.length && opt.annuler) {
+          const { data } = await supabase.from('pointages').select('employee_id, pointed_on, type_garde')
+            .in('employee_id', [...new Set(a.cases.map((c) => c.employee_id))]).in('pointed_on', [...new Set(a.cases.map((c) => c.date))])
+          const vu = new Map(((data ?? []) as { employee_id: string; pointed_on: string; type_garde: string | null }[]).map((p) => [`${p.employee_id}|${p.pointed_on}`, p.type_garde]))
+          avant = a.cases.map((c) => ({ employee_id: c.employee_id, nom: c.nom, date: c.date, avant: vu.get(`${c.employee_id}|${c.date}`) ?? null }))
+        }
+        const texte = await a.executer()
+        if (avant.length && !/refus/i.test(texte)) derniereAction.current = { libelle: a.libelle, cases: avant }
+        journaliser(a.libelle)
+        rafraichir()
+        void qc.invalidateQueries()
+        modifier(m.id, { etat: /refus|Arrêt/.test(texte) ? 'annule' : 'fait' })
+        ajouter('assistant', { texte })
+        return
+      }
       if (a.genre === 'pointer') {
         const avant = await casesAvant([a.agent], a.date)
         const { error } = await supabase.rpc('marquer_present', {
@@ -1368,10 +1767,12 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         }
       } else if (a.genre === 'groupe' || a.genre === 'annuler') {
         await confirmerPlusieurs(m, a)
+        journaliser(a.genre === 'groupe' ? `${a.site} en ${a.lettre} le ${jourLisible(a.date)}` : `annulation : ${a.libelle}`)
         rafraichir()
         return
       }
       rafraichir()
+      journaliser(a.genre === 'pointer' ? `${a.agent.nom_prenom} en ${a.lettre} le ${jourLisible(a.date)}` : `case de ${a.agent.nom_prenom} effacée le ${jourLisible(a.date)}`)
       modifier(m.id, { etat: 'fait' })
       ajouter('assistant', { texte: a.genre === 'pointer'
         ? `C’est fait : ${a.agent.nom_prenom} est en ${a.lettre} (${LIBELLE_LETTRE[a.lettre]}) le ${jourLisible(a.date)}.`
@@ -1429,6 +1830,62 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
 
   function basculerFavori(texte: string) {
     setFavoris((l) => (l.includes(texte) ? l.filter((x) => x !== texte) : [...l, texte].slice(-12)))
+  }
+
+  /* ── LES BOUTONS SOUS UNE RÉPONSE (14, 59, 60, 79, 83, 84, 119) ── */
+  async function copier(texte: string) {
+    try { await navigator.clipboard.writeText(texte); ajouter('assistant', { texte: 'Copié.' }) }
+    catch { ajouter('assistant', { texte: 'Ce navigateur refuse la copie : sélectionnez le texte à la main.' }) }
+  }
+
+  /** 79 : la voix de l'ordinateur seulement (localService), rien ne part sur Internet. */
+  function lireAVoixHaute(texte: string) {
+    const sy = window.speechSynthesis
+    if (!sy) { ajouter('assistant', { texte: 'Cet ordinateur ne sait pas lire à voix haute.' }); return }
+    const voix = sy.getVoices().filter((v) => v.localService && /^fr/i.test(v.lang))
+    if (voix.length === 0) { ajouter('assistant', { texte: 'Aucune voix française installée sur cet ordinateur : je ne lis pas, pour ne rien envoyer sur Internet.' }); return }
+    sy.cancel()
+    const u = new SpeechSynthesisUtterance(texte)
+    u.voice = voix[0]
+    u.lang = voix[0].lang
+    sy.speak(u)
+  }
+
+  function donnerAvis(m: Message, v: 'plus' | 'moins') {
+    modifier(m.id, { avis: v })
+    void partageEcrire(env(), 'avis', { avis: v, question: m.question ?? '', reponse: m.texte.slice(0, 200) })
+  }
+
+  function signaler(m: Message) {
+    modifier(m.id, { signale: true })
+    void partageEcrire(env(), 'signalement', { question: m.question ?? '', reponse: m.texte.slice(0, 400) })
+    ajouter('assistant', { texte: 'Merci : la question et la réponse sont gardées pour améliorer l’assistant.' })
+  }
+
+  async function partager(m: Message) {
+    const { data } = await supabase.rpc('admin_liste_utilisateurs')
+    const us = ((data ?? []) as { user_id: string; username: string; full_name: string | null; actif: boolean }[])
+      .filter((u) => u.actif !== false && u.user_id !== userId)
+    if (us.length === 0) { ajouter('assistant', { texte: 'Je ne trouve personne à qui partager.' }); return }
+    ajouter('assistant', {
+      texte: 'À qui envoyer cette réponse ? Elle s’affichera à l’ouverture de son assistant.',
+      choix: us.slice(0, 15).map((u) => ({
+        libelle: u.full_name || u.username,
+        faire: async () => {
+          const { data: moi } = await supabase.from('profiles').select('full_name, username').eq('user_id', userId).maybeSingle()
+          const de = (moi as { full_name?: string; username?: string } | null)?.full_name || (moi as { username?: string } | null)?.username || ''
+          const e = await partageEcrire(env(), 'partage', { titre: m.texte.slice(0, 120), tableau: m.tableau, texte: m.lignes?.join(' · '), de }, u.user_id)
+          return { texte: e ? `Refusé : ${e.message}` : `Envoyé à ${u.full_name || u.username}.` }
+        },
+      })),
+    })
+  }
+
+  /** 27 : la fin de la question, parmi les exemples, les favoris et vos questions habituelles. */
+  function completer(debut: string): string[] {
+    const n = debut.trim().toLowerCase()
+    const exemples = [...favoris, ...questionsHabituelles(habitudes, 10), ...EXEMPLES_QUESTIONS, ...EXEMPLES_IDEES.filter((x) => actives.has(x[0])).map((x) => x[1])]
+    return [...new Set(exemples)].filter((q) => q.toLowerCase().includes(n) && q.toLowerCase() !== n).slice(0, 8)
   }
 
   /* ── LES SUGGESTIONS : celles de l'écran ouvert d'abord (option). ── */
@@ -1507,7 +1964,9 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
           data-testid="assistant-panneau"
           role="dialog"
           aria-label="Assistant"
-          className="fixed right-4 bottom-36 z-[55] flex h-[min(600px,70vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:bottom-20 print:hidden"
+          className={grand && a(28)
+            ? 'fixed inset-2 z-[55] flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:inset-y-4 md:right-4 md:left-auto md:w-[min(760px,60vw)] print:hidden'
+            : 'fixed right-4 bottom-36 z-[55] flex h-[min(600px,70vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:bottom-20 print:hidden'}
         >
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-900 px-4 py-3 text-white">
             <div className="min-w-0">
@@ -1519,12 +1978,23 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                 </p>
               )}
             </div>
+            <div className="flex items-center gap-1">
+            {a(28) && (
+              <button type="button" data-testid="assistant-grand" onClick={() => setGrand((v) => !v)}
+                title={grand ? 'Fenêtre normale' : 'Grande fenêtre, à côté de la page'} aria-label={grand ? 'Fenêtre normale' : 'Agrandir'}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
+                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  {grand ? <path d="M9 4v5H4M15 20v-5h5M4 9l5-5M20 15l-5 5" strokeLinecap="round" /> : <path d="M4 9V4h5M20 15v5h-5M4 4l6 6M20 20l-6-6" strokeLinecap="round" />}
+                </svg>
+              </button>
+            )}
             <button type="button" onClick={() => setOuvert(false)} aria-label="Fermer"
               className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
                 <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
               </svg>
             </button>
+            </div>
           </div>
 
           {opt.favoris && favoris.length > 0 && (
@@ -1538,7 +2008,15 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
             </div>
           )}
 
-          <div ref={fil} className="flex-1 space-y-2 overflow-y-auto bg-slate-50 px-3 py-3">
+          <div ref={fil} className="flex-1 space-y-2 overflow-y-auto bg-slate-50 px-3 py-3"
+            onDragOver={(e) => { if (a(82) || a(81)) e.preventDefault() }}
+            onDrop={(e) => {
+              const f = e.dataTransfer.files?.[0]
+              if (!f) return
+              e.preventDefault()
+              if (/^image\//.test(f.type) && a(81)) void lirePhoto(f)
+              else if (a(82)) void lireFichierTableur(f)
+            }}>
             {messages.length === 0 && (
               <p className="rounded-xl bg-white px-3 py-2 text-sm text-slate-600 shadow-sm">
                 Bonjour. Posez une question sur Pointage, ou demandez d’ouvrir un écran. Tapez « aide » pour la liste.
@@ -1582,9 +2060,45 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                       })}
                     </ul>
                   ) : (
-                    <TableauAssistant tableau={m.tableau} excel={opt.tableaux} onAgent={ouvrirFiche} />
+                    <TableauAssistant tableau={m.tableau} excel={opt.tableaux || a(83)} onAgent={ouvrirFiche} />
                   ))}
                   {m.graphique && <GraphiqueBarres barres={m.graphique} />}
+                  {m.chiffre && (
+                    <div data-testid="assistant-chiffre" className="mt-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-center">
+                      <p className="text-3xl font-bold tabular-nums text-emerald-700">{m.chiffre.valeur}</p>
+                      <p className="text-[12px] text-emerald-800">{m.chiffre.legende}</p>
+                    </div>
+                  )}
+                  {m.etapes && (
+                    <ol data-testid="assistant-etapes" className="mt-2 space-y-1">
+                      {m.etapes.map((e, k) => (
+                        <li key={k} className="flex items-start gap-2 rounded-lg bg-slate-50 px-2 py-1.5 text-[13px]">
+                          <span className={`mt-0.5 flex h-4 w-4 flex-none items-center justify-center rounded-full text-[10px] font-bold ${e.fait ? 'bg-emerald-600 text-white' : e.fait === false ? 'bg-amber-400 text-white' : 'border border-slate-300 text-slate-400'}`}>
+                            {e.fait ? '✓' : e.fait === false ? '!' : k + 1}
+                          </span>
+                          <span className="flex-1 text-slate-700">{e.texte}</span>
+                          {e.lien && <button type="button" onClick={() => aller(e.lien!)} className="flex-none text-[12px] font-medium text-emerald-700 hover:underline">Ouvrir →</button>}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {m.brouillon && (
+                    <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-2">
+                      <pre className="whitespace-pre-wrap font-sans text-[13px] text-slate-800">{m.brouillon}</pre>
+                      <button type="button" onClick={() => void copier(m.brouillon!)}
+                        className="mt-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[12px] font-medium text-white hover:bg-emerald-700">Copier le message</button>
+                    </div>
+                  )}
+                  {m.complet && (
+                    <button type="button" onClick={() => modifier(m.id, { lignes: m.complet!.lignes, tableau: m.complet!.tableau, complet: undefined })}
+                      className="mt-1 text-[12px] font-medium text-emerald-700 hover:underline">Voir tout</button>
+                  )}
+                  {m.source && a(75) && (
+                    <p className="mt-1.5 text-[11px] text-slate-400">
+                      Source : {m.source.libelle}
+                      {m.source.lien && <> · <button type="button" onClick={() => aller(m.source!.lien!)} className="text-emerald-700 hover:underline">Voir l’écran →</button></>}
+                    </p>
+                  )}
                   {m.taches && (
                     <ul data-testid="assistant-taches" className="mt-2 space-y-1.5">
                       {m.taches.map((t, k) => (
@@ -1629,6 +2143,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                           disabled={occupe}
                           onClick={() => {
                             if (c.rappel) marquerRappelFait(c.rappel)
+                            else if (c.faire) void faireChoix(c)
                             else if (c.question) poserQuestion(c)
                             else if (c.lien) aller(c.lien)
                             else if (c.intention) {
@@ -1645,6 +2160,10 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                   )}
                   {m.action && <CarteAction m={m} onConfirmer={() => void confirmer(m)}
                                              onAnnuler={() => modifier(m.id, { etat: 'annule' })} />}
+                  {m.de === 'assistant' && !m.action && (m.lignes || m.tableau || m.texte.length > 40) && (
+                    <BarreReponse m={m} a={a} aller={aller} copier={copier} lire={lireAVoixHaute}
+                      avis={(v) => donnerAvis(m, v)} signaler={() => signaler(m)} partager={() => void partager(m)} />
+                  )}
                 </div>
               </div>
             ))}
@@ -1675,8 +2194,30 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
               onChange={(e) => setSaisie(e.target.value)}
               placeholder="Votre question…"
               aria-label="Votre question"
+              list={a(27) ? 'assistant-complete' : undefined}
               className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
             />
+            {a(27) && saisie.trim().length >= 2 && (
+              <datalist id="assistant-complete">
+                {completer(saisie).map((q) => <option key={q} value={q} />)}
+              </datalist>
+            )}
+            {a(81) && (
+              <>
+                <button type="button" title="Photo d’une fiche imprimée vers le pointage" aria-label="Photo vers pointage" disabled={occupe}
+                  onClick={() => photoRef.current?.click()} className="rounded-xl border border-slate-300 px-2 text-sm hover:bg-slate-50 disabled:opacity-50">📷</button>
+                <input ref={photoRef} type="file" accept="image/*,application/pdf" className="hidden"
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void lirePhoto(f) }} />
+              </>
+            )}
+            {a(82) && (
+              <>
+                <button type="button" title="Déposer un Excel ou un CSV de pointage" aria-label="Excel vers pointage" disabled={occupe}
+                  onClick={() => tableurRef.current?.click()} className="rounded-xl border border-slate-300 px-2 text-sm hover:bg-slate-50 disabled:opacity-50">📎</button>
+                <input ref={tableurRef} type="file" accept=".xlsx,.csv,text/csv" className="hidden"
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void lireFichierTableur(f) }} />
+              </>
+            )}
             {opt.voix && <AssistantVoix onTexte={envoyer} desactive={occupe}
               onRefus={(t) => ajouter('assistant', { texte: t })} />}
             <button type="submit" disabled={occupe || !saisie.trim()}
@@ -1712,7 +2253,10 @@ function TexteAnime({ texte }: { texte: string }) {
 function CarteAction({ m, onConfirmer, onAnnuler }:
   { m: Message; onConfirmer: () => void; onAnnuler: () => void }) {
   const a = m.action!
-  const lignes: [string, string][] = a.genre === 'pointer' || a.genre === 'effacer' ? [
+  const lignes: [string, string][] = a.genre === 'plus' ? [
+    ['Action', a.libelle],
+    ...(a.cases ? [['Cases', `${a.cases.length}`] as [string, string]] : []),
+  ] : a.genre === 'pointer' || a.genre === 'effacer' ? [
     ['Agent', a.agent.nom_prenom],
     ['C.I.N.', a.agent.cin ?? '—'],
     ['Site', a.agent.site?.name ?? '—'],
@@ -1734,8 +2278,11 @@ function CarteAction({ m, onConfirmer, onAnnuler }:
     ['Annuler', a.libelle],
     ['Cases', `${a.cases.length}`],
   ]
-  const detail = a.genre === 'groupe' ? a.agents.map((x) => x.nom_prenom)
+  const detail = a.genre === 'plus' ? a.details
+    : m.details ? m.details
+    : a.genre === 'groupe' ? a.agents.map((x) => x.nom_prenom)
     : a.genre === 'annuler' ? a.cases.map((c) => `${c.nom} — ${formatDateFr(c.date)} : ${c.avant ?? 'vide'}`) : null
+  const avert = a.genre === 'plus' ? a.avertissements ?? m.avertissements : m.avertissements
   return (
     <div data-testid="assistant-confirmation" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
@@ -1746,9 +2293,14 @@ function CarteAction({ m, onConfirmer, onAnnuler }:
           </div>
         ))}
       </dl>
-      {detail && (
-        <ul className="mt-1.5 max-h-32 overflow-y-auto rounded-lg bg-white/70 px-2 py-1 text-[12px] text-slate-700">
+      {detail && detail.length > 0 && (
+        <ul data-testid="assistant-detail-action" className="mt-1.5 max-h-40 overflow-y-auto rounded-lg bg-white/70 px-2 py-1 text-[12px] text-slate-700">
           {detail.map((d, k) => <li key={k}>• {d}</li>)}
+        </ul>
+      )}
+      {avert && avert.length > 0 && (
+        <ul data-testid="assistant-garde-fou" className="mt-1.5 space-y-0.5 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[12px] text-red-800">
+          {avert.map((d, k) => <li key={k}>⚠ {d}</li>)}
         </ul>
       )}
       {m.etat === 'attente' || m.etat === 'envoi' ? (
@@ -1767,4 +2319,56 @@ function CarteAction({ m, onConfirmer, onAnnuler }:
       )}
     </div>
   )
+}
+
+/** Les petits boutons sous une réponse, chacun sous son idée. */
+function BarreReponse({ m, a, aller, copier, lire, avis, signaler, partager }: {
+  m: Message
+  a: (n: number) => boolean
+  aller: (route: string) => void
+  copier: (t: string) => Promise<void>
+  lire: (t: string) => void
+  avis: (v: 'plus' | 'moins') => void
+  signaler: () => void
+  partager: () => void
+}) {
+  const texteEntier = () => [m.texte, ...(m.lignes ?? []).map((l) => `• ${l}`),
+    ...(m.tableau ? [m.tableau.colonnes.join('\t'), ...m.tableau.lignes.map((l) => l.join('\t'))] : [])].join('\n')
+  const imprimer = () => {
+    const w = window.open('', '_blank', 'width=900,height=700')
+    if (!w) return
+    const esc = (v: unknown) => String(v ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!))
+    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(m.tableau?.titre ?? 'Assistant')}</title>
+      <style>body{font:13px system-ui;margin:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5e1;padding:4px 6px;text-align:left}th{background:#f1f5f9}</style></head><body>
+      <h2>${esc(m.texte)}</h2>${(m.lignes ?? []).map((l) => `<p>• ${esc(l)}</p>`).join('')}
+      ${m.tableau ? `<table><tr>${m.tableau.colonnes.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${m.tableau.lignes.map((l) => `<tr>${l.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : ''}
+      <p style="color:#64748b;margin-top:16px">Pointage — ${new Date().toLocaleString('fr-FR')}</p></body></html>`)
+    w.document.close()
+    w.focus()
+    w.print()
+  }
+  const pdf = async () => {
+    if (!m.tableau) return
+    const [{ jsPDF }, at] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+    const doc = new jsPDF({ orientation: m.tableau.colonnes.length > 4 ? 'landscape' : 'portrait' })
+    doc.setFontSize(12)
+    doc.text(m.texte.slice(0, 110), 14, 16)
+    at.default(doc, { startY: 22, head: [m.tableau.colonnes], body: m.tableau.lignes.map((l) => l.map(String)), styles: { fontSize: 9 } })
+    doc.save(`${(m.tableau.titre ?? 'assistant').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-')}.pdf`)
+  }
+  const b = 'rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:border-emerald-400 hover:text-emerald-700'
+  const boutons: ReactNode[] = []
+  if (a(14) && m.source?.lien) boutons.push(<button key="o" type="button" className={b} onClick={() => aller(m.source!.lien!)}>Ouvrir l’écran</button>)
+  if ((a(14) || a(83)) && (m.tableau || m.lignes)) boutons.push(<button key="i" type="button" className={b} onClick={imprimer}>Imprimer</button>)
+  if (a(83) && m.tableau) boutons.push(<button key="p" type="button" className={b} onClick={() => void pdf()}>PDF</button>)
+  if (a(59)) boutons.push(<button key="c" type="button" className={b} onClick={() => void copier(texteEntier())}>Copier</button>)
+  if (a(84) && (m.tableau || m.lignes)) boutons.push(<button key="s" type="button" className={b} onClick={partager}>Partager</button>)
+  if (a(79)) boutons.push(<button key="v" type="button" className={b} title="Lire à voix haute" onClick={() => lire(texteEntier())}>🔊</button>)
+  if (a(60)) {
+    boutons.push(<button key="+" type="button" className={`${b} ${m.avis === 'plus' ? 'border-emerald-400 bg-emerald-50' : ''}`} title="Bonne réponse" onClick={() => avis('plus')}>👍</button>)
+    boutons.push(<button key="-" type="button" className={`${b} ${m.avis === 'moins' ? 'border-red-300 bg-red-50' : ''}`} title="Mauvaise réponse" onClick={() => avis('moins')}>👎</button>)
+  }
+  if (a(119)) boutons.push(<button key="r" type="button" className={b} disabled={m.signale} onClick={signaler}>{m.signale ? 'Signalée' : 'Signaler'}</button>)
+  if (boutons.length === 0) return null
+  return <div data-testid="assistant-barre" className="mt-1.5 flex flex-wrap gap-1">{boutons}</div>
 }

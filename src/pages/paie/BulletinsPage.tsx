@@ -174,7 +174,8 @@ function BulletinsDuMois({
     }
     depuisFiche.mutate({ periodeId, employeeId }, { onSuccess: (bulletin) => setUnSeul(bulletin) })
   }
-  const [recherche, setRecherche] = useState('')
+  // L'assistant (« imprime le bulletin de … ») ouvre la page avec ?q=<nom>.
+  const [recherche, setRecherche] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
   const [siteFiltre, setSiteFiltre] = useState('')
 
   if (isLoading) return <Spinner label="Préparation des bulletins…" />
