@@ -13,6 +13,10 @@ import { useBrouillon } from '../../lib/brouillon'
 import { useEtatMemorise } from '../../lib/memoire'
 import { CarteSurvol, MiniPhoto, usePhotosListe } from '../../components/PhotosListe'
 import { useClavierFiche } from '../../lib/clavierFiche'
+import { useAlerteQuitter } from '../../lib/alerteQuitter'
+import { useColonnesTableau } from '../../lib/colonnesTableau'
+import { MenuColonnes, PoigneeColonne } from '../../components/ColonnesTableau'
+import { ListeCinPrint, RapportACorrigerPrint } from '../../components/RapportsEmployes'
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -271,6 +275,24 @@ export default function EmployesPage() {
   const optPhotos = useOption('opt_photos_listes')
   const optCarte = useOption('opt_carte_survol')
   const optTelEspaceListe = useOption('opt_telephone_espace')
+  // CHOISIR LES COLONNES et COLONNES REDIMENSIONNABLES (options), sur ce poste.
+  const optChoixColonnes = useOption('opt_colonnes_choix')
+  const col = useColonnesTableau('employes', optChoixColonnes, useOption('opt_colonnes_largeur'))
+  const colonnesAuChoix = [
+    ...(estAdmin && toutesEntreprises ? [{ code: 'entreprise', label: 'Entreprise' }] : []),
+    { code: 'annexe', label: 'Annexe' },
+    { code: 'identite', label: 'Identité' },
+    { code: 'contact', label: 'Contact' },
+    { code: 'dates', label: 'Dates' },
+    { code: 'contrat', label: 'Contrat' },
+    { code: 'reglement', label: 'Règlement' },
+    { code: 'salaire', label: 'Salaire' },
+    { code: 'jours', label: 'Jours' },
+  ]
+  const colonnesVisibles = ['case', 'employe', ...colonnesAuChoix.map((c) => c.code).filter(col.visible), 'actions']
+  /** Un titre de colonne et sa largeur. Le titre est déjà « sticky » :
+      il sert de repère à la poignée, sans rien ajouter. */
+  const enTete = (code: string, classe: string) => ({ 'data-col': code, style: col.style(code), className: classe })
   const { data: photos } = usePhotosListe((data?.rows ?? []).map((e) => e.photo_path), optPhotos || optCarte)
   const photoDe = (emp: Employee) => (emp.photo_path ? photos?.get(emp.photo_path) : null) ?? null
   const carteDe = (emp: Employee) => ({
@@ -326,6 +348,33 @@ export default function EmployesPage() {
       cible(rows as unknown as Employee[])
     } finally {
       setChargementListe(false)
+    }
+  }
+
+  /* RAPPORT « À CORRIGER » et C.I.N. QUI EXPIRENT (options) : tous les
+     agents en poste de l'entreprise, quels que soient les filtres. */
+  const optRapport = useOption('opt_rapport_a_corriger')
+  const optListeCin = useOption('opt_liste_cin')
+  const [rapport, setRapport] = useState<{ genre: 'corriger' | 'cin'; employes: Employee[] } | null>(null)
+  const [chargementRapport, setChargementRapport] = useState<'corriger' | 'cin' | null>(null)
+  const [erreurRapport, setErreurRapport] = useState<string | null>(null)
+  const ouvrirRapport = async (genre: 'corriger' | 'cin') => {
+    setChargementRapport(genre)
+    setErreurRapport(null)
+    try {
+      const { data: rows, error } = await supabase
+        .from('employees')
+        .select(colonnesLues)
+        .is('archive_le', null)
+        .eq('company_id', companyId!)
+        .eq('actif', true)
+        .limit(1000)
+      if (error) throw error
+      setRapport({ genre, employes: rows as unknown as Employee[] })
+    } catch (e) {
+      setErreurRapport(e instanceof Error ? e.message : String(e))
+    } finally {
+      setChargementRapport(null)
     }
   }
 
@@ -387,6 +436,28 @@ export default function EmployesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {optRapport && (
+            <button
+              data-testid="bouton-rapport-a-corriger"
+              onClick={() => ouvrirRapport('corriger')}
+              disabled={chargementRapport !== null}
+              title="Les agents en poste dont la fiche est incomplète ou à corriger"
+              className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-40"
+            >
+              {chargementRapport === 'corriger' ? 'Préparation…' : 'Rapport « À corriger »'}
+            </button>
+          )}
+          {optListeCin && (
+            <button
+              data-testid="bouton-liste-cin"
+              onClick={() => ouvrirRapport('cin')}
+              disabled={chargementRapport !== null}
+              title="C.I.N. expirées ou qui expirent dans les 60 jours"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              {chargementRapport === 'cin' ? 'Préparation…' : 'C.I.N. qui expirent'}
+            </button>
+          )}
           <button
             onClick={() => imprimerSelection(setAImprimer)}
             disabled={chargementListe || !data?.count}
@@ -459,6 +530,11 @@ export default function EmployesPage() {
               </span>
             )}
           </button>
+          {optChoixColonnes && (
+            <span className="hidden md:block">
+              <MenuColonnes col={col} colonnes={colonnesAuChoix} toujours="Employé" />
+            </span>
+          )}
         </div>
       </div>
 
@@ -548,6 +624,7 @@ export default function EmployesPage() {
         </div>
       )}
 
+      {erreurRapport && <ErrorNote>Rapport impossible : {erreurRapport}</ErrorNote>}
       {isLoading && <Spinner label="Chargement des employés…" />}
       {error && <ErrorNote>Erreur : {error.message}</ErrorNote>}
       {data && lignes.length === 0 && <EmptyState>Aucun employé trouvé.</EmptyState>}
@@ -615,10 +692,13 @@ export default function EmployesPage() {
             isPlaceholderData ? 'opacity-60' : ''
           }`}
         >
-          <table className="w-full min-w-[1500px] text-left text-sm">
+          <table
+            className={`${col.fixe ? 'table-fixed [&_td]:overflow-hidden' : 'w-full min-w-[1500px]'} text-left text-sm`}
+            style={col.fixe ? { width: col.largeurTableau(colonnesVisibles) } : undefined}
+          >
             <thead>
               <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                <th className="fige-gauche px-3 py-3.5 font-medium">
+                <th data-col="case" style={col.style('case')} className="fige-gauche px-3 py-3.5 font-medium">
                   <input
                     type="checkbox"
                     aria-label="Tout cocher sur cette page"
@@ -637,22 +717,24 @@ export default function EmployesPage() {
                     }
                   />
                 </th>
-                <th className="px-4 py-3.5 font-medium">Employé</th>
-                {estAdmin && toutesEntreprises && (
-                  <th className="px-4 py-3.5 font-medium">Entreprise</th>
+                <th {...enTete('employe', 'px-4 py-3.5 font-medium')}>Employé<PoigneeColonne col={col} code="employe" /></th>
+                {estAdmin && toutesEntreprises && col.visible('entreprise') && (
+                  <th {...enTete('entreprise', 'px-4 py-3.5 font-medium')}>Entreprise<PoigneeColonne col={col} code="entreprise" /></th>
                 )}
-                <th className="px-4 py-3.5 font-medium">Annexe</th>
-                <th className="px-4 py-3.5 font-medium">Identité</th>
-                <th className="px-4 py-3.5 font-medium">Contact</th>
-                <th className="px-4 py-3.5 font-medium">Dates</th>
-                <th className="px-4 py-3.5 font-medium">Contrat</th>
-                <th className="px-4 py-3.5 font-medium">Règlement</th>
-                <th className="px-4 py-3.5 text-right font-medium">Salaire</th>
-                <th className="px-4 py-3.5 text-right font-medium"
-                    title={`Jours travaillés en ${MOIS_FR[moisJ - 1]} ${anneeJ}`}>
-                  Jours
-                </th>
-                <th className="fige-droite px-4 py-3.5" />
+                {col.visible('annexe') && <th {...enTete('annexe', 'px-4 py-3.5 font-medium')}>Annexe<PoigneeColonne col={col} code="annexe" /></th>}
+                {col.visible('identite') && <th {...enTete('identite', 'px-4 py-3.5 font-medium')}>Identité<PoigneeColonne col={col} code="identite" /></th>}
+                {col.visible('contact') && <th {...enTete('contact', 'px-4 py-3.5 font-medium')}>Contact<PoigneeColonne col={col} code="contact" /></th>}
+                {col.visible('dates') && <th {...enTete('dates', 'px-4 py-3.5 font-medium')}>Dates<PoigneeColonne col={col} code="dates" /></th>}
+                {col.visible('contrat') && <th {...enTete('contrat', 'px-4 py-3.5 font-medium')}>Contrat<PoigneeColonne col={col} code="contrat" /></th>}
+                {col.visible('reglement') && <th {...enTete('reglement', 'px-4 py-3.5 font-medium')}>Règlement<PoigneeColonne col={col} code="reglement" /></th>}
+                {col.visible('salaire') && <th {...enTete('salaire', 'px-4 py-3.5 text-right font-medium')}>Salaire<PoigneeColonne col={col} code="salaire" /></th>}
+                {col.visible('jours') && (
+                  <th {...enTete('jours', 'px-4 py-3.5 text-right font-medium')}
+                      title={`Jours travaillés en ${MOIS_FR[moisJ - 1]} ${anneeJ}`}>
+                    Jours<PoigneeColonne col={col} code="jours" />
+                  </th>
+                )}
+                <th data-col="actions" style={col.style('actions')} className="fige-droite px-4 py-3.5" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -736,34 +818,34 @@ export default function EmployesPage() {
                       </div>
                     </td>
 
-                    {estAdmin && toutesEntreprises && (
+                    {estAdmin && toutesEntreprises && col.visible('entreprise') && (
                       <td className="max-w-40 truncate px-4 py-3.5 font-medium text-slate-700">
                         {entreprises?.find((c) => c.id === emp.company_id)?.name ?? '—'}
                       </td>
                     )}
 
-                    <td className="max-w-44 truncate px-4 py-3.5 text-slate-600">{siteCell(emp.site_id)}</td>
+                    {col.visible('annexe') && (<td className="max-w-44 truncate px-4 py-3.5 text-slate-600">{siteCell(emp.site_id)}</td>)}
 
                     {/* Identité : CIN et CNSS ensemble */}
-                    <td className="px-4 py-3.5">
+                    {col.visible('identite') && (<td className="px-4 py-3.5">
                       <p className="text-slate-700">{emp.cin ?? '—'}</p>
                       <p className="text-xs text-slate-500">
                         {emp.cnss ? `CNSS ${emp.cnss}` : 'CNSS —'}
                       </p>
-                    </td>
+                    </td>)}
 
                     {/* Contact : téléphone, puis ville et adresse */}
-                    <td className="max-w-52 px-4 py-3.5">
+                    {col.visible('contact') && (<td className="max-w-52 px-4 py-3.5">
                       <p className="chiffres-ltr truncate tabular-nums text-slate-700">
                         {(optTelEspaceListe ? telephoneEspace(emp.telephone) : emp.telephone) || '—'}
                       </p>
                       <p className="truncate text-xs text-slate-500" title={emp.adresse ?? undefined}>
                         {[emp.ville, emp.adresse].filter(Boolean).join(' · ') || '—'}
                       </p>
-                    </td>
+                    </td>)}
 
                     {/* Dates : naissance avec l'âge, puis embauche */}
-                    <td className="whitespace-nowrap px-4 py-3.5">
+                    {col.visible('dates') && (<td className="whitespace-nowrap px-4 py-3.5">
                       <p className="text-slate-700">
                         {formatDateFr(emp.date_naissance)}
                         {retirement && (
@@ -773,9 +855,9 @@ export default function EmployesPage() {
                       <p className="text-xs text-slate-500">
                         Embauche {formatDateFr(emp.date_embauche)}
                       </p>
-                    </td>
+                    </td>)}
 
-                    <td className="px-4 py-3.5">
+                    {col.visible('contrat') && (<td className="px-4 py-3.5">
                       {contrat ? (
                         <div>
                           <p className="whitespace-nowrap text-xs font-medium text-slate-700">
@@ -793,20 +875,20 @@ export default function EmployesPage() {
                       ) : (
                         <span className="text-xs text-slate-400">Aucun contrat</span>
                       )}
-                    </td>
+                    </td>)}
 
                     {/* Règlement : mode, puis banque et RIB */}
-                    <td className="max-w-48 px-4 py-3.5">
+                    {col.visible('reglement') && (<td className="max-w-48 px-4 py-3.5">
                       <p className="text-slate-700">{emp.mode_reglement ?? '—'}</p>
                       {(emp.banque || emp.rib) && (
                         <p className="truncate font-mono text-[11px] text-slate-500" title={emp.rib ?? undefined}>
                           {[emp.banque, emp.rib].filter(Boolean).join(' · ')}
                         </p>
                       )}
-                    </td>
+                    </td>)}
 
                     {/* Salaire, avec les heures par jour en dessous */}
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                    {col.visible('salaire') && (<td className="whitespace-nowrap px-4 py-3.5 text-right">
                       <p className="font-medium tabular-nums text-slate-900">
                         {emp.salaire != null ? formatDH(emp.salaire) : '—'}
                       </p>
@@ -818,9 +900,9 @@ export default function EmployesPage() {
                           dette {formatDH(emp.dette)}
                         </p>
                       )}
-                    </td>
+                    </td>)}
 
-                    <td className="px-4 py-3.5 text-right font-medium tabular-nums text-slate-900">
+                    {col.visible('jours') && (<td className="px-4 py-3.5 text-right font-medium tabular-nums text-slate-900">
                       {(() => {
                         const j = joursDuMois?.[emp.id]
                         if (!j) return <span className="text-slate-300">0</span>
@@ -837,7 +919,7 @@ export default function EmployesPage() {
                           </>
                         )
                       })()}
-                    </td>
+                    </td>)}
 
                     <td
                       className="fige-droite px-4 py-3.5 text-right"
@@ -967,6 +1049,15 @@ export default function EmployesPage() {
         />
       )}
 
+      {rapport?.genre === 'corriger' && (
+        <RapportACorrigerPrint employes={rapport.employes} entreprise={company?.name ?? ''}
+                               nomSite={siteName} onClose={() => setRapport(null)} />
+      )}
+      {rapport?.genre === 'cin' && (
+        <ListeCinPrint employes={rapport.employes} entreprise={company?.name ?? ''}
+                       nomSite={siteName} onClose={() => setRapport(null)} />
+      )}
+
       {impression && (
         <ContratRedaction
           employee={impression.employee}
@@ -1081,6 +1172,7 @@ function EmployeeFormModal({
   const optNoms = useOption('opt_noms_nettoyes')
   const optChampManquant = useOption('opt_champ_manquant')
   const optBrouillon = useOption('opt_brouillon_fiche')
+  const optQuitter = useOption('opt_alerte_quitter')
   const nouveauTelephone = optTel || optTelEspace
   const [formInitial] = useState(() => ({
     site_id: employee?.site_id ?? siteParDefaut ?? '',
@@ -1118,6 +1210,14 @@ function EmployeeFormModal({
   }))
   const [form, setForm] = useState(formInitial)
   const modifiee = JSON.stringify(form) !== JSON.stringify(formInitial)
+  /* ALERTE AVANT DE QUITTER (option) : l'onglet ne se ferme pas, ni la
+     fiche, sans qu'on ait confirmé la perte de la saisie. */
+  useAlerteQuitter(optQuitter && modifiee)
+  const fermer = () => {
+    if (optQuitter && modifiee && !window.confirm(
+      'Des changements ne sont pas enregistrés dans cette fiche. Fermer quand même ?')) return
+    onClose()
+  }
   /* LE BROUILLON (option) : ce qui est tapé se garde sur ce poste, et
      revient si la fenêtre se ferme avant l'enregistrement. */
   const brouillon = useBrouillon(
@@ -1470,7 +1570,7 @@ function EmployeeFormModal({
   })
 
   return (
-    <div className="modale fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}
+    <div className="modale fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={fermer}
          onKeyDown={surClavier}>
       <div
         ref={panneauRef}
@@ -1956,7 +2056,7 @@ function EmployeeFormModal({
             <SupprimerEmploye employee={employee} onDeleted={onClose} />
           )}
           <button
-            onClick={onClose}
+            onClick={fermer}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700"
           >
             {employee && vue === 'dossier' ? 'Fermer' : 'Annuler'}

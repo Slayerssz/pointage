@@ -53,6 +53,28 @@ export type CleOption =
   | 'opt_photos_listes'
   | 'opt_recherche_tolerante'
   | 'opt_nouveau_look'
+  // Troisième liste (23 déc. 2026, BLOC 121)
+  | 'opt_synchro_instantanee'
+  | 'opt_chargement_moderne'
+  | 'opt_noms_menu'
+  | 'opt_enregistre_visible'
+  | 'opt_nouveautes'
+  | 'opt_visite_guidee'
+  | 'opt_calendrier_mois'
+  | 'opt_zoom_grille'
+  | 'opt_selection_cases'
+  | 'opt_colonnes_largeur'
+  | 'opt_colonnes_choix'
+  | 'opt_rapport_a_corriger'
+  | 'opt_liste_cin'
+  | 'opt_photo_deposer'
+  | 'opt_alerte_quitter'
+  | 'opt_masquer_montants'
+  | 'opt_deplacer_sites'
+  | 'opt_graphiques_interactifs'
+  | 'opt_fete_cloture'
+  | 'opt_assistant'
+  | 'opt_assistant_tous'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 

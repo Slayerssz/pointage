@@ -4,6 +4,8 @@ import { supabase } from '../../lib/supabase'
 import { formatDateFr } from '../../lib/dates'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import AnalyticsPaie from '../../components/AnalyticsPaie'
+import { useOption } from '../../lib/options'
+import { lireTout } from '../../lib/pagination'
 
 interface Dashboard {
   date: string
@@ -31,6 +33,11 @@ interface Dashboard {
 export default function AnalyticsPage() {
   // Sélecteur d'entreprise : « toutes » ou une entreprise précise.
   const [scope, setScope] = useState<string>('all')
+  // GRAPHIQUES INTERACTIFS (option) : une barre cliquée montre ses agents.
+  const interactif = useOption('opt_graphiques_interactifs')
+  const [choix, setChoix] = useState<Choix | null>(null)
+  const choisir = (type: Choix['type']) =>
+    interactif ? (label: string) => setChoix({ type, label }) : undefined
 
   const { data: allCompanies } = useQuery({
     queryKey: ['companies-all'],
@@ -122,32 +129,163 @@ export default function AnalyticsPage() {
               <BarList
                 items={data.par_entreprise.map((e) => ({ label: e.nom, n: e.actifs }))}
                 emptyLabel="Aucune donnée"
+                onChoisir={choisir('entreprise')}
               />
             </Section>
             <Section title="Par qualification">
-              <BarList items={data.par_qualification} emptyLabel="Aucune donnée" />
+              <BarList items={data.par_qualification} emptyLabel="Aucune donnée" onChoisir={choisir('qualification')} />
             </Section>
             <Section title="Répartition par âge (en poste)">
               <BarList
                 items={Object.entries(data.age_tranches).map(([label, n]) => ({ label, n }))}
                 keepOrder
+                onChoisir={choisir('age')}
               />
             </Section>
             <Section title="Par mode de règlement">
-              <BarList items={data.par_reglement} emptyLabel="Aucune donnée" />
+              <BarList items={data.par_reglement} emptyLabel="Aucune donnée" onChoisir={choisir('reglement')} />
             </Section>
             <Section title="Villes (top 12)">
-              <BarList items={data.par_ville} emptyLabel="Aucune donnée" />
+              <BarList items={data.par_ville} emptyLabel="Aucune donnée" onChoisir={choisir('ville')} />
             </Section>
             <Section title="Embauches (12 derniers mois)">
               <BarList
                 items={data.embauches_par_mois.map((m) => ({ label: m.mois, n: m.n }))}
                 keepOrder
+                onChoisir={choisir('embauche')}
               />
             </Section>
           </div>
         </div>
       )}
+
+      {interactif && choix && data && (
+        <PanneauAgents
+          choix={choix}
+          scope={scope}
+          jour={data.date}
+          societes={allCompanies ?? []}
+          onFermer={() => setChoix(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+/** La barre cliquée : quel graphique, et quelle étiquette. */
+interface Choix {
+  type: 'entreprise' | 'qualification' | 'ville' | 'reglement' | 'age' | 'embauche'
+  label: string
+}
+
+interface AgentGraphique {
+  id: string
+  nom_prenom: string
+  cin: string | null
+  actif: boolean
+  company_id: string
+  qualification: string | null
+  ville: string | null
+  mode_reglement: string | null
+  date_naissance: string | null
+  date_embauche: string | null
+  site: { name: string } | null
+}
+
+/** Âge révolu au jour du tableau de bord, comme en base. */
+function age(naissance: string, jour: string) {
+  const [an, mn, jn] = naissance.split('-').map(Number)
+  const [aj, mj, jj] = jour.split('-').map(Number)
+  return aj - an - (mj < mn || (mj === mn && jj < jn) ? 1 : 0)
+}
+
+/**
+ * LES AGENTS DERRIÈRE UNE BARRE.
+ *
+ * On relit les fiches avec le même périmètre que le tableau de bord,
+ * puis on garde celles qui tombent dans la barre — avec les mêmes
+ * règles que le calcul en base (en poste, « (non renseigné) », âge
+ * au jour affiché). Rien n'est écrit.
+ */
+function PanneauAgents({ choix, scope, jour, societes, onFermer }: {
+  choix: Choix
+  scope: string
+  jour: string
+  societes: { id: string; name: string }[]
+  onFermer: () => void
+}) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['analytics-agents', scope],
+    queryFn: () => lireTout<AgentGraphique>((de, a) => {
+      let r = supabase.from('employees').select(
+        'id, nom_prenom, cin, actif, company_id, qualification, ville, mode_reglement, '
+        + 'date_naissance, date_embauche, site:sites(name)')
+      if (scope !== 'all') r = r.eq('company_id', scope)
+      return r.order('nom_prenom').order('id').range(de, a)
+        .returns<AgentGraphique[]>()
+    }),
+  })
+
+  const nr = (v: string | null) => v ?? '(non renseigné)'
+  const garde = (e: AgentGraphique) => {
+    const l = choix.label
+    switch (choix.type) {
+      case 'entreprise': return e.actif && societes.find((c) => c.id === e.company_id)?.name === l
+      case 'qualification': return e.actif && nr(e.qualification) === l
+      case 'ville': return e.actif && nr(e.ville) === l
+      case 'reglement': return e.actif && nr(e.mode_reglement) === l
+      case 'embauche': return (e.date_embauche ?? '').slice(0, 7) === l
+      case 'age': {
+        if (!e.actif || !e.date_naissance) return false
+        const a = age(e.date_naissance, jour)
+        if (l === '65+') return a >= 65
+        const [min, max] = l.split('-').map(Number)
+        return a >= min && a <= max
+      }
+    }
+  }
+  const agents = (data ?? []).filter(garde)
+
+  return (
+    <div className="modale fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onFermer}>
+      <div
+        data-testid="panneau-agents-graphique"
+        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl bg-white p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <h2 className="text-base font-semibold text-slate-900">
+            {choix.label}
+            {data && <span className="ml-2 text-sm font-normal text-slate-500">{agents.length} agent(s)</span>}
+          </h2>
+          <button onClick={onFermer} className="text-slate-400 hover:text-slate-700" aria-label="Fermer">✕</button>
+        </div>
+        {isLoading && <Spinner label="Lecture des agents…" />}
+        {error && <ErrorNote>Erreur : {(error as Error).message}</ErrorNote>}
+        {data && agents.length === 0 && <EmptyState>Aucun agent</EmptyState>}
+        {agents.length > 0 && (
+          <div className="overflow-y-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+                  <th className="py-1.5 pr-2 font-semibold">Nom</th>
+                  <th className="py-1.5 pr-2 font-semibold">C.I.N.</th>
+                  <th className="py-1.5 font-semibold">Site</th>
+                </tr>
+              </thead>
+              <tbody>
+                {agents.map((e) => (
+                  <tr key={e.id} className="border-b border-slate-100 last:border-0">
+                    <td className="py-1.5 pr-2 text-slate-900">{e.nom_prenom}</td>
+                    <td className="py-1.5 pr-2 tabular-nums text-slate-600">{e.cin ?? '—'}</td>
+                    <td className="py-1.5 text-slate-600">{e.site?.name ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -193,10 +331,13 @@ function BarList({
   items,
   emptyLabel,
   keepOrder,
+  onChoisir,
 }: {
   items: { label: string; n: number }[]
   emptyLabel?: string
   keepOrder?: boolean
+  /** Graphiques interactifs : une ligne cliquée ouvre ses agents. */
+  onChoisir?: (label: string) => void
 }) {
   if (!items || items.length === 0) return <EmptyState>{emptyLabel ?? 'Aucune donnée'}</EmptyState>
   const rows = keepOrder ? items : [...items].sort((a, b) => b.n - a.n)
@@ -204,7 +345,18 @@ function BarList({
   return (
     <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       {rows.map((r) => (
-        <div key={r.label} className="flex items-center gap-3">
+        <div
+          key={r.label}
+          {...(onChoisir && {
+            role: 'button',
+            tabIndex: 0,
+            'data-testid': 'barre-graphique',
+            title: 'Voir les agents',
+            onClick: () => onChoisir(r.label),
+            onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter') onChoisir(r.label) },
+          })}
+          className={`flex items-center gap-3 ${onChoisir ? '-mx-1 cursor-pointer rounded px-1 hover:bg-slate-50' : ''}`}
+        >
           <span className="w-40 shrink-0 truncate text-xs text-slate-600" title={r.label}>
             {r.label}
           </span>

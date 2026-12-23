@@ -24,7 +24,9 @@ import { exporterPaieExcel, exporterPaiePdf } from '../../lib/exports'
 import { formatDateFr } from '../../lib/dates'
 import { useMemoireUrl } from '../../lib/memoire'
 import EcartsMoisAvant from '../../components/EcartsMoisAvant'
+import CalendrierMois from '../../components/CalendrierMois'
 import { useOption } from '../../lib/options'
+import OeilMontants from '../../components/MasquerMontants'
 import { cleRecherche } from '../../lib/verifications'
 import {
   avecRetour, useDrapeauUrl, useParamUrl, usePoserParams, useRetourAuMemeEndroit,
@@ -82,6 +84,15 @@ export default function PaiePage({ dansSection }: { dansSection?: boolean }) {
     annee === maintenant.getFullYear() && mois === maintenant.getMonth() + 1
   const statutDuMois = (a: number, m: number) =>
     periodes?.find((p) => p.annee === a && p.mois === m) ?? null
+  // CALENDRIER POUR CHOISIR LE MOIS (option) : seul le libellé change.
+  const optCalendrier = useOption('opt_calendrier_mois')
+  const pastille = (() => {
+    const p = statutDuMois(annee, mois)
+    return p ? (
+      <span className="ml-2 inline-block h-2 w-2 rounded-full align-middle"
+            style={{ backgroundColor: couleurStatut(p) }} />
+    ) : null
+  })()
 
   return (
     <div className="mx-auto w-full max-w-none">
@@ -104,16 +115,22 @@ export default function PaiePage({ dansSection }: { dansSection?: boolean }) {
         >
           ←
         </button>
+        {optCalendrier ? (
+          <CalendrierMois
+            annee={annee}
+            mois={mois}
+            max={{ annee: maintenant.getFullYear(), mois: maintenant.getMonth() + 1 }}
+            onChange={allerAu}
+            className="min-w-44 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-center text-sm font-semibold text-slate-900 hover:bg-slate-50"
+          >
+            {pastille}
+          </CalendrierMois>
+        ) : (
         <span className="min-w-44 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-center text-sm font-semibold text-slate-900">
           {moisLabel(annee, mois)}
-          {(() => {
-            const p = statutDuMois(annee, mois)
-            return p ? (
-              <span className="ml-2 inline-block h-2 w-2 rounded-full align-middle"
-                    style={{ backgroundColor: couleurStatut(p) }} />
-            ) : null
-          })()}
+          {pastille}
         </span>
+        )}
         <button
           onClick={() => decaler(1)}
           disabled={estMoisCourant}
@@ -737,6 +754,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <OeilMontants />
             <button
               onClick={() => exporter('excel')}
               disabled={exportEnCours !== null || !lignes?.length}
@@ -928,7 +946,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 <span className="block text-xs font-semibold tracking-wide uppercase">
                   {c.mode || 'Tout'}
                 </span>
-                <span className={`mt-1 block text-lg font-semibold tabular-nums ${actif ? '' : 'text-slate-900'}`}>
+                <span data-montant className={`mt-1 block text-lg font-semibold tabular-nums ${actif ? '' : 'text-slate-900'}`}>
                   {formatDH(c.total)}
                 </span>
                 <span className={`block text-xs ${actif ? 'text-slate-300' : 'text-slate-500'}`}>
@@ -1053,7 +1071,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 {g.mode}
                 <span className="ml-2 font-normal normal-case text-slate-500">
                   {g.liste.length} employé{g.liste.length > 1 ? 's' : ''} ·{' '}
-                  {formatDH(g.totaux.total_net)}
+                  <span data-montant>{formatDH(g.totaux.total_net)}</span>
                 </span>
               </p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -1177,7 +1195,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                       {g.mode}
                       <span className="ml-2 font-normal normal-case text-slate-500">
                         {g.liste.length} employé{g.liste.length > 1 ? 's' : ''} ·{' '}
-                        {formatDH(g.totaux.total_net)}
+                        <span data-montant>{formatDH(g.totaux.total_net)}</span>
                       </span>
                     </span>
                     <span className="flex items-center gap-1.5">
@@ -1695,7 +1713,7 @@ function LigneRow({
           <p className="truncate text-xs text-slate-400">{ligne.site_principal_nom}</p>
         )}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+      <td data-montant className="px-3 py-2 text-right tabular-nums text-slate-600">
         {fiche.brut == null ? '—' : formatDH(fiche.brut)}
       </td>
       <td className="px-3 py-2 text-center tabular-nums text-slate-700">
@@ -1736,26 +1754,26 @@ function LigneRow({
         ) : (
           <span title="Gardes doubles et repos travaillés">
             {formatNombre(Number(ligne.heures_sup))} h
-            <span className="ml-1 text-xs text-slate-500">
+            <span data-montant className="ml-1 text-xs text-slate-500">
               ({formatDH(Number(ligne.montant_heures_sup ?? 0))})
             </span>
           </span>
         )}
       </td>
-      <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+      <td data-montant className="px-3 py-2 text-right tabular-nums text-slate-700">
         {fiche.net == null ? '—' : formatDH(fiche.net)}
       </td>
-      <td className="px-3 py-2 text-right">{champ(transport, setTransport)}</td>
-      <td className="px-3 py-2 text-right">{champ(panier, setPanier)}</td>
-      <td className="px-3 py-2 text-right">{champ(prime, setPrime)}</td>
-      <td className="px-3 py-2 text-right">
+      <td data-montant className="px-3 py-2 text-right">{champ(transport, setTransport)}</td>
+      <td data-montant className="px-3 py-2 text-right">{champ(panier, setPanier)}</td>
+      <td data-montant className="px-3 py-2 text-right">{champ(prime, setPrime)}</td>
+      <td data-montant className="px-3 py-2 text-right">
         {champ(dette, setDette, resteDette || undefined)}
         {resteDette > 0 && (
-          <p className="mt-0.5 text-[10px] text-amber-700">reste {formatDH(resteDette)}</p>
+          <p className="mt-0.5 text-[10px] text-amber-700">reste <span data-montant>{formatDH(resteDette)}</span></p>
         )}
       </td>
-      <td className="px-3 py-2 text-right">{champ(autres, setAutres)}</td>
-      <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
+      <td data-montant className="px-3 py-2 text-right">{champ(autres, setAutres)}</td>
+      <td data-montant className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
         {formatDH(ligne.net_a_payer)}
       </td>
       <td className="px-3 py-2">
@@ -1802,8 +1820,7 @@ function CartePaie({
   const saisie = (etiquette: string, noeud: React.ReactNode, sous?: React.ReactNode) => (
     <label className="block">
       <span className="mb-0.5 block text-[11px] text-slate-500">{etiquette}</span>
-      {noeud}
-      {sous}
+      <span data-montant className="block">{noeud}{sous}</span>
     </label>
   )
 
@@ -1829,12 +1846,12 @@ function CartePaie({
         </div>
         <div className="shrink-0 text-right">
           <p className="text-[11px] text-slate-400">Net à payer</p>
-          <p className="font-semibold tabular-nums text-slate-900">{formatDH(ligne.net_a_payer)}</p>
+          <p data-montant className="font-semibold tabular-nums text-slate-900">{formatDH(ligne.net_a_payer)}</p>
         </div>
       </div>
 
       <dl className="mt-2.5 grid grid-cols-4 gap-2 border-y border-slate-100 py-2">
-        {chiffre('Salaire brut', fiche.brut == null ? '—' : formatMontant(fiche.brut))}
+        {chiffre('Salaire brut', fiche.brut == null ? '—' : <span data-montant>{formatMontant(fiche.brut)}</span>)}
         {chiffre('Jours', formatNombre(ligne.gardes_travaillees))}
         {chiffre('Payés', (
           <span className={`inline-block rounded px-1.5 font-semibold ${
@@ -1843,7 +1860,7 @@ function CartePaie({
             {formatNombre(ligne.jours_payes)}
           </span>
         ))}
-        {chiffre('Salaire net', fiche.net == null ? '—' : formatMontant(fiche.net))}
+        {chiffre('Salaire net', fiche.net == null ? '—' : <span data-montant>{formatMontant(fiche.net)}</span>)}
       </dl>
 
       <div className="mt-2 grid grid-cols-2 gap-2">
@@ -1905,7 +1922,7 @@ function RapprochementPaie({
     return (
       <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
         <strong className="tabular-nums">{controle.agents}</strong> agent(s) ·{' '}
-        <strong className="tabular-nums">{formatDH(controle.total)}</strong> — tout le
+        <strong data-montant className="tabular-nums">{formatDH(controle.total)}</strong> — tout le
         monde figure sur une liste, une seule fois.
       </div>
     )
@@ -1924,7 +1941,7 @@ function RapprochementPaie({
           </p>
           <p className="mt-1 text-sm text-red-800">{noms(manquants)}{reste(manquants)}</p>
           <p className="mt-1 text-xs text-red-700">
-            Manque à payer : {formatDH(controle.total - controle.totalImprime)}
+            Manque à payer : <span data-montant>{formatDH(controle.total - controle.totalImprime)}</span>
           </p>
         </div>
       )}
@@ -1970,9 +1987,9 @@ function RapprochementPaie({
 
       <p className="px-1 text-xs text-slate-500">
         Le mois : <strong className="tabular-nums">{controle.agents}</strong> agent(s),{' '}
-        <strong className="tabular-nums">{formatDH(controle.total)}</strong>. Les listes :{' '}
+        <strong data-montant className="tabular-nums">{formatDH(controle.total)}</strong>. Les listes :{' '}
         <strong className="tabular-nums">{controle.agentsImprimes}</strong> agent(s),{' '}
-        <strong className="tabular-nums">{formatDH(controle.totalImprime)}</strong>.
+        <strong data-montant className="tabular-nums">{formatDH(controle.totalImprime)}</strong>.
       </p>
     </div>
   )

@@ -13,8 +13,9 @@ import type { Employee, Site } from '../lib/types'
 import { MOIS_FR } from '../lib/dates'
 import { DayCell, type CellSelection } from './PointageCellule'
 import { heuresPlafondAgent } from '../lib/plafondAgent'
-import { gardeInfo } from '../lib/gardes'
-import MenuCase from './MenuCase'
+import { gardeCouleur, gardeInfo, gardeSymbole } from '../lib/gardes'
+import MenuCase, { CHOIX } from './MenuCase'
+import CalendrierMois from './CalendrierMois'
 import BandeAnnexes from './BandeAnnexes'
 import { EmptyState, ErrorNote, Spinner } from './ui'
 import { useOption } from '../lib/options'
@@ -101,6 +102,11 @@ interface Source { empId: string; date: string; type: string }
 /** Les quatre coins de ce que la poignée a couvert, en indices. */
 interface Etendue { l0: number; c0: number; l1: number; c1: number }
 
+/* Le zoom de la grille (option) : gardé sur cet ordinateur. */
+const CLE_ZOOM = 'pointage-zoom-grille'
+const ZOOM_MIN = 60
+const ZOOM_MAX = 160
+
 export default function PointageMois({
   titre,
   principalId,
@@ -171,12 +177,27 @@ export default function PointageMois({
   const optCarte = useOption('opt_carte_survol')
   const [colSurvol, setColSurvol] = useState<number | null>(null)
   const optTolerante = useOption('opt_recherche_tolerante')
+  // ZOOM, SÉLECTION DE PLUSIEURS CASES, CALENDRIER DU MOIS (options).
+  const optZoom = useOption('opt_zoom_grille')
+  const optSelection = useOption('opt_selection_cases')
+  const optCalendrier = useOption('opt_calendrier_mois')
+  const grille = useRef<HTMLDivElement>(null)
+  const cumulRoue = useRef(0)
+  const [zoom, setZoom] = useState(() =>
+    Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(localStorage.getItem(CLE_ZOOM)) || 100)))
+  // La dernière case cliquée, et le bloc que Maj + clic a tendu depuis elle.
+  const [ancreSel, setAncreSel] = useState<{ l: number; c: number } | null>(null)
+  const [bloc, setBloc] = useState<Etendue | null>(null)
   const [pile, setPile] = useState<Geste[]>([])
   const [annulation, setAnnulation] = useState<string | null>(null)
   const [enAnnulation, setEnAnnulation] = useState(false)
   const pileVide = `${annee}-${mois}-${principalId ?? ''}-${annexes[0]?.id ?? ''}`
   const [clePile, setClePile] = useState(pileVide)
   if (clePile !== pileVide) { setClePile(pileVide); setPile([]); setAnnulation(null) }
+  // Les lignes changent (mois, site, recherche, annexe) : la sélection ne vaut plus.
+  const cleSel = `${pileVide}|${recherche}|${annexeChoisie ?? ''}`
+  const [cleBloc, setCleBloc] = useState(cleSel)
+  if (cleBloc !== cleSel) { setCleBloc(cleSel); setBloc(null); setAncreSel(null) }
   const noterGeste = (g: Geste | null) => {
     if (!optionAnnuler) return
     setPile((p) => empiler(p, g))
@@ -246,10 +267,10 @@ export default function PointageMois({
   // Ce que la poignée a couvert, remis à l'endroit : on tire aussi bien
   // vers le haut et vers la gauche, et les bornes arrivent alors à
   // l'envers.
-  const dansEtendue = (l: number, c: number) => {
-    if (!etendue) return false
-    return l >= Math.min(etendue.l0, etendue.l1) && l <= Math.max(etendue.l0, etendue.l1)
-      && c >= Math.min(etendue.c0, etendue.c1) && c <= Math.max(etendue.c0, etendue.c1)
+  const dansZone = (z: Etendue | null, l: number, c: number) => {
+    if (!z) return false
+    return l >= Math.min(z.l0, z.l1) && l <= Math.max(z.l0, z.l1)
+      && c >= Math.min(z.c0, z.c1) && c <= Math.max(z.c0, z.c1)
   }
 
   // Le mois affiché décide de qui doit y figurer : quelqu'un parti
@@ -363,8 +384,15 @@ export default function PointageMois({
    * L'écriture est séquentielle : la base pose une journée à la fois, et
    * trente appels en parallèle sur le même agent finiraient par se
    * marcher dessus.
+   *
+   * La sélection de plusieurs cases (option) passe par ici aussi : même
+   * règle, même arrêt au premier refus, même geste à annuler. « depart »
+   * est la case d'où part la poignée ; « demander » fait confirmer.
+   * Rend faux si l'on a renoncé.
    */
-  const appliquerRecopie = async (src: Source, zone: Etendue) => {
+  const appliquerBloc = async (
+    zone: Etendue, type: string, depart?: { empId: string; date: string }, demander = false,
+  ): Promise<boolean> => {
     const l0 = Math.min(zone.l0, zone.l1); const l1 = Math.max(zone.l0, zone.l1)
     const c0 = Math.min(zone.c0, zone.c1); const c1 = Math.max(zone.c0, zone.c1)
 
@@ -372,7 +400,7 @@ export default function PointageMois({
        vide que ce qui porte quelque chose, et jamais une journée
        verrouillée — la base refuserait, mais autant ne pas la
        déranger trente fois pour rien. */
-    const vider = src.type === ''
+    const vider = type === ''
     const aFaire: { employee_id: string; date: string; pointageId?: string }[] = []
     for (let l = l0; l <= l1; l++) {
       const emp = lignes[l]
@@ -380,7 +408,7 @@ export default function PointageMois({
       for (let c = c0; c <= c1; c++) {
         const d = jours[c]
         if (!d) continue
-        if (emp.id === src.empId && d === src.date) continue  // la case de départ
+        if (emp.id === depart?.empId && d === depart.date) continue  // la case de départ
         if (d > today) continue                               // pas l'avenir
         if (emp.date_sortie && d > emp.date_sortie) continue  // plus là
         if (emp.date_embauche && d < emp.date_embauche) continue // pas encore là
@@ -394,7 +422,13 @@ export default function PointageMois({
         }
       }
     }
-    if (aFaire.length === 0) return
+    if (aFaire.length === 0) {
+      if (demander) alert('Aucune case à changer dans la sélection.')
+      return true
+    }
+    if (demander && aFaire.length > 1 && !window.confirm(vider
+      ? `Effacer ${aFaire.length} cases ?`
+      : `Poser « ${type} » sur ${aFaire.length} cases ?`)) return false
 
     setRecopie({ faits: 0, total: aFaire.length })
     let faits = 0
@@ -404,7 +438,7 @@ export default function PointageMois({
       const { error } = vider
         ? await supabase.rpc('supprimer_pointage', { p_pointage_id: cible.pointageId })
         : await supabase.rpc('marquer_present', {
-            p_employee_id: cible.employee_id, p_date: cible.date, p_type: src.type,
+            p_employee_id: cible.employee_id, p_date: cible.date, p_type: type,
           })
       // Un refus de la base — mois clôturé, droit manquant — arrête
       // tout : insister trente fois donnerait trente fois la même
@@ -417,10 +451,16 @@ export default function PointageMois({
     // Tout le tirage s'annule d'un seul coup — seulement ce qui a été posé.
     noterGeste(faireGeste(aFaire.slice(0, faits).map((c, i) => ({
       employee_id: c.employee_id, date: c.date, avant: avants[i],
-      apres: vider ? null : src.type,
+      apres: vider ? null : type,
     }))))
     void qc.invalidateQueries({ queryKey: ['pointages-des-annexes'] })
     void qc.invalidateQueries({ queryKey: ['periode-du-mois'] })
+    return true
+  }
+
+  /** Remplir le bloc sélectionné (type vide : l’effacer), puis le lâcher. */
+  const remplirBloc = async (type: string) => {
+    if (bloc && await appliquerBloc(bloc, type, undefined, true)) setBloc(null)
   }
 
   /**
@@ -506,11 +546,42 @@ export default function PointageMois({
       const depart = source
       setEtendue(null)
       setSource(null)
-      if (zone && depart) void appliquerRecopie(depart, zone)
+      if (zone && depart) void appliquerBloc(zone, depart.type, depart)
     }
     window.addEventListener('mouseup', relache)
     return () => window.removeEventListener('mouseup', relache)
   })
+
+  /* ZOOM DE LA GRILLE (option) : Ctrl + molette agrandit la grille
+     seule, pas la page. Il faut un écouteur non passif pour retenir
+     le zoom du navigateur. */
+  useEffect(() => {
+    const el = grille.current
+    if (!optZoom || !el) return
+    const roue = (e: WheelEvent) => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      // Une molette donne ~100 par cran, un pavé tactile des miettes : on cumule.
+      cumulRoue.current += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY
+      if (Math.abs(cumulRoue.current) < 50) return
+      const pas = cumulRoue.current < 0 ? 10 : -10
+      cumulRoue.current = 0
+      setZoom((z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z + pas)))
+    }
+    el.addEventListener('wheel', roue, { passive: false })
+    return () => el.removeEventListener('wheel', roue)
+  }, [optZoom])
+  useEffect(() => {
+    if (optZoom) localStorage.setItem(CLE_ZOOM, String(zoom))
+  }, [optZoom, zoom])
+
+  // Échap lâche la sélection.
+  useEffect(() => {
+    if (!bloc) return
+    const touche = (e: KeyboardEvent) => { if (e.key === 'Escape') setBloc(null) }
+    window.addEventListener('keydown', touche)
+    return () => window.removeEventListener('keydown', touche)
+  }, [bloc])
 
   const enChargement = employes.isLoading || pointages.isLoading
   const erreur = employes.error ?? pointages.error
@@ -536,9 +607,19 @@ export default function PointageMois({
           >
             ‹
           </button>
+          {optCalendrier ? (
+            <CalendrierMois
+              annee={annee}
+              mois={mois}
+              max={moisCourant}
+              onChange={(a, m) => setMois({ annee: a, mois: m })}
+              className="min-w-36 rounded-lg px-2 py-1.5 text-center text-sm font-medium text-slate-700 hover:bg-slate-50"
+            />
+          ) : (
           <span className="min-w-36 text-center text-sm font-medium text-slate-700">
             {MOIS_FR[mois - 1]} {annee}
           </span>
+          )}
           <button
             onClick={() => decalerMois(1)}
             disabled={auMoisCourant}
@@ -548,6 +629,15 @@ export default function PointageMois({
             ›
           </button>
         </div>
+
+        {optZoom && zoom !== 100 && (
+          <span data-testid="zoom-grille" className="shrink-0 text-xs text-slate-500">
+            Zoom {zoom} % ·{' '}
+            <button onClick={() => setZoom(100)} className="underline hover:text-slate-700">
+              Réinitialiser
+            </button>
+          </span>
+        )}
 
         {ouvrables && ouvrables.length > 1 && onChangerSite && (
           <SelecteurSite
@@ -604,6 +694,7 @@ export default function PointageMois({
 
       {/* ── La grille ──────────────────────────────────────────────── */}
       <div
+        ref={grille}
         className="min-h-0 flex-1 overflow-auto"
         onMouseLeave={() => { if (!tirage.current) setSurvol(null) }}
       >
@@ -621,6 +712,7 @@ export default function PointageMois({
 
         {!enChargement && !erreur && lignes.length > 0 && (
           <table className="border-separate border-spacing-0 text-sm"
+                 style={optZoom && zoom !== 100 ? { zoom: zoom / 100 } : undefined}
                  onMouseLeave={() => setColSurvol(null)}>
             <thead>
               <tr>
@@ -780,11 +872,16 @@ export default function PointageMois({
                                 type: p.quoi === 'recopier' ? p.type : '' }
                             : null)
                         }}
+                        // Maj + clic ne doit pas surligner le texte de la grille.
+                        onMouseDown={optSelection
+                          ? (ev) => { if (ev.shiftKey) ev.preventDefault() }
+                          : undefined}
                         title={ferieDe(d)}
                         className={`relative border-b border-slate-100 px-0.5 py-1 text-center ${
                           optLigneColonne ? 'group-hover:bg-sky-50' : 'group-hover:bg-slate-50'
                         } ${
-                          dansEtendue(iLigne, iJour) ? 'bg-emerald-100'
+                          dansZone(etendue, iLigne, iJour) ? 'bg-emerald-100'
+                            : optSelection && dansZone(bloc, iLigne, iJour) ? 'bg-sky-200'
                             : optLigneColonne && colSurvol === iJour ? 'bg-sky-50'
                             : optAujourdhui && d === today ? 'bg-emerald-50/70' : ''
                         } ${ferieDe(d)
@@ -798,7 +895,14 @@ export default function PointageMois({
                           sorti={Boolean(emp.date_sortie) && d > emp.date_sortie!}
                           jourDeSortie={emp.date_sortie === d}
                           onClick={(ev) => {
+                            // SÉLECTION (option) : Maj + clic tend un bloc
+                            // depuis la dernière case cliquée.
+                            if (optSelection && ev.shiftKey && ancreSel) {
+                              setBloc({ l0: ancreSel.l, c0: ancreSel.c, l1: iLigne, c1: iJour })
+                              return
+                            }
                             if (d > today) return
+                            if (optSelection) { setAncreSel({ l: iLigne, c: iJour }); setBloc(null) }
                             // Une case de quelqu'un de parti s'ouvre aussi :
                             // remplacement, ou annulation de la sortie.
                             setSelection({
@@ -864,6 +968,8 @@ export default function PointageMois({
       <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-2 text-xs text-slate-500">
         Du {formatDateFr(premier)} au {formatDateFr(dernier)}. Les jours à venir ne se
         pointent pas.
+        {optZoom && ' Ctrl + molette : zoom de la grille.'}
+        {optSelection && ' Maj + clic : sélectionner plusieurs cases.'}
       </footer>
 
       {menuPlus && (
@@ -912,6 +1018,43 @@ export default function PointageMois({
             employee_id: selection.employee.id, date: selection.date, avant, apres,
           }]))}
         />
+      )}
+
+      {/* LA SÉLECTION (option) : une lettre pour tout le bloc, ou l'effacer. */}
+      {optSelection && bloc && (
+        <div
+          data-testid="selection-barre"
+          className="fixed bottom-6 left-1/2 z-[70] flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-xl"
+        >
+          <span className="mr-1 text-sm text-slate-600">
+            {(Math.abs(bloc.l1 - bloc.l0) + 1) * (Math.abs(bloc.c1 - bloc.c0) + 1)} case(s)
+          </span>
+          {CHOIX.map((c) => (
+            <button
+              key={c.code}
+              onClick={() => void remplirBloc(c.code)}
+              disabled={Boolean(recopie)}
+              title={c.libelle}
+              className={`h-7 min-w-7 rounded px-1 text-xs font-bold disabled:opacity-40 ${gardeCouleur(c.code)}`}
+            >
+              {gardeSymbole(c.code)}
+            </button>
+          ))}
+          <button
+            onClick={() => void remplirBloc('')}
+            disabled={Boolean(recopie)}
+            className="rounded-lg border border-red-200 px-2.5 py-1 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+          >
+            Effacer
+          </button>
+          <button
+            onClick={() => setBloc(null)}
+            title="Annuler la sélection (Échap)"
+            className="rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100"
+          >
+            ✕
+          </button>
+        </div>
       )}
 
       {/* La recopie en cours : trente journées prennent une seconde ou

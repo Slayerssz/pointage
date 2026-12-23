@@ -66,6 +66,9 @@ export default function ParametresProgramme() {
   const nouvelles = ORDRE_NOUVELLES
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
+  const liste3 = ORDRE_LISTE_3
+    .map((cle) => toutes.find((r) => r.cle === cle))
+    .filter((r): r is Reglage => Boolean(r))
 
   const listeOptions = (groupe: Reglage[]) => (
         <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
@@ -207,6 +210,21 @@ export default function ParametresProgramme() {
           {listeOptions(nouvelles)}
         </div>
       )}
+
+      {/* ── LA TROISIÈME LISTE (BLOC 121) ── */}
+      {liste3.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-base font-semibold text-slate-900">Nouvelles options (23 décembre 2026)</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            La troisième liste d’idées. Chacune s’éteint ici si elle gêne : l’écran redevient
+            celui d’avant. Aucune ne change le pointage ni la paie.
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            {`${liste3.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${liste3.length}.`}
+          </p>
+          {listeOptions(liste3)}
+        </div>
+      )}
     </div>
   )
 }
@@ -228,6 +246,30 @@ const ORDRE_NOUVELLES = [
   'opt_ctrl_s', 'opt_echap_ferme', 'opt_ligne_colonne', 'opt_aujourdhui', 'opt_compteur',
   'opt_champ_manquant', 'opt_photos_listes', 'opt_recherche_tolerante',
   'opt_nouveau_look',
+]
+
+const ORDRE_LISTE_3 = [
+  'opt_synchro_instantanee',
+  'opt_chargement_moderne',
+  'opt_noms_menu',
+  'opt_enregistre_visible',
+  'opt_nouveautes',
+  'opt_visite_guidee',
+  'opt_calendrier_mois',
+  'opt_zoom_grille',
+  'opt_selection_cases',
+  'opt_colonnes_largeur',
+  'opt_colonnes_choix',
+  'opt_rapport_a_corriger',
+  'opt_liste_cin',
+  'opt_photo_deposer',
+  'opt_alerte_quitter',
+  'opt_masquer_montants',
+  'opt_deplacer_sites',
+  'opt_graphiques_interactifs',
+  'opt_fete_cloture',
+  'opt_assistant',
+  'opt_assistant_tous',
 ]
 
 /** Un interrupteur : un clic l'allume ou l'éteint, et il le dit. */

@@ -45,7 +45,7 @@ import AgentsLibres from './AgentsLibres'
  * pointages qui les portent gardent leur valeur, on n'en crée plus —
  * la base les refuse (BLOC 117).
  */
-const CHOIX = [
+export const CHOIX = [
   { code: 'X', libelle: 'Présent', touche: 'x', fond: 'hover:bg-emerald-50' },
   { code: 'XX', libelle: 'Deux gardes', touche: 'd', fond: 'hover:bg-emerald-50' },
   { code: 'RT', libelle: 'Repos travaillé', touche: 't', fond: 'hover:bg-teal-50' },

@@ -1,4 +1,5 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
+import { useOption } from '../lib/options'
 import { useDeposerPhoto, usePhotoProfil, useSupprimerPhoto } from '../lib/documents'
 import type { Employee } from '../lib/types'
 import { ErrorNote } from './ui'
@@ -24,6 +25,9 @@ export default function PhotoProfil({ employee }: { employee: Employee }) {
   const supprimer = useSupprimerPhoto(employee.id)
   const fichier = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
+  // PHOTO PAR GLISSER-DÉPOSER (option) : même envoi, mêmes contrôles.
+  const optDepot = useOption('opt_photo_deposer')
+  const [survol, setSurvol] = useState(false)
 
   const erreur = deposer.error ?? supprimer.error
 
@@ -36,7 +40,21 @@ export default function PhotoProfil({ employee }: { employee: Employee }) {
   return (
     <div>
       <div className="flex items-center gap-4">
-        <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-slate-100 ring-1 ring-slate-200">
+        <div
+          className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-slate-100 ring-1 ring-slate-200"
+          data-testid={optDepot ? 'photo-depot' : undefined}
+          title={optDepot ? 'Glissez une photo ici pour la déposer' : undefined}
+          {...(optDepot && {
+            onDragOver: (e: React.DragEvent) => { e.preventDefault(); setSurvol(true) },
+            onDragLeave: () => setSurvol(false),
+            onDrop: (e: React.DragEvent) => {
+              e.preventDefault()
+              setSurvol(false)
+              const f = e.dataTransfer.files?.[0]
+              if (f && !deposer.isPending) deposer.mutate(f)
+            },
+          })}
+        >
           {url ? (
             <PhotoAgrandie url={url} nom={employee.nom_prenom}>
               <img src={url} alt={`Photo de ${employee.nom_prenom}`} className="block h-24 w-24 object-cover" />
@@ -44,6 +62,11 @@ export default function PhotoProfil({ employee }: { employee: Employee }) {
           ) : (
             <div className="flex h-full w-full items-center justify-center text-2xl font-semibold text-slate-400">
               {isLoading && employee.photo_path ? '…' : initiales(employee.nom_prenom)}
+            </div>
+          )}
+          {survol && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl border-2 border-dashed border-emerald-500 bg-emerald-50/90 p-1 text-center text-[11px] font-semibold leading-tight text-emerald-700">
+              Déposez la photo ici
             </div>
           )}
           {deposer.isPending && (

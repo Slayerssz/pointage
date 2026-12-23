@@ -1,8 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useEtatMemorise } from '../lib/memoire'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { messageErreur } from '../lib/erreurBase'
+import { useOption } from '../lib/options'
+import { useSiteEmployesTous } from '../lib/queries'
 import { Compteur, ErrorNote, Spinner } from './ui'
 
 /**
@@ -110,6 +112,39 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
   // FILTRES MÉMORISÉS (option) : colonnes, regroupement et tri gardés.
   const [colonnes, setColonnes] = useEtatMemorise<string[]>('vues-sites:colonnes', COLONNES.map((c) => c.cle))
   const [groupe, setGroupe] = useEtatMemorise<'superviseur' | 'mode' | 'ville' | 'etat'>('vues-sites:groupe', 'superviseur')
+
+  // DÉPLACER ENTRE SITES (option) : on glisse un agent d'une carte du
+  // kanban sur une autre. Même fonction que « Affecter quelqu'un » sous
+  // la grille : la base garde ses règles (droits, mois clos).
+  const deplacerActif = useOption('opt_deplacer_sites')
+  const qc = useQueryClient()
+  const [glisse, setGlisse] = useState<{ id: string; nom: string; depuis: LigneSite } | null>(null)
+  const [survol, setSurvol] = useState<string | null>(null)
+  const deplacer = useMutation({
+    mutationFn: async (v: { employee: string; site: string }) => {
+      const { error } = await supabase.rpc('affecter_employe_annexe', {
+        p_employee: v.employee, p_site: v.site,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      for (const cle of ['sites', 'sites-principaux', 'effectifs-sites',
+                         'employes-des-annexes', 'pointages-des-annexes',
+                         'employees', 'site-employes-tous', 'sites-tableau']) {
+        qc.invalidateQueries({ queryKey: [cle] })
+      }
+    },
+  })
+  const deposer = (vers: LigneSite) => {
+    const g = glisse
+    setGlisse(null)
+    setSurvol(null)
+    if (!g || g.depuis.site_id === vers.site_id) return
+    if (window.confirm(`Déplacer ${g.nom} de ${g.depuis.nom} vers ${vers.nom} ?\n\n`
+      + 'Ses journées des mois encore ouverts suivent. Les mois déjà clos restent où ils ont été payés.')) {
+      deplacer.mutate({ employee: g.id, site: vers.site_id })
+    }
+  }
 
   // ── TABLEAU ──
   const [tri, setTri] = useEtatMemorise<{ col: string; sens: 1 | -1 }>('vues-sites:tri', { col: 'nom', sens: 1 })
@@ -246,6 +281,12 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
     }
     return (
       <div>
+        {deplacerActif && deplacer.error && (
+          <div className="mb-2"><ErrorNote>{messageErreur(deplacer.error as Error)}</ErrorNote></div>
+        )}
+        {deplacerActif && deplacer.isPending && (
+          <p className="mb-2 text-xs text-slate-500">Déplacement en cours…</p>
+        )}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-500">Grouper par</span>
           {([['superviseur', 'Superviseur'], ['mode', 'Mode'],
@@ -271,7 +312,21 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
               </p>
               <ul className="space-y-1.5">
                 {items.map((l) => (
-                  <li key={l.site_id}>
+                  <li
+                    key={l.site_id}
+                    {...(deplacerActif && {
+                      'data-testid': 'kanban-carte',
+                      onDragOver: (e: React.DragEvent) => {
+                        if (!glisse) return
+                        e.preventDefault()
+                        setSurvol(l.site_id)
+                      },
+                      onDragLeave: () => setSurvol((s) => (s === l.site_id ? null : s)),
+                      onDrop: (e: React.DragEvent) => { e.preventDefault(); deposer(l) },
+                      className: `rounded-lg ${survol === l.site_id && glisse?.depuis.site_id !== l.site_id
+                        ? 'ring-2 ring-emerald-500' : ''}`,
+                    })}
+                  >
                     <button
                       onClick={() => onOuvrir(l)}
                       className="w-full rounded-lg bg-white p-2 text-left text-sm hover:ring-1 hover:ring-slate-300"
@@ -281,6 +336,14 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
                         {l.agents} agent(s)
                       </span>
                     </button>
+                    {deplacerActif && l.agents > 0 && (
+                      <AgentsDeCarte
+                        site={l}
+                        glisse={glisse?.id ?? null}
+                        onPrendre={(id, nom) => setGlisse({ id, nom, depuis: l })}
+                        onLacher={() => { setGlisse(null); setSurvol(null) }}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -336,6 +399,57 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
   if (vue === 'carte') return <VueCarte lignes={lignes} cleMaps={cleMaps} onSituer={onSituer} onOuvrir={onOuvrir} />
 
   return null
+}
+
+/**
+ * LES AGENTS D'UNE CARTE DU KANBAN (option « Déplacer entre sites »).
+ *
+ * Repliés par défaut : on ne lit les fiches d'un site que quand on
+ * l'ouvre. Chaque nom se prend à la souris et se dépose sur une autre
+ * carte.
+ */
+function AgentsDeCarte({ site, glisse, onPrendre, onLacher }: {
+  site: LigneSite
+  glisse: string | null
+  onPrendre: (id: string, nom: string) => void
+  onLacher: () => void
+}) {
+  const [ouvert, setOuvert] = useState(false)
+  const { data, isLoading } = useSiteEmployesTous(site.site_id, ouvert)
+  return (
+    <div className="px-1 pt-1">
+      <button
+        data-testid="kanban-deplier"
+        onClick={() => setOuvert(!ouvert)}
+        className="text-xs text-slate-500 hover:text-slate-800"
+      >
+        {ouvert ? '▾' : '▸'} Agents
+      </button>
+      {ouvert && (
+        <ul className="mt-1 space-y-1">
+          {isLoading && <li className="text-xs text-slate-400">Chargement…</li>}
+          {(data ?? []).map((e) => (
+            <li
+              key={e.id}
+              data-testid="kanban-agent"
+              draggable
+              onDragStart={(ev) => {
+                ev.dataTransfer.effectAllowed = 'move'
+                ev.dataTransfer.setData('text/plain', e.id)
+                onPrendre(e.id, e.nom_prenom)
+              }}
+              onDragEnd={onLacher}
+              title="Glissez ce nom sur une autre carte pour le déplacer"
+              className={`cursor-grab truncate rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 hover:border-slate-400 ${
+                glisse === e.id ? 'opacity-40' : ''}`}
+            >
+              {e.nom_prenom}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
 }
 
 /**

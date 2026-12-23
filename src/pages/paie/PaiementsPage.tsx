@@ -12,6 +12,9 @@ import { avecRetour, useDrapeauUrl, useParamUrl, useRetourAuMemeEndroit }
   from '../../lib/urlEtat'
 import { categorieDe } from '../../lib/repartitionPaie'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { useOption } from '../../lib/options'
+import { lancerFete, nomDuMois } from '../../components/FeteCloture'
+import OeilMontants from '../../components/MasquerMontants'
 
 /**
  * LA DERNIÈRE ÉTAPE DU MOIS : QUI A VRAIMENT ÉTÉ PAYÉ.
@@ -74,6 +77,7 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
   const estAdmin = estAdministrateur(profile?.role)
   const qc = useQueryClient()
   const maintenant = new Date()
+  const fete = useOption('opt_fete_cloture')
 
   // Le mois et les filtres vivent dans l'adresse : on part voir le
   // pointage d'un agent, on revient, et l'écran est tel qu'on l'a
@@ -148,10 +152,16 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
 
   const valider = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.rpc('valider_paiements', { p_periode: periode!.id })
+      const { data, error } = await supabase.rpc('valider_paiements', { p_periode: periode!.id })
       if (error) throw error
+      return data as string | null
     },
-    onSuccess: () => {
+    onSuccess: (resultat) => {
+      // FÊTE DE CLÔTURE (option) : la validation de l'administrateur,
+      // sous la règle de décembre 2026, clôture le mois.
+      if (fete && resultat === 'validee' && etat.data?.nouvelle_regle && periode) {
+        lancerFete(`${nomDuMois(periode.annee, periode.mois)} clôturé 🎉`)
+      }
       rafraichir()
       // La paie du mois change d'état quand l'administrateur clôture.
       qc.invalidateQueries({ queryKey: ['periode-du-mois'] })
@@ -262,6 +272,7 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
             Mois en cours
           </button>
         )}
+        <OeilMontants />
       </div>
 
       {chargePeriode && <Spinner label="Ouverture du mois…" />}
@@ -405,7 +416,7 @@ export default function PaiementsPage({ dansSection }: { dansSection?: boolean }
               </span>
 
               <span className="shrink-0 text-right">
-                <span className="block text-sm font-semibold tabular-nums text-slate-900">
+                <span data-montant className="block text-sm font-semibold tabular-nums text-slate-900">
                   {formatDH(Number(l.net_a_payer))}
                 </span>
                 <span className="block text-xs text-slate-500 tabular-nums">
@@ -468,9 +479,9 @@ function EnTetePaiement({
           <span className="ml-1.5 text-slate-400">sur {etat.agents}</span>
         </span>
         <span className="text-sm text-slate-600">
-          Payé : <strong className="tabular-nums">{formatDH(Number(etat.total_paye))}</strong>
+          Payé : <strong data-montant className="tabular-nums">{formatDH(Number(etat.total_paye))}</strong>
           <span className="mx-1.5 text-slate-300">·</span>
-          Reste : <strong className="tabular-nums">
+          Reste : <strong data-montant className="tabular-nums">
             {formatDH(Number(etat.total_non_paye))}
           </strong>
         </span>

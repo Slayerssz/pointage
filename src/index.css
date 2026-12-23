@@ -685,3 +685,58 @@ html[data-look='nouveau'] :is(input:not([type='checkbox']):not([type='radio']):n
   cursor: text;
 }
 html[data-look='nouveau'] :is(button:disabled, [aria-disabled='true']) { cursor: not-allowed; }
+
+/* ---- Masquer les montants (option) ----
+   Un clic sur l'œil de La Paie floute les montants marqués
+   data-montant. À l'écran seulement : l'impression reste nette. */
+@media screen {
+  html.montants-caches [data-montant] {
+    filter: blur(6px);
+    user-select: none;
+  }
+}
+
+/* ---- Fête de clôture du mois (option) ---- */
+.fete-cloture {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  pointer-events: none;
+  overflow: hidden;
+}
+.fete-cloture .fete-confetti {
+  position: absolute;
+  top: -12px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  animation: fete-chute 2.3s ease-in forwards;
+}
+.fete-cloture .fete-message {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  padding: 0.9rem 1.5rem;
+  border-radius: 1rem;
+  background: #fff;
+  color: #064e3b;
+  font-size: 1.125rem;
+  font-weight: 600;
+  box-shadow: 0 20px 40px -12px rgb(15 23 42 / 0.35);
+  animation: fete-message 2.5s ease-out forwards;
+}
+@keyframes fete-chute {
+  to { transform: translateY(105vh) rotate(720deg); opacity: 0.7; }
+}
+@keyframes fete-message {
+  0% { opacity: 0; transform: translate(-50%, -40%) scale(0.95); }
+  12%, 80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fete-cloture .fete-message { animation: none; }
+}
+@media print {
+  .fete-cloture { display: none; }
+}

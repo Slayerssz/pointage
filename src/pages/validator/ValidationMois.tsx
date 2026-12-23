@@ -8,6 +8,7 @@ import { estAdministrateur } from '../../lib/roles'
 import { useOption } from '../../lib/options'
 import { useSociete } from '../../lib/queries'
 import { sauvegarderMoisExcel } from '../../lib/sauvegardeMois'
+import { lancerFete, nomDuMois } from '../../components/FeteCloture'
 
 /** Mois précédent : c'est celui qu'on clôture le plus souvent. */
 function moisParDefaut(): { annee: number; mois: number } {
@@ -34,6 +35,7 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
   const invalider = usePaieInvalidation(companyId)
   const optionResume = useOption('opt_resume_cloture')
   const optionSauvegarde = useOption('opt_sauvegarde_mois')
+  const optionFete = useOption('opt_fete_cloture')
   const { data: societe } = useSociete(companyId)
   const [sauvegarde, setSauvegarde] = useState<
     { etat: 'en_cours' } | { etat: 'faite'; lignes: number } | { etat: 'echec'; message: string } | null
@@ -67,6 +69,8 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
       invalider()
       setConfirme(false)
       if (optionSauvegarde) void sauvegarder()
+      // FÊTE DE CLÔTURE (option) : un petit merci, rien d'autre.
+      if (optionFete) lancerFete(`${nomDuMois(annee, mois)} validé 🎉`)
     },
   })
 
