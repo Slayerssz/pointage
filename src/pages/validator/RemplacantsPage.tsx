@@ -13,6 +13,9 @@ import { useSites, useSitesPrincipaux, useSociete } from '../../lib/queries'
 import RecusEspecePrint from '../../components/RecusEspecePrint'
 import EtatRemplacantsPrint from '../../components/EtatRemplacantsPrint'
 import ChoixAvantImpression from '../../components/ChoixAvantImpression'
+import { useOption } from '../../lib/options'
+import { MiniPhoto, usePhotosListe } from '../../components/PhotosListe'
+import PhotoProfil from '../../components/PhotoProfil'
 
 /**
  * LES REMPLAÇANTS.
@@ -46,6 +49,7 @@ interface Remplacant {
   actif: boolean
   /** Le jour où il a pris un poste fixe, s'il l'a pris. */
   titularise_le: string | null
+  photo_path: string | null
 }
 
 interface LignePaie {
@@ -116,6 +120,10 @@ export default function RemplacantsPage() {
    * ici. Les mois passés, eux, le montrent toujours : c'est ce qu'ils
    * ont été.
    */
+  // PHOTOS DES REMPLAÇANTS (option) : la petite photo ronde de la liste,
+  // tous les liens d'un seul coup, comme dans Employés.
+  const optPhotos = useOption('opt_remplacants_photos')
+  const { data: photos } = usePhotosListe((liste ?? []).map((r) => r.photo_path), optPhotos)
   const premierDuMoisAffiche =
     `${annee}-${String(mois).padStart(2, '0')}-01`
   const lignes = (liste ?? []).filter((r) => {
@@ -281,6 +289,9 @@ export default function RemplacantsPage() {
                     <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-600">
                       {r.matricule ?? '—'}
                     </span>
+                    {optPhotos && (
+                      <MiniPhoto url={r.photo_path ? photos?.get(r.photo_path) : null} nom={r.nom_prenom} taille={36} />
+                    )}
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-slate-900">
                         {r.nom_prenom}
@@ -365,7 +376,9 @@ export default function RemplacantsPage() {
 
       {fiche !== null && (
         <FicheRemplacant
-          remplacant={fiche === 'nouveau' ? null : fiche}
+          remplacant={fiche === 'nouveau' ? null
+            // Avec les photos, la fiche suit la liste : la photo déposée s'y voit aussitôt.
+            : optPhotos ? (liste?.find((x) => x.id === fiche.id) ?? fiche) : fiche}
           onClose={() => setFiche(null)}
           onEnregistre={() => {
             qc.invalidateQueries({ queryKey: ['remplacants-fiches'] })
@@ -630,6 +643,7 @@ function FicheRemplacant({
   const { profile } = useAuth()
   const estAdmin = estAdministrateur(profile?.role)
   const qc = useQueryClient()
+  const optPhotos = useOption('opt_remplacants_photos')
   const [f, setF] = useState({
     nom_prenom: remplacant?.nom_prenom ?? '',
     cin: remplacant?.cin ?? '',
@@ -706,6 +720,15 @@ function FicheRemplacant({
         <p className="mt-1 mb-4 text-sm text-slate-500">
           Une seule fiche pour tout le groupe : il n’appartient à aucune société.
         </p>
+
+        {/* SA PHOTO (option) : le même cadre que la fiche employé. */}
+        {optPhotos && (
+          <div className="mb-4">
+            {remplacant
+              ? <PhotoProfil employee={remplacant} remplacant />
+              : <p className="text-xs text-slate-500">La photo s’ajoute une fois la fiche enregistrée.</p>}
+          </div>
+        )}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
