@@ -2348,6 +2348,13 @@ const ARABE: Record<string, string> = {
  "↑ ↓ pour choisir · Entrée pour ouvrir · Échap pour fermer": "↑ ↓ للاختيار · Enter للفتح · Esc للإغلاق",
  "↶ Annuler": "↶ إلغاء",
  "⌫ Effacer": "⌫ مسح",
- "✓ 24 chiffres ·": "✓ 24 رقمًا ·"
+ "✓ 24 chiffres ·": "✓ 24 رقمًا ·",
+ "Tous": "الجميع",
+ "Tous (": "الجميع (",
+ "Le pointage et la paie ne changent pas. L’annexe reste 30 jours dans la corbeille.": "لا يتغير التسجيل ولا الأجر. يبقى الملحق 30 يومًا في سلة المحذوفات.",
+ "Cette annexe est vide.": "هذا الملحق فارغ.",
+ "Aucune fiche n’y est attachée.": "لا توجد أي بطاقة مرتبطة به.",
+ "Les agents du site qui ne sont dans aucune autre annexe": "أعوان الموقع غير المدرجين في أي ملحق آخر",
+ "— Choisir une annexe d’un autre site —": "— اختر ملحقًا من موقع آخر —"
 }
 export default ARABE

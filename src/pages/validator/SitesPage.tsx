@@ -10,6 +10,8 @@ import { estAdministrateur } from '../../lib/roles'
 import { useAuth } from '../../contexts/AuthContext'
 import type { Site, SitePrincipal } from '../../lib/types'
 import { Compteur, ErrorNote } from '../../components/ui'
+import { useOption } from '../../lib/options'
+import { memeNom } from '../../lib/annexeTous'
 
 /** Ce qu'une annexe porte encore, état par état. */
 interface Effectif {
@@ -35,6 +37,9 @@ export default function SitesPage() {
   const qc = useQueryClient()
   const { profile } = useAuth()
   const estAdmin = estAdministrateur(profile?.role)
+  // ANNEXE « TOUS » (option, BLOC 125) : l'annexe au nom du site principal
+  // reste attachée à lui ; supprimer un site emporte ses annexes.
+  const optTous = useOption('opt_annexe_tous')
 
   const [principalEdite, setPrincipalEdite] = useState<SitePrincipal | null>(null)
   // Les annexes se gèrent aussi d'ici : on déplie un site et l'on voit
@@ -239,11 +244,20 @@ export default function SitesPage() {
                           le pointage.
                         </li>
                       )}
-                      {annexesDuSite.map((a) => (
+                      {annexesDuSite.map((a) => {
+                        const estTous = optTous && memeNom(a.name, principal.name)
+                        return (
                         <li key={a.id}
                             className="flex items-center justify-between gap-3 px-4 py-2 pl-9">
                           <span className="min-w-0">
-                            <span className="block truncate text-sm text-slate-800">{a.name}</span>
+                            <span className="block truncate text-sm text-slate-800">
+                              {a.name}
+                              {estTous && (
+                                <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-600">
+                                  Tous
+                                </span>
+                              )}
+                            </span>
                             <span className="block text-xs text-slate-500">
                               {enPoste(a.id)} en poste
                               {(effectifs?.get(a.id)?.sortis ?? 0) > 0
@@ -253,12 +267,14 @@ export default function SitesPage() {
                               {a.pointage_actif === false && ' · hors pointage'}
                             </span>
                           </span>
+                          {!estTous && (
                           <button
                             onClick={() => setARattacher(a)}
                             className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
                           >
                             Rattacher…
                           </button>
+                          )}
                           {estAdmin && (
                             <span className="flex shrink-0 gap-1">
                               <button
@@ -277,6 +293,7 @@ export default function SitesPage() {
                               >
                                 {a.pointage_actif === false ? 'Rallumer' : 'Éteindre'}
                               </button>
+                              {!estTous && (<>
                               <button
                                 onClick={() => setAnnexeEditee(a)}
                                 title="Renommer"
@@ -291,10 +308,12 @@ export default function SitesPage() {
                               >
                                 ✕
                               </button>
+                              </>)}
                             </span>
                           )}
                         </li>
-                      ))}
+                        )
+                      })}
                     </ul>
                   )}
                 </li>
@@ -445,6 +464,7 @@ export default function SitesPage() {
           // Toutes les annexes de la société, et pas seulement les
           // sœurs : une annexe isolée doit pouvoir se vider quelque part.
           soeurs={(annexes ?? []).filter((s) => s.id !== annexeSupprimee.id)}
+          versTous={optTous && Boolean(annexeSupprimee.site_principal_id)}
           onClose={() => setAnnexeSupprimee(null)}
         />
       )}
@@ -466,6 +486,14 @@ export default function SitesPage() {
               ? (annexes ?? []).filter((s) => s.site_principal_id === principalEdite.id).length
               : 0
           }
+          avecAnnexes={optTous}
+          fiches={principalEdite
+            ? (annexes ?? []).filter((s) => s.site_principal_id === principalEdite.id)
+                .reduce((n, s) => n + total(effectifs?.get(s.id)), 0)
+            : 0}
+          ailleurs={principalEdite
+            ? (annexes ?? []).filter((s) => s.site_principal_id !== principalEdite.id)
+            : []}
           onClose={() => {
             setAjoutePrincipal(false)
             setPrincipalEdite(null)
@@ -491,6 +519,7 @@ function AnnexeModal({
   effectif = 0,
   detail,
   soeurs = [],
+  versTous = false,
   onClose,
 }: {
   mode: 'creer' | 'renommer' | 'supprimer'
@@ -502,6 +531,8 @@ function AnnexeModal({
   detail?: Effectif
   /** Les autres annexes de la société : la destination possible. */
   soeurs?: Site[]
+  /** Option « Tous » : les fiches vont dans « Tous » du site, sans rien choisir. */
+  versTous?: boolean
   onClose: () => void
 }) {
   const qc = useQueryClient()
@@ -533,9 +564,9 @@ function AnnexeModal({
         if (error) throw error
         if (finLue.actif) await enregistrerFinMarche('site', annexe!.id, finLue.valeur, fin, qc)
       } else {
-        const { error } = await supabase.rpc('supprimer_site', {
-          p_site: annexe!.id, p_site_cible: cible || null,
-        })
+        const { error } = versTous
+          ? await supabase.rpc('supprimer_annexe_vers_tous', { p_site: annexe!.id })
+          : await supabase.rpc('supprimer_site', { p_site: annexe!.id, p_site_cible: cible || null })
         if (error) throw error
       }
     },
@@ -569,7 +600,18 @@ function AnnexeModal({
         </>
       )}
 
-      {mode === 'supprimer' && (
+      {mode === 'supprimer' && versTous && (
+        <p className="mb-2 text-sm text-slate-600">
+          {effectif > 0
+            ? <><strong>{effectif} fiche(s)</strong> y sont attachées
+                {detail && <> — {detail.en_poste} en poste, {detail.sortis} sortie(s),{' '}
+                  {detail.archives} archivée(s)</>}
+                . Elles passent dans « Tous » du site, avec leurs journées. </>
+            : 'Aucune fiche n’y est attachée. '}
+          Le pointage et la paie ne changent pas. L’annexe reste 30 jours dans la corbeille.
+        </p>
+      )}
+      {mode === 'supprimer' && !versTous && (
         effectif > 0 ? (
           <>
             <p className="mb-2 text-sm text-slate-600">
@@ -614,7 +656,7 @@ function AnnexeModal({
           onClick={() => agir.mutate()}
           disabled={agir.isPending
             || (mode !== 'supprimer' && !nom.trim())
-            || (mode === 'supprimer' && effectif > 0 && !cible)}
+            || (mode === 'supprimer' && !versTous && effectif > 0 && !cible)}
           className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-40 ${
             mode === 'supprimer' ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
           }`}
@@ -631,16 +673,26 @@ function PrincipalModal({
   companyId,
   principal,
   nbAnnexes,
+  avecAnnexes = false,
+  fiches = 0,
+  ailleurs = [],
   onClose,
 }: {
   companyId: string
   principal: SitePrincipal | null
   nbAnnexes: number
+  /** Option « Tous » : le site part avec ses annexes (corbeille 30 jours). */
+  avecAnnexes?: boolean
+  /** Les fiches encore attachées à ses annexes, tous états confondus. */
+  fiches?: number
+  /** Les annexes des autres sites : où mettre ces fiches. */
+  ailleurs?: Site[]
   onClose: () => void
 }) {
   const qc = useQueryClient()
   const [nom, setNom] = useState(principal?.name ?? '')
   const [confirme, setConfirme] = useState(false)
+  const [cible, setCible] = useState('')
   const finLue = useFinMarche('principal', principal?.id)
   const [fin, setFin] = useState('')
 
@@ -672,7 +724,11 @@ function PrincipalModal({
 
   const supprimer = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.rpc('supprimer_site_principal', { p_id: principal!.id })
+      const { error } = avecAnnexes
+        ? await supabase.rpc('supprimer_site_principal_et_annexes', {
+            p_id: principal!.id, p_site_cible: cible || null,
+          })
+        : await supabase.rpc('supprimer_site_principal', { p_id: principal!.id })
       if (error) throw error
     },
     onSuccess: invalider,
@@ -692,7 +748,29 @@ function PrincipalModal({
         <ChampFinMarche genre="principal" id={principal.id} valeur={fin} onChange={setFin} className={inputCls} />
       )}
 
-      {principal && confirme && (
+      {principal && confirme && avecAnnexes && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Supprimer « {principal.name} » ? Ses <strong>{nbAnnexes} annexe(s)</strong> sont
+          supprimées avec lui. Le pointage n’est pas touché, et le tout reste 30 jours dans la
+          corbeille, d’où il se restaure en une fois.
+          {fiches > 0 && (
+            <>
+              <p className="mt-2">
+                <strong>{fiches} fiche(s)</strong> y sont encore attachées. Où les déplacer ?
+                Leurs journées suivent.
+              </p>
+              <select value={cible} onChange={(e) => setCible(e.target.value)}
+                      className={`${inputCls} mt-2 bg-white`}>
+                <option value="">— Choisir une annexe d’un autre site —</option>
+                {ailleurs.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+            </>
+          )}
+        </div>
+      )}
+      {principal && confirme && !avecAnnexes && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           Supprimer « {principal.name} » ? Ses <strong>{nbAnnexes} annexe(s)</strong> seront
           simplement détachées — ni les annexes ni leurs employés ne sont supprimés.
@@ -709,7 +787,8 @@ function PrincipalModal({
         {principal && (
           confirme ? (
             <button
-              onClick={() => supprimer.mutate()} disabled={supprimer.isPending}
+              onClick={() => supprimer.mutate()}
+              disabled={supprimer.isPending || (avecAnnexes && fiches > 0 && !cible)}
               className="mr-auto rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {supprimer.isPending ? '…' : 'Confirmer'}
