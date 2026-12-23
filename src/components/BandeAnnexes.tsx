@@ -23,6 +23,8 @@ export default function BandeAnnexes({
   choisie,
   onChoisir,
   employes,
+  optionTous = false,
+  tousId = null,
 }: {
   /** Le site principal ouvert. Nul pour une annexe sans rattachement. */
   principalId: string | null
@@ -32,10 +34,21 @@ export default function BandeAnnexes({
   onChoisir: (siteId: string | null) => void
   /** Le monde affiché : de quoi proposer qui affecter. */
   employes: Employee[]
+  /** ANNEXE « TOUS » (option) : supprimer une annexe verse ses agents dans « Tous ». */
+  optionTous?: boolean
+  /** L'annexe « Tous » de ce site, s'il en a une. */
+  tousId?: string | null
 }) {
   const { profile } = useAuth()
   const estAdmin = estAdministrateur(profile?.role)
   const qc = useQueryClient()
+  // Option « Tous » : une annexe d'un site principal part seule, ses
+  // agents vont dans « Tous ». « Tous » se montre à part, sans ✎ ni ✕,
+  // et seulement si elle porte quelqu'un.
+  const versTous = optionTous && Boolean(principalId)
+  const tous = versTous && tousId ? annexes.find((a) => a.id === tousId) ?? null : null
+  const rangees = tous ? annexes.filter((a) => a.id !== tous.id) : annexes
+  const nomAnnexe = (a: Site) => (tous && a.id === tous.id ? 'Tous' : a.name)
 
   const [ajout, setAjout] = useState(false)
   const [nouveau, setNouveau] = useState('')
@@ -64,7 +77,7 @@ export default function BandeAnnexes({
    */
   const ranger = useMutation({
     mutationFn: async ({ pris, vers }: { pris: string; vers: number }) => {
-      const ids = annexes.map((x) => x.id)
+      const ids = rangees.map((x) => x.id)
       const i = ids.indexOf(pris)
       const j = Math.max(0, Math.min(ids.length - 1, vers))
       if (i < 0 || i === j) return
@@ -96,9 +109,9 @@ export default function BandeAnnexes({
 
   const supprimer = useMutation({
     mutationFn: async (v: { id: string; cible: string | null }) => {
-      const { error } = await supabase.rpc('supprimer_site', {
-        p_site: v.id, p_site_cible: v.cible || null,
-      })
+      const { error } = versTous
+        ? await supabase.rpc('supprimer_annexe_vers_tous', { p_site: v.id })
+        : await supabase.rpc('supprimer_site', { p_site: v.id, p_site_cible: v.cible || null })
       if (error) throw error
     },
     onSuccess: () => { rafraichir(); setSupprime(null); setCible(''); onChoisir(null) },
@@ -135,7 +148,21 @@ export default function BandeAnnexes({
           Toutes ({employes.length})
         </button>
 
-        {annexes.map((a, i) => (
+        {tous && compte(tous.id) > 0 && (
+          <button
+            onClick={() => onChoisir(tous.id)}
+            title="Les agents du site qui ne sont dans aucune autre annexe"
+            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+              choisie === tous.id
+                ? 'bg-slate-900 text-white'
+                : 'border border-slate-300 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Tous ({compte(tous.id)})
+          </button>
+        )}
+
+        {rangees.map((a, i) => (
           /* ── ON RANGE LES ANNEXES À LA MAIN ──
              Quarante annexes par ordre alphabétique ne disent rien de la
              tournée : le bureau pointe l'ANP, puis le port, puis la
@@ -154,7 +181,7 @@ export default function BandeAnnexes({
             onDrop={(e) => {
               e.preventDefault()
               if (glisse && glisse !== a.id) {
-                ranger.mutate({ pris: glisse, vers: annexes.findIndex((x) => x.id === a.id) })
+                ranger.mutate({ pris: glisse, vers: rangees.findIndex((x) => x.id === a.id) })
               }
               setGlisse(null)
             }}
@@ -175,7 +202,7 @@ export default function BandeAnnexes({
                 la souris : sur la tablette d'un poste de garde, il ne
                 se passe rien. Deux flèches font le même travail, et
                 servent aussi quand la main tremble. */}
-            {annexes.length > 1 && (
+            {rangees.length > 1 && (
               <span className="flex">
                 <button
                   onClick={() => ranger.mutate({ pris: a.id, vers: i - 1 })}
@@ -188,7 +215,7 @@ export default function BandeAnnexes({
                 </button>
                 <button
                   onClick={() => ranger.mutate({ pris: a.id, vers: i + 1 })}
-                  disabled={i === annexes.length - 1 || ranger.isPending}
+                  disabled={i === rangees.length - 1 || ranger.isPending}
                   title="Déplacer vers la droite"
                   aria-label={`Déplacer ${a.name} vers la droite`}
                   className="border border-r-0 border-slate-300 px-1 py-1 text-xs text-slate-400 hover:bg-slate-50 disabled:opacity-30"
@@ -292,7 +319,15 @@ export default function BandeAnnexes({
       {/* ── Supprimer ── */}
       {supprime && (
         <Fenetre titre={`Supprimer « ${supprime.name} »`} onFermer={() => setSupprime(null)}>
-          {compte(supprime.id) > 0 ? (
+          {versTous ? (
+            <p className="text-sm text-slate-600">
+              {compte(supprime.id) > 0
+                ? <>Ses <strong>{compte(supprime.id)} agent(s)</strong> passent dans « Tous », avec
+                    leurs journées. </>
+                : 'Cette annexe est vide. '}
+              Le pointage et la paie ne changent pas. L’annexe reste 30 jours dans la corbeille.
+            </p>
+          ) : compte(supprime.id) > 0 ? (
             <>
               <p className="mb-2 text-sm text-slate-600">
                 {compte(supprime.id)} personne(s) y travaillent. Où les déplacer ?
@@ -305,7 +340,7 @@ export default function BandeAnnexes({
               >
                 <option value="">— Choisir une annexe —</option>
                 {annexes.filter((a) => a.id !== supprime.id).map((a) => (
-                  <option key={a.id} value={a.id}>{a.name}</option>
+                  <option key={a.id} value={a.id}>{nomAnnexe(a)}</option>
                 ))}
               </select>
             </>
@@ -317,7 +352,7 @@ export default function BandeAnnexes({
           <Boutons
             onAnnuler={() => setSupprime(null)}
             onValider={() => supprimer.mutate({ id: supprime.id, cible })}
-            valide={compte(supprime.id) === 0 || Boolean(cible)}
+            valide={versTous || compte(supprime.id) === 0 || Boolean(cible)}
             enCours={supprimer.isPending}
             libelle="Supprimer"
             danger
@@ -347,7 +382,7 @@ export default function BandeAnnexes({
           >
             <option value="">— Vers quelle annexe —</option>
             {annexes.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
+              <option key={a.id} value={a.id}>{nomAnnexe(a)}</option>
             ))}
           </select>
           <p className="mt-2 text-xs text-slate-500">

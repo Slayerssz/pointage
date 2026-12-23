@@ -17,6 +17,7 @@ import { gardeCouleur, gardeInfo, gardeSymbole } from '../lib/gardes'
 import MenuCase, { CHOIX } from './MenuCase'
 import CalendrierMois from './CalendrierMois'
 import BandeAnnexes from './BandeAnnexes'
+import { memeNom } from '../lib/annexeTous'
 import { EmptyState, ErrorNote, Spinner } from './ui'
 import { useOption } from '../lib/options'
 import { CarteSurvol, usePhotosListe } from './PhotosListe'
@@ -286,6 +287,12 @@ export default function PointageMois({
     )
     return aJour?.annexes ?? annexes
   }, [ouvrables, principalId, annexes])
+  // ANNEXE « TOUS » (option) : celle qui porte le nom du site principal.
+  const optTous = useOption('opt_annexe_tous')
+  const nomPrincipal = principalId
+    ? ouvrables?.find((o) => o.principalId === principalId)?.titre ?? titre : null
+  const tousId = optTous && nomPrincipal
+    ? annexesVues.find((a) => memeNom(a.name, nomPrincipal))?.id ?? null : null
 
   // L'assistant sait quel site et quel mois la grille montre (« ici », « ce mois »).
   const annexeVue = annexeChoisie ? annexesVues.find((a) => a.id === annexeChoisie) : undefined
@@ -971,6 +978,8 @@ export default function PointageMois({
         choisie={annexeChoisie}
         onChoisir={setAnnexeChoisie}
         employes={employes.data ?? []}
+        optionTous={optTous}
+        tousId={tousId}
       />
 
       <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-2 text-xs text-slate-500">
