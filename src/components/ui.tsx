@@ -5,6 +5,19 @@ import { useOption } from '../lib/options'
 import { dateRapide } from '../lib/verifications'
 
 export function Spinner({ label }: { label?: string }) {
+  // CHARGEMENT MODERNE (option, BLOC 121) : l'interrupteur est posé sur la
+  // page par le cadre de l'application.
+  if (typeof document !== 'undefined' && document.documentElement.dataset.chargement === 'moderne') {
+    return (
+      <div className="chargement-moderne flex flex-col items-center justify-center gap-4 py-12" data-testid="chargement-moderne" role="status">
+        <div className="cm-anneau"><span className="cm-coche" /></div>
+        <div className="w-56 space-y-2" aria-hidden>
+          <div className="cm-ligne" /><div className="cm-ligne w-4/5" /><div className="cm-ligne w-3/5" />
+        </div>
+        <p className="text-sm text-slate-500">{label ?? 'Chargement…'}</p>
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-12 text-slate-500">
       <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />

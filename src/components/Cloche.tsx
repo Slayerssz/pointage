@@ -17,7 +17,7 @@ import { formatDateFr } from '../lib/dates'
  *
  * Elle ne fait que montrer. Un clic mène à l'écran où l'on agit.
  */
-interface Alerte {
+export interface Alerte {
   genre: 'site_sans_pointage' | 'cin' | 'contrat' | 'demande' | 'fin_marche'
   titre: string
   detail: string
@@ -35,16 +35,12 @@ const GROUPES: { genre: Alerte['genre']; titre: string }[] = [
   { genre: 'fin_marche', titre: 'Marchés qui finissent' },
 ]
 
-export default function Cloche({ companyId, sombre = true }:
-  { companyId: string | undefined; sombre?: boolean }) {
+/** Les alertes du jour (option allumée, comptes du bureau) : la cloche et l'assistant lisent les mêmes. */
+export function useAlertesDuJour(companyId: string | undefined) {
   const actif = useOption('opt_alertes')
   const { profile } = useAuth()
   const bureau = ['validator', 'admin', 'rh', 'paie', 'owner', 'dev']
     .includes(String(profile?.role ?? ''))
-  const [ouvert, setOuvert] = useState(false)
-  const boite = useRef<HTMLDivElement>(null)
-  const naviguer = useNavigate()
-
   const alertes = useQuery({
     queryKey: ['alertes-du-jour', companyId],
     enabled: actif && bureau && Boolean(companyId),
@@ -56,6 +52,15 @@ export default function Cloche({ companyId, sombre = true }:
       return (data ?? []) as Alerte[]
     },
   })
+  return { alertes, visible: actif && bureau && Boolean(companyId) }
+}
+
+export default function Cloche({ companyId, sombre = true }:
+  { companyId: string | undefined; sombre?: boolean }) {
+  const { alertes, visible } = useAlertesDuJour(companyId)
+  const [ouvert, setOuvert] = useState(false)
+  const boite = useRef<HTMLDivElement>(null)
+  const naviguer = useNavigate()
 
   useEffect(() => {
     if (!ouvert) return
@@ -71,7 +76,7 @@ export default function Cloche({ companyId, sombre = true }:
     }
   }, [ouvert])
 
-  if (!actif || !bureau || !companyId) return null
+  if (!visible) return null
   const liste = alertes.data ?? []
 
   return (

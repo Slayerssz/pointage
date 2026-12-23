@@ -15,6 +15,9 @@ import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer, useSociete } from '../lib/queries'
 import { estAdministrateur, estAuDessus } from '../lib/roles'
 import GardeFou from './GardeFou'
+import Assistant from './Assistant'
+import { BulleMenu, EnregistreVisible, Nouveautes, VisiteGuidee } from './AidesEcran'
+import { useSynchroInstantanee } from '../lib/synchro'
 import { Spinner } from './ui'
 import type { UserRole } from '../lib/types'
 import { rangerSelonOrdre, useReglages } from '../lib/reglages'
@@ -295,6 +298,19 @@ export default function Layout() {
   }, [optArabe, reglages.langue])
   useEffect(() => () => arreterArabe(), [])
   useEffect(() => { poserLook(nouveauLook) }, [nouveauLook])
+  // LA TROISIÈME LISTE (BLOC 121) : chacune éteinte, rien ne change.
+  useSynchroInstantanee(useOption('opt_synchro_instantanee'))
+  const chargementModerne = useOption('opt_chargement_moderne')
+  useEffect(() => {
+    // Lu par le Spinner, qui sert partout, même hors de ce cadre.
+    if (chargementModerne) document.documentElement.dataset.chargement = 'moderne'
+    else delete document.documentElement.dataset.chargement
+  }, [chargementModerne])
+  const nomsMenu = useOption('opt_noms_menu')
+  const enregistreVisible = useOption('opt_enregistre_visible')
+  const nouveautes = useOption('opt_nouveautes')
+  const visiteGuidee = useOption('opt_visite_guidee')
+  const [bulle, setBulle] = useState<{ texte: string; top: number } | null>(null)
   /* LE PANNEAU REPLIÉ. Sur un écran de treize pouces, le tableau du
      pointage se lit à l'étroit et les soixante pixels du menu
      comptent. Le choix tient au poste, pas au compte : le même
@@ -377,7 +393,12 @@ export default function Layout() {
     <NavLink
       key={tab.to}
       to={tab.to}
-      title={replie ? tab.label : undefined}
+      title={replie && !nomsMenu ? tab.label : undefined}
+      onMouseEnter={replie && nomsMenu ? (e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        setBulle({ texte: tab.label, top: r.top + r.height / 2 })
+      } : undefined}
+      onMouseLeave={replie && nomsMenu ? () => setBulle(null) : undefined}
       className={({ isActive }) =>
         `nl-nav ${isActive ? 'nl-actif' : ''} flex items-center gap-3 rounded-xl py-2.5 text-sm font-medium transition ${
           replie ? 'justify-center px-2' : 'px-3'
@@ -451,6 +472,7 @@ export default function Layout() {
               <Cloche companyId={companyId} />
             </div>
           )}
+          <Nouveautes actif={nouveautes} userId={profile?.user_id} replie={replie} />
           {/* REPLIER / DÉPLIER. Au-dessus du nom, là où l'on cherche
               déjà quand on veut se déconnecter. */}
           <button
@@ -597,6 +619,7 @@ export default function Layout() {
       <main className={`nl-main min-w-0 flex-1 px-4 pb-24 pt-18 md:px-8 md:pb-10 md:pt-8 transition-[margin] duration-200 ${
         replie ? 'md:ml-[4.5rem]' : 'md:ml-60'
       }`}>
+        <EnregistreVisible actif={enregistreVisible} />
         {nouveauLook && (
           <BarreHaut
             societe={company?.name}
@@ -620,6 +643,9 @@ export default function Layout() {
           </Suspense>
         </GardeFou>
       </main>
+      {replie && nomsMenu && <BulleMenu bulle={bulle} />}
+      <Assistant companyId={companyId} />
+      <VisiteGuidee actif={visiteGuidee} userId={profile?.user_id} />
     </div>
   )
 }

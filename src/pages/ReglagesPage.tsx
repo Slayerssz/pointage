@@ -4,6 +4,7 @@ import { ongletsDuRole, type Onglet } from '../components/Layout'
 import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer } from '../lib/queries'
 import { useOption } from '../lib/options'
+import { EVENEMENT_VISITE } from '../components/AidesEcran'
 import {
   rangerSelonOrdre, useReglages,
   type Densite, type Langue, type Taille, type Theme,
@@ -25,6 +26,7 @@ import {
    ancienne adresse — rien ne change. */
 export default function ReglagesPage({ dansParametres }: { dansParametres?: boolean }) {
   const optArabe = useOption('opt_arabe_complet')
+  const optVisite = useOption('opt_visite_guidee')
   const { companyId } = useParams()
   const { profile } = useAuth()
   const { data: peutPointer } = usePeutPointer(companyId)
@@ -171,6 +173,20 @@ export default function ReglagesPage({ dansParametres }: { dansParametres?: bool
             ))}
           </select>
         </div>
+
+        {/* ── La visite guidée (option) ── */}
+        {optVisite && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Visite guidée</p>
+              <p className="text-xs text-slate-500">Revoir la courte présentation des écrans.</p>
+            </div>
+            <button onClick={() => window.dispatchEvent(new Event(EVENEMENT_VISITE))}
+              className="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+              Revoir la visite
+            </button>
+          </div>
+        )}
 
         {/* ── L'ordre du menu ── */}
         <div className="rounded-2xl border border-slate-200 bg-white p-4">

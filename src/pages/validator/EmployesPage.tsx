@@ -20,7 +20,7 @@ import { ListeCinPrint, RapportACorrigerPrint } from '../../components/RapportsE
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import {
@@ -159,6 +159,15 @@ export default function EmployesPage() {
   >(null)
   // Cliquer la ligne (hors boutons) ouvre l'aperçu en lecture seule.
   const [apercu, setApercu] = useState<Employee | null>(null)
+  /* OUVERT PAR L'ASSISTANT — « ?agent=… » montre l'aperçu de sa fiche. */
+  const [params, setParams] = useSearchParams()
+  const agentDemande = params.get('agent')
+  useEffect(() => {
+    if (!agentDemande) return
+    setParams((p) => { const n = new URLSearchParams(p); n.delete('agent'); return n }, { replace: true })
+    void supabase.from('employees').select('*').eq('id', agentDemande).maybeSingle()
+      .then(({ data }) => { if (data) setApercu(data as Employee) })
+  }, [agentDemande, setParams])
   const [liste, setListe] = useState<Employee[] | null>(null)
   // La sélection chargée, en attente du choix « complète ou simplifiée ».
   const [aImprimer, setAImprimer] = useState<Employee[] | null>(null)

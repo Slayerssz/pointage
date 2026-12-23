@@ -71,7 +71,34 @@ const rafraichir = (): Promise<boolean> => {
   return rafraichissementEnCours
 }
 
+/**
+ * « ENREGISTRÉ » VISIBLE (option, BLOC 121). Chaque écriture réussie
+ * prévient l'écran, qui affiche « Enregistré il y a 2 s ». On ne compte que
+ * les vraies écritures : les lectures, même par fonction, ne disent rien.
+ */
+export const EVENEMENT_ENREGISTRE = 'pointage-enregistre'
+const FONCTION_QUI_ECRIT = /^(admin_(activer|creer|decider|definir|modifier|reinitialiser|renommer|supprimer)|affecter|allumer|annuler|archiver|arreter|automatiser|cocher|confirmer|convertir|creer|decider|deduire|demander|desarchiver|enregistrer_(?!connexion)|etablir|fiche_(annuler|corriger|remplacer|retourner|saisir|soumettre|tout_present|verifier)|importer|lier|maj_|marquer|modifier|nommer|planifier|pointer|poser|proposer|ranger|rattacher|recuperer|refuser|regler|reinitialiser|remplacant_depuis|renvoyer|repondre|reprendre|restaurer|retablir|retirer|saisir|sortir|supprimer|titulariser|valider)/
+const estUneEcriture = (cible: string, methode: string) => {
+  if (methode === 'GET' || methode === 'HEAD') return false
+  const rpc = cible.match(/\/rest\/v1\/rpc\/([a-z_0-9]+)/)
+  if (rpc) return FONCTION_QUI_ECRIT.test(rpc[1])
+  if (cible.includes('/rest/v1/assistant_memoire')) return false
+  return cible.includes('/rest/v1/') || cible.includes('/storage/v1/object/')
+}
+
 const fetchAvecReprise: typeof fetch = async (entree, init) => {
+  const reponse = await fetchSimple(entree, init)
+  if (reponse.ok) {
+    const cible = typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url
+    const methode = (init?.method ?? (entree instanceof Request ? entree.method : 'GET')).toUpperCase()
+    if (estUneEcriture(cible, methode)) {
+      try { window.dispatchEvent(new Event(EVENEMENT_ENREGISTRE)) } catch { /* ignorer */ }
+    }
+  }
+  return reponse
+}
+
+const fetchSimple: typeof fetch = async (entree, init) => {
   const reponse = await fetch(entree, init)
   if (reponse.status !== 401) return reponse
 
