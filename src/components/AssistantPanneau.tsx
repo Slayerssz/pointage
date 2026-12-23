@@ -14,9 +14,10 @@ import { useContexteEcran, type ContexteEcran } from '../lib/contexteEcran'
 import { useAlertesDuJour, type Alerte } from './Cloche'
 import type { UserRole } from '../lib/types'
 import {
-  ECRANS, LIBELLE_LETTRE, ROLES_SALAIRE, chercherEchanges, classerAgents, classerAgentsFlou, comprendre,
-  decaler, echangesDuMois, morceauDeCin, ordonnerSuggestions, pageDeLAdresse, resoudreContexte, suivre,
-  trouverDocument, type Intention, type Lettre, type OptionsComprendre, type SiteResolu,
+  ECRANS, EXEMPLES_QUESTIONS, LIBELLE_LETTRE, ROLES_SALAIRE, aliasDe, apprendreAlias, chercherEchanges, classerAgents,
+  classerAgentsFlou, comprendre, comprendreAvecSuite, decaler, echangesDuMois, morceauDeCin, noterQuestion,
+  ordonnerSuggestions, pageDeLAdresse, prochesQuestions, questionsHabituelles, resoudreContexte, tachesDuJour,
+  trouverDocument, type Intention, type Lettre, type Lexique, type OptionsComprendre, type SiteResolu, type Tache,
 } from '../lib/assistant'
 import { PROCEDURES, trouverProcedure } from '../lib/assistantAide'
 import { GraphiqueBarres, TableauAssistant, type Barre, type Tableau } from './AssistantTableau'
@@ -60,7 +61,8 @@ interface Agent {
 interface CaseAvant { employee_id: string; nom: string; date: string; avant: string | null }
 
 type Action =
-  | { genre: 'pointer'; agent: Agent; date: string; lettre: Lettre }
+  /** `avant` (option « Cocher le pointage ») : ce que la case porte maintenant, montré sur la carte. */
+  | { genre: 'pointer'; agent: Agent; date: string; lettre: Lettre; avant?: string | null }
   | { genre: 'effacer'; agent: Agent; date: string; pointages: { id: string; type_garde: string | null }[] }
   | { genre: 'groupe'; agents: { id: string; nom_prenom: string }[]; date: string; lettre: Lettre; site: string }
   | { genre: 'annuler'; libelle: string; cases: CaseAvant[] }
@@ -72,6 +74,10 @@ interface Choix {
   lien?: string
   /** Marque ce rappel comme fait. */
   rappel?: string
+  /** Pose cette question à l'assistant (« … » : la met dans le champ, à compléter). */
+  question?: string
+  /** La phrase pas comprise que cette question remplace : retenue (option « Habitudes »). */
+  apprendre?: string
 }
 
 interface Message {
@@ -89,6 +95,8 @@ interface Message {
   graphique?: Barre[]
   /** L'agent dont parle la réponse : sa fiche s'ouvre d'un clic (option). */
   agentLien?: { id: string; nom: string }
+  /** Les tâches proposées (option « Tâches ») : une carte chacune, avec ses boutons. */
+  taches?: Tache[]
 }
 
 type Reponse = Omit<Message, 'id' | 'de' | 'quand'>
@@ -178,6 +186,10 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     favoris: useOption('opt_asst_favoris'), anomalies: useOption('opt_asst_anomalies'),
     matin: useOption('opt_asst_point_matin'), aideLogiciel: useOption('opt_asst_aide_logiciel'),
     historique: useOption('opt_asst_historique'), animation: useOption('opt_asst_animation'),
+    // La liste 2.
+    tout: useOption('opt_asst_comprendre_tout'), resumeEcran: useOption('opt_asst_resume_ecran'),
+    cocher: useOption('opt_asst_cocher_pointage'), taches: useOption('opt_asst_taches'),
+    habitudes: useOption('opt_asst_habitudes'),
   }
 
   const [ouvert, setOuvert] = useState(false)
@@ -200,6 +212,8 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   const derniereAction = useRef<{ libelle: string; cases: CaseAvant[] } | null>(null)
   const sitesConnus = useRef<{ annexes: { id: string; name: string; site_principal_id: string | null }[];
                                principaux: { id: string; name: string }[] } | null>(null)
+  /** Le grand dictionnaire (option « Comprendre toutes les façons d'écrire »), chargé à la première ouverture. */
+  const lexique = useRef<Lexique | null>(null)
   const fil = useRef<HTMLDivElement>(null)
   const champ = useRef<HTMLInputElement>(null)
   const cleMemoire = `pointage-assistant:${userId}:${companyId}`
@@ -231,7 +245,19 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     darija: opt.darija, documents: opt.documents, groupe: opt.groupe, resume: opt.resume, comparer: opt.comparer,
     expliquer: opt.expliquer, rappels: opt.rappels, annuler: opt.annuler, aideLogiciel: opt.aideLogiciel,
     historique: opt.historique, agentImplicite: opt.ici && Boolean(ctx.agent),
+    tout: opt.tout, resumeEcran: opt.resumeEcran, taches: opt.taches, suite: opt.suite,
   }
+
+  async function chargerLexique(): Promise<Lexique | undefined> {
+    if (!lexique.current) {
+      try { lexique.current = (await import('../lib/assistantLexique')).LEXIQUE } catch { /* sans dictionnaire */ }
+    }
+    return lexique.current ?? undefined
+  }
+  // Le dictionnaire se charge quand on ouvre l'assistant, pas avant.
+  useEffect(() => {
+    if (ouvert && opt.tout) void chargerLexique()
+  }, [ouvert, opt.tout])
 
   /* ── LA MÉMOIRE : une par compte et par société. En base si le bloc
         est lancé, sinon dans ce poste (localStorage). Les échanges ne
@@ -305,7 +331,8 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         chacune : celles déjà dites aujourd'hui ne reviennent pas. ── */
   useEffect(() => {
     const liste = alertes.data ?? []
-    if (!charge || !avecAlertes || liste.length === 0) return
+    // Avec les tâches proposées (option), les alertes viennent avec elles, à l'ouverture.
+    if (!charge || !avecAlertes || liste.length === 0 || opt.taches) return
     const cle = `${cleMemoire}:alertes`
     const vues = lireLocal<{ jour: string; cles: string[] }>(cle)
     const deja = vues?.jour === jour ? vues.cles : []
@@ -314,7 +341,19 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     ecrireLocal(cle, { jour, cles: [...deja, ...nouvelles.map(cleAlerte)] })
     ajouter('assistant', reponseAlertes(nouvelles, 'à voir aujourd’hui'))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alertes.data, charge, avecAlertes, cleMemoire])
+  }, [alertes.data, charge, avecAlertes, cleMemoire, opt.taches])
+
+  /* ── LES TÂCHES PROPOSÉES (option) : à la première ouverture du jour,
+        l'assistant dit lui-même ce qu'il y a à faire. Rien n'est lu
+        avant qu'on l'ouvre (les alertes sont celles de la cloche). ── */
+  useEffect(() => {
+    if (!ouvert || !charge || !opt.taches || (avecAlertes && !alertes.isFetched)) return
+    const cle = `${cleMemoire}:taches`
+    if (lireLocal<string>(cle) === jour) return
+    ecrireLocal(cle, jour)
+    void lireTaches().then((l) => { if (l.length) ajouter('assistant', reponseTaches(l, true)) }).catch(() => { /* rien */ })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ouvert, charge, opt.taches, avecAlertes, alertes.isFetched, cleMemoire, jour])
 
   /* ── LES RAPPELS DU JOUR (option) : dits une fois le jour venu. ── */
   useEffect(() => {
@@ -504,6 +543,11 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         ...(opt.aideLogiciel ? ['« Comment on sort un agent ? »'] : []),
         ...(opt.historique ? ['« Cherche paie dans mes échanges » (ce mois-ci)'] : []),
         ...(opt.darija ? ['La darija aussi : « chkoun ghayb lyoum ? »'] : []),
+        ...(opt.tout ? ['Écrivez comme vous parlez, fautes comprises : « chkoun khddam lyoum », « 3tini l3ommal dial site … », « w chhar li fat ? »',
+                        '« Qui travaille aujourd’hui ? », « C.I.N. qui expirent », « Quelle date on est ? »'] : []),
+        ...(opt.resumeEcran ? ['« Donne-moi un résumé de ce que tu vois » : ce que montre la page ouverte'] : []),
+        ...(opt.taches ? ['« Qu’est-ce que je dois faire aujourd’hui ? » : je vous propose les tâches du jour'] : []),
+        ...(opt.cocher ? ['« Marque Ahmed présent aujourd’hui », « 7ot P l Ahmed lyoum » : je montre la case avant et après, vous confirmez'] : []),
       ],
     }
   }
@@ -515,6 +559,32 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   async function traiter(i: Intention, agent?: Agent, site?: SiteResolu, agentId?: string): Promise<Reponse> {
     switch (i.genre) {
       case 'aide': return aide()
+      // ── La liste 2 ──
+      case 'merci': return { texte: 'Avec plaisir. Autre chose sur Pointage ?' }
+      case 'date_du_jour': return { texte: `Nous sommes le ${jourLisible(jour)}.` }
+      case 'hors_sujet':
+        return {
+          texte: 'Je ne réponds qu’aux questions sur Pointage : les agents, le pointage, les sites, la paie, les congés, les documents RH. Essayez par exemple :',
+          choix: generales.slice(0, 3).map((q) => ({ libelle: q, question: q })),
+        }
+      case 'resume_ecran': return resumerEcran()
+      case 'taches': return reponseTaches(await lireTaches(), false)
+      case 'cin_expirent': {
+        const limite = decaler(jour, 30)
+        const { data, error } = await supabase.from('employees')
+          .select('id, nom_prenom, cin, cin_valide_jusqu_au, site:sites(name)')
+          .eq('company_id', companyId).eq('actif', true).is('archive_le', null)
+          .not('cin_valide_jusqu_au', 'is', null).lte('cin_valide_jusqu_au', limite)
+          .order('cin_valide_jusqu_au').limit(500)
+        if (error) throw error
+        const l = (data ?? []) as unknown as { id: string; nom_prenom: string; cin: string | null; cin_valide_jusqu_au: string; site: { name: string } | null }[]
+        if (l.length === 0) return { texte: 'Aucune C.I.N. expirée ni qui expire dans les 30 jours.' }
+        return liste(`${pluriel(l.length, 'C.I.N. expirée ou qui expire', 'C.I.N. expirées ou qui expirent')} d’ici le ${formatDateFr(limite)} :`, {
+          colonnes: ['Agent', 'C.I.N.', 'Valide jusqu’au', 'Site'],
+          lignes: l.map((a) => [a.nom_prenom, a.cin ?? '—', `${formatDateFr(a.cin_valide_jusqu_au)}${a.cin_valide_jusqu_au < jour ? ' (expirée)' : ''}`, a.site?.name ?? '']),
+          ids: l.map((a) => a.id), titre: 'C.I.N. qui expirent',
+        })
+      }
       case 'inconnu':
         return { texte: 'Je n’ai pas compris. Je ne connais que Pointage : tapez « aide » pour voir ce que je sais faire.' }
       case 'incomplet': return { texte: `Il me manque : ${i.manque}` }
@@ -838,13 +908,31 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
       case 'document':
         aller(`documents?doc=${doc!.cle}&agent=${agent.id}`)
         return { texte: `J’ouvre « ${doc!.libelle} » pour ${agent.nom_prenom}.` }
-      case 'pointer':
+      case 'pointer': {
+        // COCHER LE POINTAGE (option) : les règles de la grille vérifiées avant, et la case d'avant montrée.
+        if (opt.cocher) {
+          const v = await verifierCase(agent, i.date)
+          if (v.refus) return { texte: v.refus }
+          if (v.avant === i.lettre) {
+            return { texte: `Rien à changer : ${agent.nom_prenom} est déjà en ${i.lettre} (${LIBELLE_LETTRE[i.lettre]}) le ${jourLisible(i.date)}.` }
+          }
+          return {
+            texte: 'Voici ce qui va changer dans la grille. À confirmer :',
+            action: { genre: 'pointer', agent, date: i.date, lettre: i.lettre, avant: v.avant },
+            etat: 'attente',
+          }
+        }
         return {
           texte: 'À confirmer :',
           action: { genre: 'pointer', agent, date: i.date, lettre: i.lettre },
           etat: 'attente',
         }
+      }
       case 'effacer': {
+        if (opt.cocher) {
+          const v = await verifierCase(agent, i.date)
+          if (v.refus) return { texte: v.refus }
+        }
         const { data, error } = await supabase.from('pointages').select('id, type_garde')
           .eq('employee_id', agent.id).eq('pointed_on', i.date)
         if (error) throw error
@@ -854,6 +942,128 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
       }
       default:
         return aide()
+    }
+  }
+
+  /**
+   * Les règles de la grille, vérifiées avant de proposer une case
+   * (option « Cocher le pointage ») : les mêmes droits que la grille,
+   * pas de jour à venir, pas avant l'embauche ni après la sortie, pas
+   * un mois dont la paie est validée. La base refuse de toute façon ;
+   * on le dit avant de demander la confirmation. `avant` : la case telle
+   * qu'elle est.
+   */
+  async function verifierCase(agent: Agent, date: string): Promise<{ refus?: string; avant: string | null }> {
+    if (!aLeDroit(role, ['validator', 'admin'])) {
+      return { refus: 'Le pointage se coche par les validateurs et les administrateurs, comme dans la grille.', avant: null }
+    }
+    if (date > jour) return { refus: `Le ${jourLisible(date)} n’est pas encore passé : la grille ne pointe pas l’avenir.`, avant: null }
+    const [fiche, periode, cases] = await Promise.all([
+      lireFiche(agent.id),
+      supabase.from('periodes_paie').select('statut').eq('company_id', agent.company_id)
+        .eq('annee', Number(date.slice(0, 4))).eq('mois', Number(date.slice(5, 7))).maybeSingle(),
+      supabase.from('pointages').select('type_garde').eq('employee_id', agent.id).eq('pointed_on', date).limit(1),
+    ])
+    const e = fiche as { date_embauche?: string | null; date_sortie?: string | null }
+    if (e.date_embauche && date < e.date_embauche) {
+      return { refus: `${agent.nom_prenom} n’était pas encore embauché le ${jourLisible(date)} (embauche le ${formatDateFr(e.date_embauche)}).`, avant: null }
+    }
+    if (e.date_sortie && date > e.date_sortie) {
+      return { refus: `${agent.nom_prenom} est sorti le ${formatDateFr(e.date_sortie)} : la case du ${jourLisible(date)} ne se pointe plus.`, avant: null }
+    }
+    if ((periode.data as { statut?: string } | null)?.statut === 'paie_validee') {
+      return { refus: `La paie de ${moisLisible(Number(date.slice(0, 4)), Number(date.slice(5, 7)))} est validée : le pointage de ce mois est verrouillé.`, avant: null }
+    }
+    const avant = ((cases.data ?? []) as { type_garde: string | null }[])[0]?.type_garde ?? null
+    return { avant }
+  }
+
+  /** Les tâches du jour (option) : les alertes de la cloche déjà lues, les rappels, la fin du mois. */
+  async function lireTaches(): Promise<Tache[]> {
+    let statut: string | null = null
+    if (Number(jour.slice(8, 10)) >= 25 && peut(['validator', 'admin', 'rh'])) {
+      const { data } = await supabase.from('periodes_paie').select('statut').eq('company_id', companyId)
+        .eq('annee', Number(jour.slice(0, 4))).eq('mois', Number(jour.slice(5, 7))).maybeSingle()
+      statut = (data as { statut?: string } | null)?.statut ?? 'ouvert'
+    }
+    return tachesDuJour(avecAlertes ? alertes.data ?? [] : [], opt.rappels ? rappels : [], jour, statut)
+  }
+
+  function reponseTaches(l: Tache[], auto: boolean): Reponse {
+    if (l.length === 0) return { texte: 'Rien d’urgent aujourd’hui : tout est à jour.' }
+    return {
+      texte: auto ? `Bonjour. Je vous propose ${pluriel(l.length, 'chose', 'choses')} à faire aujourd’hui :`
+        : `À faire aujourd’hui (${l.length}) :`,
+      taches: l,
+    }
+  }
+
+  /**
+   * « Donne-moi un résumé de ce que tu vois » (option) : ce que montre
+   * la page ouverte, d'après ce qu'elle publie et quelques lectures
+   * légères — les mêmes réponses que les questions une à une.
+   */
+  async function resumerEcran(): Promise<Reponse> {
+    const ecran = decrireEcran()
+    if (!page || !ecran) return { texte: 'Je ne reconnais pas cet écran. Ouvrez une page de Pointage et redemandez-moi.' }
+    const seg = page.segment
+    const textes = async (l: Intention[]) => (await Promise.all(l.map((x) => traiter(x).catch(() => null))))
+      .filter((r): r is Reponse => Boolean(r?.texte)).map((r) => r.texte.replace(/ :$/, '.'))
+    const an = Number(jour.slice(0, 4))
+    const mo = Number(jour.slice(5, 7))
+    if ((seg === 'validation' || seg === 'pointage') && ctx.sites?.length) {
+      const r = await resumerSite({ ids: ctx.sites.map((x) => x.id), nom: ctx.titreSite ?? ctx.sites.map((x) => x.nom).join(', ') })
+      return { ...r, texte: `Vous êtes sur ${ecran}.\n${r.texte}` }
+    }
+    if (seg === 'employes' && ctx.agent) {
+      const { data } = await supabase.from('employees').select(COLONNES_AGENT).eq('id', ctx.agent.id).maybeSingle()
+      if (data) {
+        const a = data as unknown as Agent
+        const genres: Intention[] = [
+          { genre: 'site', agent: a.nom_prenom }, { genre: 'embauche', agent: a.nom_prenom },
+          { genre: 'contrat', agent: a.nom_prenom }, { genre: 'cin', agent: a.nom_prenom },
+          { genre: 'jours', agent: a.nom_prenom, annee: ctx.annee ?? an, mois: ctx.mois ?? mo },
+        ]
+        const lignes = (await Promise.all(genres.map((x) => reponseAgent(x, a, null).catch(() => null))))
+          .filter((r): r is Reponse => Boolean(r?.texte)).map((r) => r.texte)
+        return { texte: `Vous êtes sur la fiche de ${a.nom_prenom} :`, lignes, agentLien: undefined }
+      }
+    }
+    if (seg === 'employes') {
+      return { texte: `Vous êtes sur ${ecran}. En bref :`, lignes: await textes([
+        { genre: 'actifs' }, { genre: 'sortis', annee: an, mois: mo }, { genre: 'contrats_fin', annee: an, mois: mo },
+      ]) }
+    }
+    if (seg === 'paie' || seg === 'bulletins') {
+      const a = ctx.annee ?? an
+      const m = ctx.mois ?? mo
+      const { data } = await supabase.from('periodes_paie').select('statut').eq('company_id', companyId)
+        .eq('annee', a).eq('mois', m).maybeSingle()
+      const statut = (data as { statut?: string } | null)?.statut
+      const ETATS: Record<string, string> = {
+        ouvert: 'ouverte, elle suit le pointage', pointage_valide: 'pointage validé, paie à préparer',
+        validation_demandee: 'validation demandée, elle attend l’administrateur', paie_validee: 'validée et verrouillée',
+        reouverture_demandee: 'réouverture demandée',
+      }
+      return { texte: `Vous êtes sur ${ecran}. En bref :`, lignes: [
+        `Paie de ${moisLisible(a, m)} : ${statut ? ETATS[statut] ?? statut : 'pas encore créée'}`,
+        ...(ctx.titreSite ? [`Filtre : ${ctx.titreSite}`] : []),
+        ...await textes([{ genre: 'sortis', annee: a, mois: m }, { genre: 'contrats_fin', annee: a, mois: m }]),
+      ] }
+    }
+    if (seg === 'demandes' || seg === 'conges') {
+      return { texte: `Vous êtes sur ${ecran}. En bref :`, lignes: await textes([
+        { genre: 'demandes_attente' }, { genre: 'absents', date: jour, lettre: 'C', compter: true },
+      ]) }
+    }
+    const l = avecAlertes ? alertes.data ?? [] : []
+    return {
+      texte: `Vous êtes sur ${ecran}.`,
+      lignes: [
+        ...(avecAlertes ? [`${pluriel(l.length, 'alerte', 'alertes')} aujourd’hui dans la cloche`] : []),
+        ...await textes([{ genre: 'absents', date: jour, lettre: 'AJ', compter: true }]),
+      ],
+      choix: deLEcran.length ? deLEcran.slice(0, 3).map((q) => ({ libelle: q, question: q })) : undefined,
     }
   }
 
@@ -1072,17 +1282,49 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     }
   }
 
-  function envoyer(texte: string) {
+  /** `apprise` : la phrase pas comprise à laquelle cette question répond (option « Habitudes »). */
+  async function envoyer(texte: string, apprise?: string) {
     const t = texte.trim()
     if (!t || occupe) return
     setSaisie('')
     ajouter('moi', { texte: t })
+    const o = opt.tout ? { ...optionsComprendre, lexique: await chargerLexique() } : optionsComprendre
+    // HABITUDES (option) : une phrase déjà apprise se comprend comme la question choisie alors.
+    const appris = opt.habitudes ? aliasDe(habitudes, t) : null
     // LA SUITE (option) : « et le mois dernier ? » reprend la question d'avant.
-    const suite = opt.suite && derniere.current ? suivre(derniere.current, t, jour, optionsComprendre) : null
-    const i = suite ?? comprendre(t, jour, optionsComprendre)
-    if (!['inconnu', 'incomplet', 'aide'].includes(i.genre)) derniere.current = i
-    setHabitudes((h) => ({ ...h, [i.genre]: (h[i.genre] ?? 0) + 1 }))
+    const i = comprendreAvecSuite(derniere.current, appris ?? t, jour, o)
+    if (!['inconnu', 'incomplet', 'aide', 'merci', 'hors_sujet'].includes(i.genre)) derniere.current = i
+    setHabitudes((h) => {
+      let x = { ...h, [i.genre]: (h[i.genre] ?? 0) + 1 }
+      if (opt.habitudes) {
+        if (apprise) x = apprendreAlias(x, apprise, t)
+        x = noterQuestion(x, t, i.genre)
+      }
+      return x
+    })
+    // Pas compris (option) : les questions les plus proches, d'un clic — et l'assistant retient le choix.
+    if (i.genre === 'inconnu' && opt.tout) {
+      const proches = prochesQuestions(t, EXEMPLES_QUESTIONS, o)
+      ajouter('assistant', {
+        texte: proches.length
+          ? 'Je n’ai pas bien compris. Vouliez-vous dire :'
+          : 'Je n’ai pas compris. Je ne connais que Pointage : essayez par exemple :',
+        choix: (proches.length ? proches : generales.slice(0, 3)).map((q) => ({ libelle: q, question: q, apprendre: t })),
+      })
+      return
+    }
     void repondre(i)
+  }
+
+  /** Un bouton qui pose une question : « … » la met dans le champ, à compléter (un nom). */
+  function poserQuestion(c: Choix) {
+    const q = c.question!
+    if (q.includes('…')) {
+      setSaisie(`${q.replace(/\s*…\s*/, ' ').replace(/\s*\?\s*$/, '').trim()} `)
+      champ.current?.focus()
+      return
+    }
+    void envoyer(q, opt.habitudes ? c.apprendre : undefined)
   }
 
   /** Les cases telles qu'elles sont avant une action (option « Annuler »). */
@@ -1178,6 +1420,13 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     ajouter('assistant', { texte: 'Rappel marqué comme fait.' })
   }
 
+  /** Une tâche proposée remise à demain (option « Tâches ») : un rappel personnel, rien d'autre. */
+  function rappelerDemain(texte: string) {
+    const date = decaler(jour, 1)
+    setRappels((l) => [...l, { id: nouvelId(), texte, date, fait: false }])
+    ajouter('assistant', { texte: `C’est noté : je vous le rappellerai le ${jourLisible(date)} — « ${texte} ».` })
+  }
+
   function basculerFavori(texte: string) {
     setFavoris((l) => (l.includes(texte) ? l.filter((x) => x !== texte) : [...l, texte].slice(-12)))
   }
@@ -1210,12 +1459,16 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     if (seg === 'validation') return ['Qui est absent aujourd’hui ?', 'Tableau des absents du mois', 'Demandes en attente']
     return []
   })()
-  const suggestions = [...deLEcran, ...generales.filter((s) => !deLEcran.includes(s))].slice(0, deLEcran.length ? 6 : 5)
+  // HABITUDES (option) : les questions que ce compte pose le plus, en premier.
+  const habituelles = opt.habitudes ? questionsHabituelles(habitudes, 3) : []
+  const suggestions = [...habituelles, ...[...deLEcran, ...generales.filter((s) => !deLEcran.includes(s))]
+    .filter((s) => !habituelles.some((h) => h.toLowerCase() === s.toLowerCase()))]
+    .slice(0, (deLEcran.length ? 6 : 5) + habituelles.length)
   const ecran = decrireEcran()
 
   function soumettre(e: FormEvent) {
     e.preventDefault()
-    envoyer(saisie)
+    void envoyer(saisie)
   }
 
   const ouvrirFiche = opt.noms && peut(ECRANS.find((x) => x.cle === 'employes')!.roles)
@@ -1277,7 +1530,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
           {opt.favoris && favoris.length > 0 && (
             <div data-testid="assistant-favoris" className="flex gap-1.5 overflow-x-auto border-b border-slate-100 bg-amber-50/60 px-3 py-1.5">
               {favoris.map((f) => (
-                <button key={f} type="button" onClick={() => envoyer(f)} disabled={occupe}
+                <button key={f} type="button" onClick={() => void envoyer(f)} disabled={occupe}
                   className="flex-none rounded-full border border-amber-300 bg-white px-2.5 py-0.5 text-xs text-amber-800 hover:bg-amber-100 disabled:opacity-50">
                   ★ {f}
                 </button>
@@ -1332,6 +1585,35 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                     <TableauAssistant tableau={m.tableau} excel={opt.tableaux} onAgent={ouvrirFiche} />
                   ))}
                   {m.graphique && <GraphiqueBarres barres={m.graphique} />}
+                  {m.taches && (
+                    <ul data-testid="assistant-taches" className="mt-2 space-y-1.5">
+                      {m.taches.map((t, k) => (
+                        <li key={k} className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-2.5 py-2">
+                          <p className="text-[13px] font-medium text-slate-800">{t.texte}</p>
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            {t.lien && (
+                              <button type="button" onClick={() => aller(t.lien!)}
+                                className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[12px] font-medium text-white hover:bg-emerald-700">
+                                Ouvrir →
+                              </button>
+                            )}
+                            {t.question && !['inconnu', 'incomplet'].includes(comprendre(t.question, jour, optionsComprendre).genre) && (
+                              <button type="button" disabled={occupe} onClick={() => void envoyer(t.question!)}
+                                className="rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[12px] text-emerald-800 hover:bg-emerald-50 disabled:opacity-50">
+                                Voir le détail
+                              </button>
+                            )}
+                            {opt.rappels && !t.texte.startsWith('Rappel') && (
+                              <button type="button" onClick={() => rappelerDemain(t.texte)}
+                                className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[12px] text-slate-600 hover:bg-slate-50">
+                                Me le rappeler demain
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {m.agentLien && (
                     <button type="button" onClick={() => aller(`employes?agent=${m.agentLien!.id}`)}
                       className="mt-1.5 text-[12px] font-medium text-emerald-700 underline decoration-emerald-300 underline-offset-2 hover:text-emerald-900">
@@ -1347,6 +1629,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                           disabled={occupe}
                           onClick={() => {
                             if (c.rappel) marquerRappelFait(c.rappel)
+                            else if (c.question) poserQuestion(c)
                             else if (c.lien) aller(c.lien)
                             else if (c.intention) {
                               ajouter('moi', { texte: c.agent?.nom_prenom ?? c.libelle })
@@ -1365,14 +1648,23 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                 </div>
               </div>
             ))}
-            {occupe && <p className="px-1 text-xs text-slate-400">…</p>}
+            {occupe && (opt.tout ? (
+              <div data-testid="assistant-ecrit" aria-label="L’assistant écrit" className="flex w-fit gap-1 rounded-2xl bg-white px-3 py-2.5 shadow-sm">
+                {[0, 150, 300].map((d) => (
+                  <span key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: `${d}ms` }} />
+                ))}
+              </div>
+            ) : <p className="px-1 text-xs text-slate-400">…</p>)}
           </div>
 
           <div className="flex gap-1.5 overflow-x-auto border-t border-slate-100 px-3 pt-2">
             {suggestions.map((s) => (
-              <button key={s} type="button" onClick={() => envoyer(s)} disabled={occupe}
-                className="flex-none rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50">
-                {s}
+              <button key={s} type="button" onClick={() => void envoyer(s)} disabled={occupe}
+                title={habituelles.includes(s) ? 'Une de vos questions habituelles' : undefined}
+                className={`flex-none rounded-full border px-2.5 py-1 text-xs disabled:opacity-50 ${habituelles.includes(s)
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-400 hover:text-emerald-700'}`}>
+                {habituelles.includes(s) ? `↻ ${s}` : s}
               </button>
             ))}
           </div>
@@ -1425,9 +1717,14 @@ function CarteAction({ m, onConfirmer, onAnnuler }:
     ['C.I.N.', a.agent.cin ?? '—'],
     ['Site', a.agent.site?.name ?? '—'],
     ['Date', jourLisible(a.date)],
-    a.genre === 'pointer'
-      ? ['Lettre', `${a.lettre} — ${LIBELLE_LETTRE[a.lettre]}`]
-      : ['Effacer', a.pointages.map((p) => p.type_garde ?? '?').join(', ')],
+    ...(a.genre === 'pointer' && a.avant !== undefined ? [
+      ['Avant', a.avant ? `${a.avant === 'AJ' ? 'A' : a.avant}${a.avant in LIBELLE_LETTRE ? ` — ${LIBELLE_LETTRE[a.avant as Lettre]}` : ''}` : 'case vide'],
+      ['Après', `${a.lettre === 'AJ' ? 'A' : a.lettre} — ${LIBELLE_LETTRE[a.lettre]}`],
+    ] as [string, string][] : [
+      a.genre === 'pointer'
+        ? ['Lettre', `${a.lettre} — ${LIBELLE_LETTRE[a.lettre]}`]
+        : ['Effacer', a.pointages.map((p) => p.type_garde ?? '?').join(', ')],
+    ] as [string, string][]),
   ] : a.genre === 'groupe' ? [
     ['Site', a.site],
     ['Date', jourLisible(a.date)],

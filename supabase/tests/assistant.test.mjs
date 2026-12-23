@@ -10,7 +10,10 @@
 const {
   comprendre, classerAgents, trouverDocument, ordonnerSuggestions, normaliser, decaler, suivre, resoudreContexte,
   echangesDuMois, chercherEchanges, texteDuRappel, classerAgentsFlou, morceauDeCin, pageDeLAdresse, traduireDarija, ICI,
+  comprendreAvecSuite, noterQuestion, questionsHabituelles, apprendreAlias, aliasDe, prochesQuestions, tachesDuJour,
+  dansCombien, EXEMPLES_QUESTIONS,
 } = await import('../../src/lib/assistant.ts')
+const { LEXIQUE, elargir, squelette } = await import('../../src/lib/assistantLexique.ts')
 const { trouverProcedure, PROCEDURES } = await import('../../src/lib/assistantAide.ts')
 
 let ok = 0, ko = 0
@@ -276,6 +279,175 @@ egal('échanges du mois', echangesDuMois(ECH, MAINTENANT).map((e) => e.texte),
 egal('échange mal formé écarté', echangesDuMois([{ de: 'moi', texte: 'x', quand: 'hier' }], MAINTENANT).length, 0)
 egal('chercher dans le mois seulement', chercherEchanges(ECH, 'paie', MAINTENANT).length, 2)
 egal('rien d’un autre mois', chercherEchanges(ECH, 'karim', MAINTENANT).length, 0)
+
+
+// ═══════ LISTE 2, point 4 — l'assistant plus fort ═══════
+
+/** Toutes les options de l'assistant, plus celles de la liste 2, et le grand dictionnaire. */
+const L2 = { ...TOUT, tout: true, lexique: LEXIQUE, resumeEcran: true, taches: true, suite: true }
+
+// ── Le dictionnaire : la darija en lettres latines, ses chiffres, ses variantes ──
+egal('squelette : ch7al = chhal = shhal', [squelette('ch7al'), squelette('shhal')], [squelette('chhal'), squelette('chhal')])
+egal('squelette : liouma = lyouma', squelette('liouma'), squelette('lyouma'))
+egal('élargir mot à mot', elargir(['chkoun', 'ghayeb', 'liouma']), ['qui', 'absent', 'aujourdhui'])
+egal('élargir : 3tini, werrini, 7el', elargir(['3tini', 'werrini', '7el']), ['donne', 'montre', 'ouvre'])
+egal('élargir : une phrase en plusieurs mots', elargir(['chhar', 'li', 'fat']), ['mois', 'dernier'])
+egal('élargir : une lettre répétée', elargir(['ghaaayb']), ['absent'])
+// Un nom d'agent n'est jamais pris pour un mot du dictionnaire.
+const NOMS = ('ahmed mohamed mohammed karim fatima khadija hicham youssef said rachid hassan nadia samira zineb amine '
+  + 'omar aicha malika mustapha abdellah brahim hamid jamal khalid latifa naima driss hakim soufiane yassine hamza mehdi '
+  + 'ayoub imane houda salma laila mina benali amrani alaoui idrissi tazi bennani berrada chraibi souissi agdal maarif '
+  + 'nour wahid majid adil anas ilyas reda bilal tarik nabil karima saida hafida zahra meryem hanane loubna siham sanae '
+  + 'hajar ikram yousra mouad zakaria oussama ismail lahcen mbarek larbi miloud jilali bouchaib allal kaddour').split(' ')
+egal('les noms restent des noms', NOMS.filter((n) => elargir([n])[0] !== n), [])
+egal('les mots français restent', elargir(['ouvre', 'les', 'employes', 'sorties', 'fin', 'contrat']),
+  ['ouvre', 'les', 'employes', 'sorties', 'fin', 'contrat'])
+
+// ── Comprendre : darija (Arabizi), arabe, fautes ──
+comprend('chkoun ghayeb liouma', { genre: 'absents', lettre: 'AJ', date: '2026-12-23' }, L2)
+comprend('chkoun ghayb lyouma ?', { genre: 'absents', lettre: 'AJ', date: '2026-12-23' }, L2)
+comprend('chkon mrid lbare7', { genre: 'absents', lettre: 'M', date: '2026-12-22' }, L2)
+comprend('3tini chkoun mrid lbare7', { genre: 'absents', lettre: 'M', date: '2026-12-22' }, L2)
+comprend('chkoun f konji ghedda', { genre: 'absents', lettre: 'C', date: '2026-12-24' }, L2)
+comprend('chkoun ma jach lyoum', { genre: 'absents', lettre: 'AJ', date: '2026-12-23' }, L2)
+comprend('chkoun khddam lyoum', { genre: 'absents', lettre: 'X', date: '2026-12-23' }, L2)
+comprend('qui travaille aujourd’hui ?', { genre: 'absents', lettre: 'X', date: '2026-12-23' }, L2)
+comprend('chhal mn wa7ed khddam', { genre: 'actifs' }, L2)
+comprend('sh7al mn agent', { genre: 'actifs' }, L2)
+comprend('chhal mn wa7ed khddam lyoum', { genre: 'absents', lettre: 'X', compter: true }, L2)
+comprend('شكون مريض اليوم', { genre: 'absents', lettre: 'M' }, L2)
+comprend('fin khdam Karim', { genre: 'site', agent: 'karim' }, L2)
+comprend('khlass dial Benali', { genre: 'salaire', agent: 'benali' }, L2)
+comprend('chhal mn nhar khdem Karim had chhar', { genre: 'jours', agent: 'karim', mois: 12, moisPar: 'ce' }, L2)
+comprend('imta tsala contra dial Karim', { genre: 'contrat', agent: 'karim' }, L2)
+comprend('nemra dial Karim', { genre: 'telephone', agent: 'karim' }, L2)
+comprend('werrini l3ommal dial site Souissi', { genre: 'agents_site', site: 'souissi' }, L2)
+comprend('montre les agents du site Souissi', { genre: 'agents_site', site: 'souissi' }, L2)
+comprend('7el lpaie', { genre: 'ouvrir', ecran: 'paie' }, L2)
+comprend('fte7 les employés', { genre: 'ouvrir', ecran: 'employes' }, L2)
+comprend('qui est absnet aujourdui', { genre: 'absents', lettre: 'AJ', date: '2026-12-23' }, L2)
+comprend('ki est malad ojourdui', { genre: 'absents', lettre: 'M' }, L2)
+comprend('combine d’agents actifs', { genre: 'actifs' }, L2)
+comprend('slm', { genre: 'aide' }, L2)
+comprend('3awni', { genre: 'aide' }, L2)
+comprend('merci', { genre: 'merci' }, L2)
+comprend('choukran bzaf', { genre: 'merci' }, L2)
+comprend('quelle date on est ?', { genre: 'date_du_jour' }, L2)
+comprend('C.I.N. qui expirent', { genre: 'cin_expirent' }, L2)
+comprend('C.I.N. de Karim', { genre: 'cin', agent: 'karim' }, L2)
+// Les anciennes phrases ne bougent pas avec la liste 2.
+comprend('ouvre les sorties', { genre: 'ouvrir', ecran: 'sorties' }, L2)
+comprend('ouvre les employés', { genre: 'ouvrir', ecran: 'employes' }, L2)
+comprend('fin de contrat de Karim', { genre: 'contrat', agent: 'karim' }, L2)
+comprend('Ahmed est-il absent hier', { genre: 'inconnu' }, L2)
+comprend('mets tout le site Souissi en repos dimanche', { genre: 'groupe', site: 'souissi', lettre: 'R' }, L2)
+// Sans l'option, la darija de la liste 2 n'est pas devinée.
+comprend('chkoun ma jach lyoum', { genre: 'inconnu' })
+
+// ── Hors de Pointage : refusé poliment ──
+comprend('quel temps fait-il à Tanger', { genre: 'hors_sujet' }, L2)
+comprend('raconte-moi une blague', { genre: 'hors_sujet' }, L2)
+comprend('raconte-moi le match du Raja', { genre: 'hors_sujet' }, L2)
+comprend('quel temps fait-il à Tanger', { genre: 'inconnu' })
+
+// ── Le résumé de l'écran ──
+comprend('Donne-moi un résumé de ce que tu vois', { genre: 'resume_ecran' }, L2)
+comprend('résume ce que tu vois', { genre: 'resume_ecran' }, L2)
+comprend('qu’est-ce que tu vois ?', { genre: 'resume_ecran' }, L2)
+comprend('c’est quoi cet écran ?', { genre: 'resume_ecran' }, L2)
+comprend('explique-moi cette page', { genre: 'resume_ecran' }, L2)
+comprend('fais-moi le point', { genre: 'resume_ecran' }, L2)
+comprend('chno katchouf', { genre: 'resume_ecran' }, L2)
+comprend('3tini mol5as dial had lpage', { genre: 'resume_ecran' }, L2)
+comprend('chno kayn hna', { genre: 'resume_ecran' }, L2)
+// Un site nommé reste le résumé du site ; sans l'option, rien de neuf.
+comprend('résume ce site', { genre: 'resume_site', site: ICI }, L2)
+comprend('résumé du site Souissi', { genre: 'resume_site', site: 'souissi' }, L2)
+comprend('pointe Ahmed présent aujourd’hui', { genre: 'pointer', agent: 'ahmed', lettre: 'X' }, L2)
+comprend('Donne-moi un résumé de ce que tu vois', { genre: 'inconnu' }, TOUT)
+
+// ── Les tâches proposées ──
+comprend('qu’est-ce que je dois faire aujourd’hui ?', { genre: 'taches' }, L2)
+comprend('propose-moi des tâches', { genre: 'taches' }, L2)
+comprend('il me reste quoi à faire ?', { genre: 'taches' }, L2)
+comprend('chno khassni ndir', { genre: 'taches' }, L2)
+const ALERTES = [
+  { genre: 'site_sans_pointage', titre: 'Site sans pointage', detail: 'SOUISSI', lien: 'validation?site=s1' },
+  { genre: 'site_sans_pointage', titre: 'Site sans pointage', detail: 'AGDAL', lien: 'validation?site=s2' },
+  { genre: 'cin', titre: 'C.I.N.', detail: 'BENALI', lien: 'employes?agent=e1' },
+  { genre: 'demande', titre: 'Demande', detail: 'Congé', lien: 'demandes' },
+]
+const TACHES = tachesDuJour(ALERTES, [{ texte: 'payer la CNSS', date: '2026-12-23', fait: false },
+                                      { texte: 'plus tard', date: '2026-12-30', fait: false }], '2026-12-27', 'ouvert')
+egal('tâches du jour', TACHES.map((t) => t.texte), [
+  'Pointer 2 sites restés sans pointage', 'Traiter 1 demande en attente', 'Renouveler 1 C.I.N. qui expire',
+  'Rappel : payer la CNSS', 'Fin du mois : vérifier et valider le pointage'])
+egal('tâche : l’écran où agir', TACHES[0].lien, 'validation')
+egal('tâches : rien à faire', tachesDuJour([], [], '2026-12-10', 'ouvert'), [])
+egal('mois déjà validé : pas de tâche de fin de mois', tachesDuJour([], [], AUJ, 'pointage_valide'), [])
+
+// ── La suite de conversation ──
+{
+  const prec = comprendre('chkoun ghayb lyoum', AUJ, L2)
+  const s1 = comprendreAvecSuite(prec, 'w chhar li fat?', AUJ, L2)
+  egal('w chhar li fat ? → le tableau du mois dernier', [s1.genre, s1.lettres, s1.mois], ['tableau', ['AJ'], 11])
+  const s2 = comprendreAvecSuite(s1, 'et hier ?', AUJ, L2)
+  egal('puis « et hier ? » → les absents d’hier', [s2.genre, s2.date], ['absents', '2026-12-22'])
+  const s3 = comprendreAvecSuite(prec, 'et à Souissi ?', AUJ, L2)
+  egal('et à Souissi ?', [s3.genre, s3.site], ['absents', 'souissi'])
+  const s4 = comprendreAvecSuite(prec, 'w lbare7?', AUJ, L2)
+  egal('w lbare7 ?', s4.date, '2026-12-22')
+  const jours = comprendre('combien de jours a travaillé Ahmed ce mois', AUJ, L2)
+  egal('« le mois dernier » tout court', comprendreAvecSuite(jours, 'le mois dernier', AUJ, L2).mois, 11)
+  egal('« chhar li fat » tout court', comprendreAvecSuite(jours, 'chhar li fat', AUJ, L2).mois, 11)
+  egal('et inversement : « et ce mois ? »', comprendreAvecSuite(comprendreAvecSuite(jours, 'le mois dernier', AUJ, L2), 'et ce mois ?', AUJ, L2).moisPar, 'ce')
+  egal('« novembre ? » tout court', comprendreAvecSuite(jours, 'novembre ?', AUJ, L2).mois, 11)
+  egal('« et pour Karim ? »', comprendreAvecSuite(jours, 'et pour Karim ?', AUJ, L2).agent, 'karim')
+  egal('une vraie question n’est pas une suite', comprendreAvecSuite(jours, 'qui est malade hier', AUJ, L2).genre, 'absents')
+  // Sans la liste 2 : seulement « et … ».
+  egal('sans l’option : « le mois dernier » seul n’est pas une suite',
+    comprendreAvecSuite(jours, 'le mois dernier', AUJ, { suite: true }).genre, 'inconnu')
+  egal('sans l’option : « et le mois dernier ? » reste une suite',
+    comprendreAvecSuite(jours, 'et le mois dernier ?', AUJ, { suite: true }).mois, 11)
+}
+
+// ── Les rappels, plus de façons de les demander ──
+comprend('fakkarni nkhalles CNSS ghedda', { genre: 'rappel', texte: 'nkhalles CNSS', date: '2026-12-24' }, L2)
+comprend('peux-tu me rappeler d’appeler Karim dans 3 jours', { genre: 'rappel', texte: 'appeler Karim', date: '2026-12-26' }, L2)
+comprend('ajoute un rappel : valider la paie lundi', { genre: 'rappel', texte: 'valider la paie', date: '2026-12-28' }, L2)
+comprend('n’oublie pas de me rappeler les bulletins la semaine prochaine', { genre: 'rappel', texte: 'les bulletins', date: '2026-12-30' }, L2)
+comprend('affiche mes rappels', { genre: 'rappels' }, L2)
+comprend('peux-tu me rappeler d’appeler Karim', { genre: 'telephone' }, TOUT)
+egal('dans une semaine', dansCombien(['dans', 'une', 'semaine'], AUJ), '2026-12-30')
+egal('pas de délai', dansCombien(['demain'], AUJ), null)
+
+// ── Cocher le pointage (la carte de confirmation reste au panneau) ──
+comprend('marque Ahmed présent aujourd’hui', { genre: 'pointer', agent: 'ahmed', lettre: 'X', date: '2026-12-23' }, L2)
+comprend('7ot P l Ahmed lyoum', { genre: 'pointer', agent: 'ahmed', lettre: 'X', date: '2026-12-23' }, L2)
+comprend('sjel Karim ghayb lbare7', { genre: 'pointer', agent: 'karim', lettre: 'AJ', date: '2026-12-22' }, L2)
+comprend('dir Said f ra7a ghedda', { genre: 'pointer', agent: 'said', lettre: 'R', date: '2026-12-24' }, L2)
+comprend('mets Benali malade le 12', { genre: 'pointer', agent: 'benali', lettre: 'M', date: '2026-12-12' }, L2)
+comprend('7ayed pointage dial Ahmed lbare7', { genre: 'effacer', agent: 'ahmed', date: '2026-12-22' }, L2)
+comprend('7ot P l Ahmed lyoum', { genre: 'inconnu' })
+
+// ── Les habitudes de chaque compte ──
+{
+  let h = {}
+  h = noterQuestion(h, 'Qui est absent aujourd’hui ?', 'absents')
+  h = noterQuestion(h, 'qui est absent aujourd’hui ?', 'absents')
+  h = noterQuestion(h, 'Fériés du mois', 'feries')
+  h = noterQuestion(h, 'mettre Ahmed absent', 'pointer')
+  egal('questions habituelles (deux fois au moins)', questionsHabituelles(h), ['Qui est absent aujourd’hui ?'])
+  egal('les actions ne deviennent pas des habitudes', Object.keys(h).some((k) => k.includes('mettre')), false)
+  for (let k = 0; k < 40; k++) h = noterQuestion(h, `question numéro ${k}`, 'jours')
+  egal('trente questions gardées au plus', Object.keys(h).filter((k) => k.startsWith('q:')).length, 30)
+  egal('la plus fréquente reste', questionsHabituelles(h)[0], 'Qui est absent aujourd’hui ?')
+  h = apprendreAlias(h, 'kifach dayra lkhedma', 'Qui travaille aujourd’hui ?')
+  egal('une phrase apprise', aliasDe(h, 'Kifach dayra lkhedma ?'), 'Qui travaille aujourd’hui ?')
+  egal('une phrase inconnue', aliasDe(h, 'autre chose'), null)
+}
+egal('vouliez-vous dire', prochesQuestions('les contras qui finissnt', EXEMPLES_QUESTIONS, L2)[0], 'Contrats qui finissent ce mois')
+egal('rien de proche', prochesQuestions('zzz', EXEMPLES_QUESTIONS, L2), [])
 
 console.log(`Assistant : ${ok}/${ok + ko}`)
 if (ko) process.exit(1)
