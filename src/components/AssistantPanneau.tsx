@@ -23,7 +23,7 @@ import { PROCEDURES, trouverProcedure } from '../lib/assistantAide'
 import { GraphiqueBarres, TableauAssistant, type Barre, type Tableau } from './AssistantTableau'
 import AssistantVoix from './AssistantVoix'
 import {
-  EXEMPLES_IDEES, IDEES, appliquerSurnoms, casesDuTableau, comprendrePlus, datesLibres, ideesActives, languesMelangees, lireUneCase, marquerSites,
+  EXEMPLES_IDEES, IDEES, appliquerSurnoms, casesDuTableau, comprendrePlus, datesLibres, ideesActives, languesMelangees, lireSurnom, lireUneCase, marquerSites,
   raccourcir, regleLisible, tombeLe, type Plus, type Regle,
 } from '../lib/assistantIdees'
 import {
@@ -612,6 +612,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
       texte: `${trouves.length} case${trouves.length > 1 ? 's' : ''} lue${trouves.length > 1 ? 's' : ''} dans ${d_ou}. Vérifiez avant de confirmer.`,
       lignes: [...(inconnus.length ? [`Noms non reconnus : ${inconnus.slice(0, 10).join(', ')}`] : []), ...(ignorees ? [`${ignorees} ligne(s) ignorée(s) (sans nom ou sans lettre connue)`] : [])],
       action: { genre: 'plus', libelle: `Pointage depuis ${d_ou}`, details: p.details, avertissements: p.avert, cases: c, executer: executerCasesPubliques(c) },
+      etat: 'attente',
     })
   }
 
@@ -1530,7 +1531,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
 
   /** Ce que toute réponse fait en sortant : la liste retenue (114), l'agent (115), la longueur (57), la question. */
   function finir(r: Reponse, question?: string): Reponse {
-    const x: Reponse = { ...r, question }
+    const x: Reponse = { ...r, question, ...(r.action && !r.etat ? { etat: 'attente' as const } : {}) }
     if (r.groupe) dernierGroupe.current = r.groupe
     else if (r.tableau?.ids?.some(Boolean)) dernierGroupe.current = { ids: r.tableau.ids.filter(Boolean) as string[], libelle: 'cette liste' }
     if (r.agentLien) dernierAgent.current = r.agentLien
@@ -1634,7 +1635,8 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     if ((a(23) || a(116)) && prefs.surnoms) x = appliquerSurnoms(x, prefs.surnoms)
     if (a(20)) x = datesLibres(x, jour)
     if (a(78)) x = languesMelangees(x)
-    if (a(117)) {
+    // « X c'est Y » se garde tel quel : pas de mot « site » ajouté dans un surnom.
+    if (a(117) && !((a(23) || a(116)) && lireSurnom(x))) {
       try {
         const s = await chargerSites()
         x = marquerSites(x, [...s.principaux.map((p) => p.name), ...s.annexes.map((p) => p.name)])
@@ -2062,7 +2064,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                   ) : (
                     <TableauAssistant tableau={m.tableau} excel={opt.tableaux || a(83)} onAgent={ouvrirFiche} />
                   ))}
-                  {m.graphique && <GraphiqueBarres barres={m.graphique} />}
+                  {m.graphique && <div className="max-w-md"><GraphiqueBarres barres={m.graphique} /></div>}
                   {m.chiffre && (
                     <div data-testid="assistant-chiffre" className="mt-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-center">
                       <p className="text-3xl font-bold tabular-nums text-emerald-700">{m.chiffre.valeur}</p>
@@ -2187,6 +2189,16 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
               </button>
             ))}
           </div>
+          {a(27) && saisie.trim().length >= 2 && completer(saisie).length > 0 && (
+            <div data-testid="assistant-complete" className="flex flex-col gap-0.5 border-t border-slate-100 px-3 pt-2">
+              {completer(saisie).slice(0, 5).map((q) => (
+                <button key={q} type="button" onClick={() => { setSaisie(q.includes('…') ? q.replace(/\s*…\s*/, ' ').replace(/\s*\?\s*$/, '').trim() + ' ' : q); champ.current?.focus() }}
+                  className="truncate rounded-lg px-2 py-1 text-left text-[13px] text-slate-600 hover:bg-emerald-50 hover:text-emerald-800">
+                  ↳ {q}
+                </button>
+              ))}
+            </div>
+          )}
           <form onSubmit={soumettre} className="flex gap-2 p-3">
             <input
               ref={champ}
@@ -2194,14 +2206,9 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
               onChange={(e) => setSaisie(e.target.value)}
               placeholder="Votre question…"
               aria-label="Votre question"
-              list={a(27) ? 'assistant-complete' : undefined}
               className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
             />
-            {a(27) && saisie.trim().length >= 2 && (
-              <datalist id="assistant-complete">
-                {completer(saisie).map((q) => <option key={q} value={q} />)}
-              </datalist>
-            )}
+
             {a(81) && (
               <>
                 <button type="button" title="Photo d’une fiche imprimée vers le pointage" aria-label="Photo vers pointage" disabled={occupe}

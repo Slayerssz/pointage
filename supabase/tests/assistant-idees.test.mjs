@@ -79,6 +79,9 @@ idee('Montre seulement les agents de Souissi', 48, { site: 'souissi' })
 idee('Trie par salaire le plus haut', 49, { quoi: 'net', nombre: -1 })
 idee('Ouvre le pointage de mardi dernier', 50, { date: '2026-12-22' })
 idee('Transfère Karim à Agdal et marque-le présent aujourd’hui', 51, { agent: 'Karim', site: 'Agdal', lettre: 'X', date: AUJ })
+idee(M.marquerSites('Transfère Karim à Agdal et marque-le présent aujourd’hui', ['AGDAL']), 51, { agent: 'Karim', site: 'AGDAL', lettre: 'X' })
+idee('Karim présent, Nadia absente, Youssef X dimanche', 80, { date: '2026-12-27', cases: [{ agent: 'Karim', lettre: 'X' }, { agent: 'Nadia', lettre: 'AJ' }, { agent: 'Youssef', lettre: 'X' }] })
+idee('Hier : Karim P, Nadia A', 80, { date: '2026-12-22' })
 idee('Parle-moi en darija', 56, { quoi: 'darija' })
 idee('Réponses courtes', 57, { quoi: 'court' })
 idee('Bilan de la semaine', 63)
@@ -127,6 +130,12 @@ idee('Et parmi eux, lesquels sont à Agdal ?', 114, { site: 'agdal' })
 idee('Qu’est-ce que je t’ai demandé aujourd’hui ?', 115)
 idee('ARR veut dire Arrondissement Souissi', 116, { texte: 'ARR', quoi: 'Arrondissement Souissi' })
 idee('Tableau de bord de l’assistant', 120)
+
+// Avec le grand dictionnaire chargé (comme dans le panneau), les mêmes phrases.
+const { LEXIQUE } = await import('../../src/lib/assistantLexique.ts')
+for (const [p, n] of [['Qui est en congé la semaine prochaine ?', 73], ['Écris un message à Karim pour lui dire de passer', 40], ['Agenda de la semaine', 110], ['Combien d’absences en janvier ?', 69]]) {
+  egal(`« ${p} » avec le dictionnaire`, M.comprendrePlus(p, AUJ, TOUTES, { tout: true, darija: true, lexique: LEXIQUE })?.n, n)
+}
 
 // Une idée éteinte : la phrase retombe sur les règles d'avant (ou rien).
 egal('« Doublons » sans l’idée 65', M.comprendrePlus('Doublons', AUJ, new Set([1, 2])), null)
@@ -189,7 +198,7 @@ egal('le 31 d’un mois de 30 jours est ignoré', M.casesDuTableau([['Agent', '1
 egal('CSV point-virgule', lireCsv('\uFEFFNom;Lettre\r\nKarim;X\r\n'), [['Nom', 'Lettre'], ['Karim', 'X']])
 
 // ── 117 : un site sans le mot « site » ──
-egal('Souisi trouvé', M.marquerSites('absents à Souisi aujourd’hui', ['SOUISSI', 'AGDAL']), 'absents site SOUISSI aujourd’hui')
+egal('Souisi trouvé', M.marquerSites('absents à Souisi aujourd’hui', ['SOUISSI', 'AGDAL']), 'absents à site SOUISSI aujourd’hui')
 egal('déjà « site » : rien', M.marquerSites('absents du site Souisi', ['SOUISSI']), 'absents du site Souisi')
 egal('un nom en deux mots', M.marquerSites('résume Arrondissement Agdal', ['ARRONDISSEMENT AGDAL', 'AGDAL']), 'résume site ARRONDISSEMENT AGDAL')
 egal('compris ensuite', comprendre(M.marquerSites('qui est absent à Souisi aujourd’hui', ['SOUISSI']), AUJ).site, 'souissi')

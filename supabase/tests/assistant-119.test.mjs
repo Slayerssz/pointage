@@ -23,15 +23,6 @@ const section = (t) => console.log('\n  ── ' + t + ' ' + '─'.repeat(Math.m
 const q1 = async (sql, p = []) => (await db.query(sql, p)).rows[0]
 const rows = async (sql, p = []) => (await db.query(sql, p)).rows
 const connecte = (uid) => db.exec(`select set_config('test.uid', '${uid ?? ''}', false);`)
-const num = (v) => Number(v)
-async function refuse(nom, sql, params, motif) {
-  try { await db.query(sql, params); ok(nom, false, 'aucune erreur levée') }
-  catch (e) { ok(nom, motif.test(e.message), e.message.split('\n')[0].slice(0, 90)) }
-}
-async function passe(nom, sql, params = []) {
-  try { const r = await db.query(sql, params); ok(nom, true); return r.rows[0] }
-  catch (e) { ok(nom, false, e.message.split('\n')[0].slice(0, 90)); return null }
-}
 
 console.log('\n🏗  Montage de la base')
 await db.exec(`

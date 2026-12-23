@@ -506,6 +506,9 @@ export function comprendrePlus(texte: string, aujourdhui: string, actives: Set<n
   const a = (n: number) => actives.has(n)
   const brut = texte.trim()
   if (!brut) return null
+  // Le grand dictionnaire (« prochaine » → « prochain », « dire » → « mets ») est fait pour les
+  // questions d'avant : les idées lisent la phrase telle qu'écrite, darija traduite.
+  o = { ...o, lexique: undefined, tout: false, darija: o.darija || o.tout }
   const mots = decouper(brut, o)
   if (mots.length === 0) return null
   const t = ` ${mots.join(' ')} `
@@ -590,14 +593,17 @@ export function comprendrePlus(texte: string, aujourdhui: string, actives: Set<n
   }
 
   // 80 : « Karim présent, Nadia absente ».
-  if (a(80)) {
-    const l = lireListePointage(brut)
-    if (l) return P(80, { cases: l, date: aujourdhui })
+  if (a(80) && /[,;\n]|\bpuis\b/.test(brut)) {
+    // Le jour peut être dit n'importe où (« … dimanche », « hier : … ») : lu sur toute la phrase, retiré des morceaux.
+    const jour = lireJour(mots, aujourdhui, false)
+    const sansJour = brut.replace(/\b(aujourd['’]?hui|hier|demain|avant[- ]hier|apr[eè]s[- ]demain|lyoum|lbareh|ghedda|(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)(\s+(dernier|prochain|pass[ée]))?|le\s+\d{1,2}(\/\d{1,2})?)\b\s*:?/gi, ' ').replace(/\s+([,;])/g, '$1')
+    const l = lireListePointage(sansJour)
+    if (l) return P(80, { cases: l, date: jour.date ?? aujourdhui })
   }
 
   // 51 : « transfère Karim à Agdal et marque-le présent aujourd'hui ».
   if (a(51)) {
-    const m = /^(?:transf[eè]re|d[ée]place|mets|affecte|mute)\s+(.+?)\s+(?:a|à|au|sur|vers)\s+(?:l['’]annexe\s+|le site\s+)?(.+?)(?:\s+et\s+(?:marque|mets|pointe)[- ]?(?:le|la|l['’])?\s*(.+))?$/i.exec(brut)
+    const m = /^(?:transf[eè]re|d[ée]place|mets|affecte|mute)\s+(.+?)\s+(?:a|à|au|sur|vers)\s+(?:l['’]annexe\s+|le site\s+|site\s+)?(.+?)(?:\s+et\s+(?:marque|mets|pointe)[- ]?(?:le|la|l['’])?\s*(.+))?$/i.exec(brut)
     if (m && !/^(tout|tous)/i.test(m[1])) {
       const suite = m[3] ? decouper(m[3], o) : []
       const pris = new Set<number>()
@@ -991,8 +997,7 @@ export function marquerSites(texte: string, noms: string[]): string {
       if (!ok) continue
       // Un mot de tous les jours qui serait aussi un nom de site ne compte pas seul.
       if (c.mots.length === 1 && VIDES.has(bout[0])) continue
-      const avant = k > 0 && ['a', 'au', 'sur', 'chez', 'de', 'du', 'pour', 'f', 'fi'].includes(n[k - 1]) ? k - 1 : k
-      return [...mots.slice(0, avant), 'site', c.nom, ...mots.slice(k + c.mots.length)].join(' ')
+      return [...mots.slice(0, k), 'site', c.nom, ...mots.slice(k + c.mots.length)].join(' ')
     }
   }
   return texte

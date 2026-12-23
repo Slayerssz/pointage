@@ -15,7 +15,7 @@ import { formatDH } from './montants'
 import { decaler, ICI, LIBELLE_LETTRE, normaliser, type Lettre, type SiteResolu } from './assistant'
 import { trouverProcedure } from './assistantAide'
 import {
-  appliquerTon, ecartAnormal, expliquerTerme, noteFiabilite, noteSante, prevoir, regleLisible, type Plus, type Regle, type Ton,
+  IDEES, appliquerTon, ecartAnormal, expliquerTerme, noteFiabilite, noteSante, prevoir, regleLisible, type Plus, type Regle, type Ton,
 } from './assistantIdees'
 import { cinRangee, nomNettoye, refusCin, refusCnss, refusRib, refusTelephone, telephoneEspace } from './verifications'
 import type { ContexteEcran } from './contexteEcran'
@@ -211,7 +211,7 @@ async function unAgent(env: EnvPlus, nom: string | undefined, suite: (a: AgentP)
   if (l.length > 1) {
     return {
       texte: `${l.length} agents correspondent à « ${nom} ». Lequel ?`,
-      choix: l.map((a) => ({ libelle: `${a.nom_prenom}${a.site ? ` — ${a.site.name}` : ''}${a.date_sortie ? ' (sorti)' : ''}`, faire: () => suite(a) })),
+      choix: l.map((a) => ({ libelle: `${a.nom_prenom}${a.cin ? ` · ${a.cin}` : ''}${a.site ? ` — ${a.site.name}` : ''}${a.date_sortie ? ' (sorti)' : ''}`, faire: () => suite(a) })),
     }
   }
   return suite(l[0])
@@ -518,7 +518,7 @@ async function traiterBrut(i: Plus, env: EnvPlus, actives: Set<number>): Promise
       const sites = new Map((await sitesDeLaSociete(env)).map((s) => [s.id, s.name]))
       const par = new Map<string, number>()
       for (const p of l) { const n = sites.get(p.site_id ?? '') ?? 'Sans site'; par.set(n, (par.get(n) ?? 0) + 1) }
-      const barres = [...par.entries()].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([libelle, valeur]) => ({ libelle, valeur }))
+      const barres = [...par.entries()].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([libelle, valeur]) => ({ libelle: libelle.length > 15 ? `${libelle.slice(0, 14)}…` : libelle, valeur }))
       if (barres.length === 0) return { texte: `Aucune case ${i.lettre ?? 'AJ'} en ${moisLisible(annee, mois)}.` }
       return { texte: `${LIBELLE_LETTRE[i.lettre ?? 'AJ']} par site, ${moisLisible(annee, mois)} (${l.length} au total) :`, graphique: barres, source: { libelle: 'Pointage du mois', lien: 'validation' } }
     }
@@ -626,8 +626,9 @@ async function traiterBrut(i: Plus, env: EnvPlus, actives: Set<number>): Promise
 
     /* ── 23 et 116 : surnoms et raccourcis ── */
     case 23: case 116: {
-      env.majPrefs({ surnoms: { ...(env.prefs.surnoms ?? {}), [i.texte!]: i.quoi! } })
-      return { texte: `C’est noté : « ${i.texte} » veut dire « ${i.quoi} » pour vous.` }
+      const sens = i.quoi!.replace(/^site\s+/i, '')
+      env.majPrefs({ surnoms: { ...(env.prefs.surnoms ?? {}), [i.texte!]: sens } })
+      return { texte: `C’est noté : « ${i.texte} » veut dire « ${sens} » pour vous.` }
     }
 
     /* ── 25. Expliquer une colonne ou un bouton ── */
@@ -1012,11 +1013,11 @@ async function traiterBrut(i: Plus, env: EnvPlus, actives: Set<number>): Promise
       return {
         texte: `Valider la paie de ${moisLisible(annee, mois)}, étape par étape (statut : ${st}) :`,
         etapes: [
-          { texte: '1. Tous les jours du mois sont pointés (« Le mois est prêt à clôturer ? »)', lien: 'validation' },
-          { texte: '2. Valider le pointage du mois (Pointage > Valider le mois)', fait: st !== 'ouvert' && st !== 'absente', lien: 'validation' },
-          { texte: `3. Contrôler la paie : ${lp.length} lignes, ${negatifs} net négatif`, fait: lp.length > 0 && negatifs === 0, lien: `paie?m=${annee}-${p2(mois)}` },
-          { texte: '4. Valider la paie (La Paie > Valider)', fait: ['paie_validee', 'valide', 'clos', 'cloture'].includes(st), lien: `paie?m=${annee}-${p2(mois)}` },
-          { texte: '5. Préparer l’ordre de virement et cocher les paiements', lien: 'paie?vue=paiements' },
+          { texte: 'Tous les jours du mois sont pointés (« Le mois est prêt à clôturer ? »)', lien: 'validation' },
+          { texte: 'Valider le pointage du mois (Pointage > Valider le mois)', fait: st !== 'ouvert' && st !== 'absente', lien: 'validation' },
+          { texte: `Contrôler la paie : ${lp.length} lignes, ${negatifs} net négatif`, fait: lp.length > 0 && negatifs === 0, lien: `paie?m=${annee}-${p2(mois)}` },
+          { texte: 'Valider la paie (La Paie > Valider)', fait: ['paie_validee', 'valide', 'clos', 'cloture'].includes(st), lien: `paie?m=${annee}-${p2(mois)}` },
+          { texte: 'Préparer l’ordre de virement et cocher les paiements', lien: 'paie?vue=paiements' },
         ],
         choix: [{ libelle: 'Le mois est prêt à clôturer ?', question: 'Le mois est prêt à clôturer ?' }, { libelle: 'Contrôle la paie', question: 'Contrôle la paie' }],
       }
@@ -1032,10 +1033,19 @@ async function traiterBrut(i: Plus, env: EnvPlus, actives: Set<number>): Promise
           if (cle) groupes.set(cle, [...(groupes.get(cle) ?? []), x])
         }
       }
-      const doubles = [...groupes.entries()].filter(([, v]) => v.length > 1)
+      // Un même groupe trouvé par le nom et par la C.I.N. : une seule fois, avec les deux raisons.
+      const parGroupe = new Map<string, { v: typeof l; raisons: string[] }>()
+      for (const [k, v] of groupes) {
+        if (v.length < 2) continue
+        const cle = v.map((x) => x.id).sort().join('|')
+        const g = parGroupe.get(cle) ?? { v, raisons: [] }
+        g.raisons.push(k.startsWith('c:') ? 'même C.I.N.' : 'même nom')
+        parGroupe.set(cle, g)
+      }
+      const doubles = [...parGroupe.values()]
       if (doubles.length === 0) return { texte: `Aucun doublon parmi les ${l.length} agents en poste.` }
-      const lignes = doubles.flatMap(([k, v]) => v.map((x) => [x.nom_prenom, x.cin ?? '', x.site?.name ?? '', k.startsWith('c:') ? 'même C.I.N.' : 'même nom']))
-      return { texte: `${pl(doubles.length, 'doublon possible', 'doublons possibles')} :`, tableau: { colonnes: ['Agent', 'C.I.N.', 'Site', 'Pourquoi'], lignes, ids: doubles.flatMap(([, v]) => v.map((x) => x.id)), titre: 'Doublons' } }
+      const lignes = doubles.flatMap((g) => g.v.map((x) => [x.nom_prenom, x.cin ?? '', x.site?.name ?? '', g.raisons.join(' et ')]))
+      return { texte: `${pl(doubles.length, 'doublon possible', 'doublons possibles')} :`, tableau: { colonnes: ['Agent', 'C.I.N.', 'Site', 'Pourquoi'], lignes, ids: doubles.flatMap((g) => g.v.map((x) => x.id)), titre: 'Doublons' } }
     }
 
     /* ── 66. Nettoyage ── */
@@ -1172,6 +1182,28 @@ async function traiterBrut(i: Plus, env: EnvPlus, actives: Set<number>): Promise
       return conflits.length ? { texte: `${pl(conflits.length, 'conflit')} de congés dans les 60 prochains jours (même site, même poste) :`, lignes: conflits, source: { libelle: 'Congés', lien: 'conges' } } : { texte: 'Aucun conflit de congés dans les 60 prochains jours.' }
     }
 
+    /* ── 80. Plusieurs cases d'un coup (tapées ou dictées) ── */
+    case 80: {
+      if (!env.peutAgir) return lectureSeule
+      const d = i.date ?? env.jour
+      const trouves: { agent: AgentP; date: string; lettre: Lettre }[] = []
+      const doutes: string[] = []
+      for (const c of i.cases ?? []) {
+        const l = await env.chercherAgents(c.agent)
+        const enPoste = l.filter((x) => !x.date_sortie)
+        if (enPoste.length === 1 || (enPoste.length === 0 && l.length === 1)) trouves.push({ agent: enPoste[0] ?? l[0], date: d, lettre: c.lettre })
+        else doutes.push(l.length === 0 ? `« ${c.agent} » : personne de ce nom` : `« ${c.agent} » : ${l.length} agents, précisez (${l.slice(0, 3).map((x) => x.nom_prenom).join(', ')})`)
+      }
+      if (trouves.length === 0) return { texte: 'Je n’ai reconnu aucun agent dans la liste.', lignes: doutes }
+      const p = await preparerCases(env, trouves, a(24))
+      const c = trouves.map((x) => ({ employee_id: x.agent.id, nom: x.agent.nom_prenom, date: x.date, lettre: x.lettre }))
+      return {
+        texte: `${pl(trouves.length, 'case')} le ${jourLisible(d)}, à confirmer :`,
+        lignes: doutes.length ? doutes.map((x) => `Pas posé — ${x}`) : undefined,
+        action: { genre: 'plus', libelle: `${pl(trouves.length, 'case')} le ${jourLisible(d)}`, details: p.details, avertissements: p.avert, cases: c, executer: executerCases(c) },
+      }
+    }
+
     /* ── 85, 106 : une note ou un rappel pour un autre compte ── */
     case 85: case 106: {
       const l = await unUtilisateur(i.pour ?? '')
@@ -1213,7 +1245,7 @@ async function traiterBrut(i: Plus, env: EnvPlus, actives: Set<number>): Promise
     case 89: {
       const p = trouverProcedure(i.texte ?? '')
       if (!p || !env.peut(p.roles)) return { texte: 'Je ne connais pas encore ce geste. Essayez « comment sortir un agent », « comment clôturer un mois », « comment ajouter un agent ».' }
-      return { texte: `${p.titre}, pas à pas :`, etapes: p.etapes.map((e, k) => ({ texte: `${k + 1}. ${e}`, lien: k === 0 ? p.route : undefined })), choix: [{ libelle: `${p.bouton} →`, lien: p.route }] }
+      return { texte: `${p.titre}, pas à pas :`, etapes: p.etapes.map((e, k) => ({ texte: e, lien: k === 0 ? p.route : undefined })), choix: [{ libelle: `${p.bouton} →`, lien: p.route }] }
     }
 
     /* ── 91. Contrôle CNSS ── */
@@ -1576,12 +1608,15 @@ async function traiterBrut(i: Plus, env: EnvPlus, actives: Set<number>): Promise
       const { data, error } = await supabase.rpc('assistant_tableau_de_bord', { p_company: env.companyId })
       if (error) return { texte: 'Le tableau de bord n’est pas encore en place sur la base.' }
       const d = (data ?? {}) as { genres?: Record<string, number>; questions?: Record<string, number>; actions?: number; avis_plus?: number; avis_moins?: number; signalements?: number; comptes?: number }
-      const g = Object.entries(d.genres ?? {}).sort((x, y) => y[1] - x[1]).slice(0, 8)
+      // Les clés internes dites en mots : « plus:18 » → « Classements ».
+      const nomGenre = (k: string) => k.startsWith('plus:') ? IDEES.find((x) => x.n === Number(k.slice(5)))?.libelle ?? k
+        : ({ absents: 'Qui est absent…', tableau: 'Tableaux du mois', salaire: 'Salaires', jours: 'Jours travaillés', pointer: 'Cases posées', ouvrir: 'Ouvrir un écran', alertes: 'Alertes', resume_site: 'Résumé du site', taches: 'Tâches du jour', comparer: 'Comparaisons' } as Record<string, string>)[k] ?? k.replace(/_/g, ' ')
+      const g = Object.entries(d.genres ?? {}).map(([k, v]) => [nomGenre(k), v] as [string, number]).sort((x, y) => y[1] - x[1]).slice(0, 8)
       const q = Object.entries(d.questions ?? {}).sort((x, y) => y[1] - x[1]).slice(0, 8)
       return {
         texte: `L’assistant, tous comptes : ${d.comptes ?? 0} utilisateur(s), ${d.actions ?? 0} action(s) faites, ${d.avis_plus ?? 0} 👍 / ${d.avis_moins ?? 0} 👎, ${d.signalements ?? 0} signalement(s).`,
         tableau: { colonnes: ['Questions les plus posées', 'Fois'], lignes: q.length ? q : g.map(([k, v]) => [k, v]) },
-        graphique: g.map(([libelle, valeur]) => ({ libelle, valeur })),
+        graphique: g.map(([libelle, valeur]) => ({ libelle: libelle.length > 15 ? `${libelle.slice(0, 14)}…` : libelle, valeur })),
       }
     }
 
