@@ -73,7 +73,7 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
   const optionMois = useOption('opt_fiches_sup_mois')
   const [periode, setPeriode] = useParamUrl('per', 'jour')
   const [moisChoisi, setMois] = useParamUrl('m')
-  const parMois = optionMois && periode === 'mois' && vue === 'file'
+  const parMois = optionMois && periode === 'mois' && vue !== 'manquantes'
   const leMois = moisChoisi || leJour.slice(0, 7)
   const finMois = leMois ? new Date(Date.UTC(Number(leMois.slice(0, 4)), Number(leMois.slice(5, 7)), 0))
     .toISOString().slice(0, 10) : ''
@@ -168,7 +168,7 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
       </div>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {optionMois && vue === 'file' && (
+        {optionMois && vue !== 'manquantes' && (
           <div className="flex overflow-hidden rounded-lg border border-slate-300">
             {([['jour', 'Par jour'], ['mois', 'Tout le mois']] as const).map(([v, l]) => (
               <button
