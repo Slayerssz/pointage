@@ -97,6 +97,19 @@ export type CleOption =
   | 'opt_asst_aide_logiciel'
   | 'opt_asst_historique'
   | 'opt_asst_animation'
+  // La deuxième liste de bugs et demandes (23 déc. 2026, BLOC 125)
+  | 'opt_paie_photos'
+  | 'opt_paie_colonnes'
+  | 'opt_remplacants_photos'
+  | 'opt_parametres_categories'
+  | 'opt_asst_comprendre_tout'
+  | 'opt_asst_resume_ecran'
+  | 'opt_asst_cocher_pointage'
+  | 'opt_asst_taches'
+  | 'opt_asst_habitudes'
+  | 'opt_fiches_sup_mois'
+  | 'opt_menu_categories'
+  | 'opt_annexe_tous'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 
