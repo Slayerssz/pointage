@@ -211,7 +211,7 @@ as $$
     ('opt_assistant_tous', 'Assistant ouvert à tous les utilisateurs',
      'Éteint : seuls les administrateurs voient l’assistant (le temps de l’essayer). Allumé : chaque utilisateur a le sien, limité à ses droits.',
      'non', 'oui_non', false),
-    -- BLOC 122 — les 22 idées pour l’assistant (23 déc. 2026). Allumées :
+    -- BLOC 123 — les 22 idées pour l’assistant (23 déc. 2026). Allumées :
     -- AYOUB les a demandées. L’assistant reste réservé aux administrateurs
     -- tant que « Assistant ouvert à tous » est éteint.
     ('opt_asst_ici', 'Assistant : il comprend « ici »',
