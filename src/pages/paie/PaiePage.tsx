@@ -51,6 +51,10 @@ import { useSociete } from '../../lib/queries'
 import { estAdministrateur } from '../../lib/roles'
 import { useTauxSalaire, type TauxSociete } from '../../lib/tauxSalaire'
 import { brutDepuisNet, netDepuisBrut } from '../../lib/brutNet'
+import { MiniPhoto, usePhotosListe } from '../../components/PhotosListe'
+import { MenuColonnes, PoigneeColonne } from '../../components/ColonnesTableau'
+import { useColonnesTableau, type ColonnesTableau } from '../../lib/colonnesTableau'
+import { lireTout } from '../../lib/pagination'
 
 export default function PaiePage({ dansSection }: { dansSection?: boolean }) {
   const { companyId } = useParams()
@@ -188,6 +192,25 @@ function titreDuChoix(mode: string, ou: string): string {
   return ou ? `${quoi} — ${ou}` : quoi
 }
 
+/** Les colonnes de la Paie qu'on peut cacher ou élargir (option). Le nom reste toujours. */
+const COLONNES_PAIE = [
+  { code: 'annexe', label: 'Annexe' },
+  { code: 'brut', label: 'Salaire brut' },
+  { code: 'jours', label: 'Jours' },
+  { code: 'cm', label: 'C / M' },
+  { code: 'payes', label: 'J. payés' },
+  { code: 'heures', label: 'Heures' },
+  { code: 'hsup', label: 'Heures supplémentaires' },
+  { code: 'net', label: 'Salaire net' },
+  { code: 'transport', label: 'Transport' },
+  { code: 'panier', label: 'Panier' },
+  { code: 'prime', label: 'Prime' },
+  { code: 'dette', label: 'Dette' },
+  { code: 'autres', label: 'Autres' },
+  { code: 'netpayer', label: 'Net à payer' },
+  { code: 'reglement', label: 'Règlement' },
+]
+
 function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId: string | undefined }) {
   const tauxSalaire = useTauxSalaire(companyId)
   const { profile } = useAuth()
@@ -196,6 +219,39 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   const { data: dettes } = useDettesOuvertes(companyId)
   // Les départs du mois : la ligne de paie ne les porte pas, la fiche si.
   const { data: sorties } = useSortiesDuMois(companyId, periode.annee, periode.mois)
+  // PHOTOS DANS LA PAIE (option) : la ligne de paie ne porte pas la
+  // photo, la fiche si. Les chemins de la société, puis tous les liens
+  // d'un seul coup, comme la liste des employés.
+  const optPhotosPaie = useOption('opt_paie_photos')
+  const { data: cheminsPhotos } = useQuery({
+    queryKey: ['paie-photos', periode.company_id],
+    enabled: optPhotosPaie,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const rows = await lireTout<{ id: string; photo_path: string }>((de, a) => supabase
+        .from('employees')
+        .select('id, photo_path')
+        .eq('company_id', periode.company_id)
+        .not('photo_path', 'is', null)
+        .order('id')
+        .range(de, a))
+      return new Map(rows.map((r) => [r.id, r.photo_path]))
+    },
+  })
+  const { data: photos } = usePhotosListe(
+    (lignes ?? []).map((l) => cheminsPhotos?.get(l.employee_id)), optPhotosPaie)
+  const photoDe = (l: LignePaie) => {
+    if (!optPhotosPaie) return undefined
+    const c = cheminsPhotos?.get(l.employee_id)
+    return (c ? photos?.get(c) : null) ?? null
+  }
+  // COLONNES DE LA PAIE (option) : choisir et élargir, comme dans
+  // Employés, sur ce poste. Rien ne change aux montants ni aux impressions.
+  const optColonnesPaie = useOption('opt_paie_colonnes')
+  const col = useColonnesTableau('paie', optColonnesPaie, optColonnesPaie)
+  const colonnesVisibles = ['employe', ...COLONNES_PAIE.map((c) => c.code).filter(col.visible)]
+  /** Un titre de colonne et sa largeur (les titres sont déjà « sticky »). */
+  const enTete = (code: string, classe: string) => ({ 'data-col': code, style: col.style(code), className: classe })
   const invalider = usePaieInvalidation(companyId, periode.id)
   // FILTRES MÉMORISÉS (option) : sans filtre dans l'adresse, La Paie
   // reprend ceux de la dernière fois.
@@ -1058,6 +1114,11 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
           </button>
         )}
         <p className="ml-auto text-sm text-slate-500">{filtrees.length} ligne(s)</p>
+        {optColonnesPaie && (
+          <span className="hidden md:block">
+            <MenuColonnes col={col} colonnes={COLONNES_PAIE} toujours="Employé" />
+          </span>
+        )}
         <Compteur n={filtrees.length} sur={(lignes ?? []).length} singulier="agent" pluriel="agents" />
       </div>
 
@@ -1146,6 +1207,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 <CartePaie
                   key={l.id}
                   ligne={l}
+                  photo={photoDe(l)}
                   taux={tauxSalaire}
                   dateSortie={sorties?.get(l.employee_id) ?? null}
                   modifiable={modifiable}
@@ -1160,30 +1222,33 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
 
       {/* Tableau de paie */}
       <div className="tableau-large hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
-        <table className="w-full min-w-[1500px] text-left text-sm">
+        <table
+          className={`${col.fixe ? 'table-fixed [&_td]:overflow-hidden' : 'w-full min-w-[1500px]'} text-left text-sm`}
+          style={col.fixe ? { width: col.largeurTableau(colonnesVisibles) } : undefined}
+        >
           <thead>
             <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-              <th className="fige-gauche px-3 py-3 font-medium">Employé</th>
-              <th className="px-3 py-3 font-medium">Annexe</th>
+              <th {...enTete('employe', 'fige-gauche px-3 py-3 font-medium')}>Employé<PoigneeColonne col={col} code="employe" /></th>
+              {col.visible('annexe') && <th {...enTete('annexe', 'px-3 py-3 font-medium')}>Annexe<PoigneeColonne col={col} code="annexe" /></th>}
               {/* Le brut et le net de la fiche employé, chacun à sa place :
                   la colonne « Salaire Brut » montrait le net des agents
                   au mois. */}
-              <th className="px-3 py-3 text-right font-medium">Salaire brut</th>
-              <th className="px-3 py-3 text-center font-medium">Jours</th>
-              <th className="px-3 py-3 text-center font-medium">C / M</th>
-              <th className="px-3 py-3 text-center font-medium">J. payés</th>
-              <th className="px-3 py-3 text-right font-medium">Heures</th>
+              {col.visible('brut') && <th {...enTete('brut', 'px-3 py-3 text-right font-medium')}>Salaire brut<PoigneeColonne col={col} code="brut" /></th>}
+              {col.visible('jours') && <th {...enTete('jours', 'px-3 py-3 text-center font-medium')}>Jours<PoigneeColonne col={col} code="jours" /></th>}
+              {col.visible('cm') && <th {...enTete('cm', 'px-3 py-3 text-center font-medium')}>C / M<PoigneeColonne col={col} code="cm" /></th>}
+              {col.visible('payes') && <th {...enTete('payes', 'px-3 py-3 text-center font-medium')}>J. payés<PoigneeColonne col={col} code="payes" /></th>}
+              {col.visible('heures') && <th {...enTete('heures', 'px-3 py-3 text-right font-medium')}>Heures<PoigneeColonne col={col} code="heures" /></th>}
               {/* À PART des heures normales : mêlées, on ne saurait
                   plus lesquelles sont plafonnées. */}
-              <th className="px-3 py-3 text-right font-medium">Heures supplémentaires</th>
-              <th className="px-3 py-3 text-right font-medium">Salaire net</th>
-              <th className="px-3 py-3 text-right font-medium">Transport</th>
-              <th className="px-3 py-3 text-right font-medium">Panier</th>
-              <th className="px-3 py-3 text-right font-medium">Prime</th>
-              <th className="px-3 py-3 text-right font-medium">Dette</th>
-              <th className="px-3 py-3 text-right font-medium">Autres</th>
-              <th className="px-3 py-3 text-right font-medium">Net à payer</th>
-              <th className="px-3 py-3 font-medium">Règlement</th>
+              {col.visible('hsup') && <th {...enTete('hsup', 'px-3 py-3 text-right font-medium')}>Heures supplémentaires<PoigneeColonne col={col} code="hsup" /></th>}
+              {col.visible('net') && <th {...enTete('net', 'px-3 py-3 text-right font-medium')}>Salaire net<PoigneeColonne col={col} code="net" /></th>}
+              {col.visible('transport') && <th {...enTete('transport', 'px-3 py-3 text-right font-medium')}>Transport<PoigneeColonne col={col} code="transport" /></th>}
+              {col.visible('panier') && <th {...enTete('panier', 'px-3 py-3 text-right font-medium')}>Panier<PoigneeColonne col={col} code="panier" /></th>}
+              {col.visible('prime') && <th {...enTete('prime', 'px-3 py-3 text-right font-medium')}>Prime<PoigneeColonne col={col} code="prime" /></th>}
+              {col.visible('dette') && <th {...enTete('dette', 'px-3 py-3 text-right font-medium')}>Dette<PoigneeColonne col={col} code="dette" /></th>}
+              {col.visible('autres') && <th {...enTete('autres', 'px-3 py-3 text-right font-medium')}>Autres<PoigneeColonne col={col} code="autres" /></th>}
+              {col.visible('netpayer') && <th {...enTete('netpayer', 'px-3 py-3 text-right font-medium')}>Net à payer<PoigneeColonne col={col} code="netpayer" /></th>}
+              {col.visible('reglement') && <th {...enTete('reglement', 'px-3 py-3 font-medium')}>Règlement<PoigneeColonne col={col} code="reglement" /></th>}
             </tr>
           </thead>
           {groupes.map((g) => (
@@ -1253,6 +1318,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
                 <LigneRow
                   key={l.id}
                   ligne={l}
+                  col={col}
+                  photo={photoDe(l)}
                   taux={tauxSalaire}
                   dateSortie={sorties?.get(l.employee_id) ?? null}
                   modifiable={modifiable}
@@ -1666,9 +1733,13 @@ function NomVersPointage({ ligne }: { ligne: LignePaie }) {
 }
 
 function LigneRow({
-  ligne, taux, dateSortie, modifiable, resteDette, onSaved,
+  ligne, col, photo, taux, dateSortie, modifiable, resteDette, onSaved,
 }: {
   ligne: LignePaie
+  /** Les colonnes affichées (option « Colonnes de la Paie »). */
+  col: ColonnesTableau
+  /** La photo de l'agent (option) : undefined quand l'option est éteinte. */
+  photo?: string | null
   /** Les taux de la société : le brut et le net de la fiche employé. */
   taux: TauxSociete | null
   /** Le jour où il a quitté la société, s'il est parti dans ce mois. */
@@ -1691,6 +1762,7 @@ function LigneRow({
           <span className="mt-0.5 shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-slate-600">
             {ligne.matricule ?? '—'}
           </span>
+          {photo !== undefined && <MiniPhoto url={photo} nom={ligne.nom_prenom} />}
           <div className="min-w-0">
             <p className="min-w-0"><NomVersPointage ligne={ligne} /></p>
             {dateSortie && (
@@ -1707,21 +1779,26 @@ function LigneRow({
           </div>
         </div>
       </td>
+      {col.visible('annexe') && (
       <td className="max-w-40 px-3 py-2 text-slate-600">
         <p className="truncate">{ligne.site_nom ?? '—'}</p>
         {ligne.site_principal_nom && (
           <p className="truncate text-xs text-slate-400">{ligne.site_principal_nom}</p>
         )}
-      </td>
+      </td>)}
+      {col.visible('brut') && (
       <td data-montant className="px-3 py-2 text-right tabular-nums text-slate-600">
         {fiche.brut == null ? '—' : formatDH(fiche.brut)}
-      </td>
+      </td>)}
+      {col.visible('jours') && (
       <td className="px-3 py-2 text-center tabular-nums text-slate-700">
         {formatNombre(ligne.gardes_travaillees)}
-      </td>
+      </td>)}
+      {col.visible('cm') && (
       <td className="px-3 py-2 text-center text-xs tabular-nums text-slate-500">
         {formatNombre(ligne.jours_conge)} / {formatNombre(ligne.jours_maladie)}
-      </td>
+      </td>)}
+      {col.visible('payes') && (
       <td className="px-3 py-2 text-center">
         <span
           className={`inline-block rounded px-2 py-0.5 text-sm font-semibold tabular-nums ${
@@ -1731,11 +1808,12 @@ function LigneRow({
         >
           {formatNombre(ligne.jours_payes)}
         </span>
-      </td>
+      </td>)}
       {/* LES HEURES, CORRIGEABLES POUR CE MOIS. Pour un agent à
           l'heure, c'est ce chiffre qui fait sa paie : il doit pouvoir
           se reprendre sans qu'on retouche le pointage du mois. Au
           mois, il n'y a rien à corriger — on affiche seulement. */}
+      {col.visible('heures') && (
       <td className="px-3 py-2 text-right tabular-nums text-slate-600">
         {ligne.mode_paiement === 'heure' ? (
           <ChampDecimal
@@ -1747,7 +1825,8 @@ function LigneRow({
           />
         ) : heuresAffichees(ligne.heures_effectuees) == null ? '—'
           : `${formatNombre(heuresAffichees(ligne.heures_effectuees)!)} h`}
-      </td>
+      </td>)}
+      {col.visible('hsup') && (
       <td className="px-3 py-2 text-right tabular-nums text-slate-600">
         {Number(ligne.heures_sup ?? 0) === 0 ? (
           <span className="text-slate-300">—</span>
@@ -1759,23 +1838,27 @@ function LigneRow({
             </span>
           </span>
         )}
-      </td>
+      </td>)}
+      {col.visible('net') && (
       <td data-montant className="px-3 py-2 text-right tabular-nums text-slate-700">
         {fiche.net == null ? '—' : formatDH(fiche.net)}
-      </td>
-      <td data-montant className="px-3 py-2 text-right">{champ(transport, setTransport)}</td>
-      <td data-montant className="px-3 py-2 text-right">{champ(panier, setPanier)}</td>
-      <td data-montant className="px-3 py-2 text-right">{champ(prime, setPrime)}</td>
+      </td>)}
+      {col.visible('transport') && <td data-montant className="px-3 py-2 text-right">{champ(transport, setTransport)}</td>}
+      {col.visible('panier') && <td data-montant className="px-3 py-2 text-right">{champ(panier, setPanier)}</td>}
+      {col.visible('prime') && <td data-montant className="px-3 py-2 text-right">{champ(prime, setPrime)}</td>}
+      {col.visible('dette') && (
       <td data-montant className="px-3 py-2 text-right">
         {champ(dette, setDette, resteDette || undefined)}
         {resteDette > 0 && (
           <p className="mt-0.5 text-[10px] text-amber-700">reste <span data-montant>{formatDH(resteDette)}</span></p>
         )}
-      </td>
-      <td data-montant className="px-3 py-2 text-right">{champ(autres, setAutres)}</td>
+      </td>)}
+      {col.visible('autres') && <td data-montant className="px-3 py-2 text-right">{champ(autres, setAutres)}</td>}
+      {col.visible('netpayer') && (
       <td data-montant className="px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
         {formatDH(ligne.net_a_payer)}
-      </td>
+      </td>)}
+      {col.visible('reglement') && (
       <td className="px-3 py-2">
         <p className="text-xs text-slate-700">{ligne.mode_reglement ?? '—'}</p>
         {estVirement(ligne.mode_reglement) && (
@@ -1783,7 +1866,7 @@ function LigneRow({
             {ligne.banque ?? 'banque ?'} · {ligne.rib ?? 'RIB manquant'}
           </p>
         )}
-      </td>
+      </td>)}
     </tr>
   )
 }
@@ -1794,9 +1877,11 @@ function LigneRow({
  * seulement lu — jours, brut, net — se lit au-dessus.
  */
 function CartePaie({
-  ligne, taux, dateSortie, modifiable, resteDette, onSaved,
+  ligne, photo, taux, dateSortie, modifiable, resteDette, onSaved,
 }: {
   ligne: LignePaie
+  /** La photo de l'agent (option) : undefined quand l'option est éteinte. */
+  photo?: string | null
   /** Les taux de la société : le brut et le net de la fiche employé. */
   taux: TauxSociete | null
   /** Le jour où il a quitté la société, s'il est parti dans ce mois. */
@@ -1832,6 +1917,7 @@ function CartePaie({
         <span className="mt-0.5 shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-slate-600">
           {ligne.matricule ?? '—'}
         </span>
+        {photo !== undefined && <MiniPhoto url={photo} nom={ligne.nom_prenom} />}
         <div className="min-w-0 flex-1">
           <p className="min-w-0"><NomVersPointage ligne={ligne} /></p>
           {dateSortie && (

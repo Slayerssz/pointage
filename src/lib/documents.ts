@@ -145,7 +145,13 @@ export function usePhotoProfil(cheminPhoto: string | null | undefined) {
   })
 }
 
-export function useDeposerPhoto(companyId: string, employeeId: string) {
+/**
+ * Déposer une photo de profil. Un remplaçant (`remplacant`) n'a pas de
+ * société : sa photo se range sous remplacants/<id>/, et sa fiche se
+ * met à jour par la fonction de la base (la table n'a pas d'écriture
+ * directe). Le reste — contrôles, ancienne photo effacée — est le même.
+ */
+export function useDeposerPhoto(companyId: string, employeeId: string, remplacant = false) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (fichier: File) => {
@@ -156,45 +162,58 @@ export function useDeposerPhoto(companyId: string, employeeId: string) {
         throw new Error('Choisissez une image (JPG ou PNG).')
       }
 
-      const chemin = `${companyId}/${employeeId}/${nomSur(fichier.name)}`
+      const chemin = remplacant
+        ? `remplacants/${employeeId}/${nomSur(fichier.name)}`
+        : `${companyId}/${employeeId}/${nomSur(fichier.name)}`
       const { error: up } = await supabase.storage
         .from('photos')
         .upload(chemin, fichier, { contentType: fichier.type })
       if (up) throw new Error(`Envoi impossible : ${up.message}`)
 
       // Remplacer l'ancienne photo, puis la supprimer du stockage
-      const { data: avant } = await supabase
-        .from('employees').select('photo_path').eq('id', employeeId).single()
-      const { error } = await supabase
-        .from('employees').update({ photo_path: chemin }).eq('id', employeeId)
-      if (error) {
-        await supabase.storage.from('photos').remove([chemin])
-        throw error
+      let ancienne: string | null | undefined
+      if (remplacant) {
+        const { data, error } = await supabase.rpc('photo_remplacant', { p_id: employeeId, p_chemin: chemin })
+        if (error) {
+          await supabase.storage.from('photos').remove([chemin])
+          throw error
+        }
+        ancienne = data as string | null
+      } else {
+        const { data: avant } = await supabase
+          .from('employees').select('photo_path').eq('id', employeeId).single()
+        const { error } = await supabase
+          .from('employees').update({ photo_path: chemin }).eq('id', employeeId)
+        if (error) {
+          await supabase.storage.from('photos').remove([chemin])
+          throw error
+        }
+        ancienne = (avant as { photo_path: string | null } | null)?.photo_path
       }
-      const ancienne = (avant as { photo_path: string | null } | null)?.photo_path
       if (ancienne && ancienne !== chemin) {
         await supabase.storage.from('photos').remove([ancienne])
       }
       return chemin
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['employees'] })
+      qc.invalidateQueries({ queryKey: [remplacant ? 'remplacants-fiches' : 'employees'] })
       qc.invalidateQueries({ queryKey: ['photo-profil'] })
     },
   })
 }
 
-export function useSupprimerPhoto(employeeId: string) {
+export function useSupprimerPhoto(employeeId: string, remplacant = false) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (chemin: string) => {
-      const { error } = await supabase
-        .from('employees').update({ photo_path: null }).eq('id', employeeId)
+      const { error } = remplacant
+        ? await supabase.rpc('photo_remplacant', { p_id: employeeId, p_chemin: null })
+        : await supabase.from('employees').update({ photo_path: null }).eq('id', employeeId)
       if (error) throw error
       await supabase.storage.from('photos').remove([chemin])
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['employees'] })
+      qc.invalidateQueries({ queryKey: [remplacant ? 'remplacants-fiches' : 'employees'] })
       qc.invalidateQueries({ queryKey: ['photo-profil'] })
     },
   })

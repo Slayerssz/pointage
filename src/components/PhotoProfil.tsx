@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { useOption } from '../lib/options'
 import { useDeposerPhoto, usePhotoProfil, useSupprimerPhoto } from '../lib/documents'
-import type { Employee } from '../lib/types'
 import { ErrorNote } from './ui'
 import PhotoAgrandie from './PhotoAgrandie'
 
@@ -15,14 +14,23 @@ function initiales(nom: string): string {
     .join('')
 }
 
+/** Ce qu'il faut d'une fiche pour sa photo : employé ou remplaçant. */
+interface FichePhoto {
+  id: string
+  company_id?: string
+  nom_prenom: string
+  photo_path?: string | null
+}
+
 /**
- * Photo de profil de l'employé.
+ * Photo de profil de l'employé — ou du remplaçant (`remplacant`), qui
+ * n'a pas de société : même cadre, mêmes boutons, même envoi.
  * Sur téléphone, « Prendre une photo » ouvre directement l'appareil photo.
  */
-export default function PhotoProfil({ employee }: { employee: Employee }) {
+export default function PhotoProfil({ employee, remplacant = false }: { employee: FichePhoto; remplacant?: boolean }) {
   const { data: url, isLoading } = usePhotoProfil(employee.photo_path)
-  const deposer = useDeposerPhoto(employee.company_id, employee.id)
-  const supprimer = useSupprimerPhoto(employee.id)
+  const deposer = useDeposerPhoto(employee.company_id ?? '', employee.id, remplacant)
+  const supprimer = useSupprimerPhoto(employee.id, remplacant)
   const fichier = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   // PHOTO PAR GLISSER-DÉPOSER (option) : même envoi, mêmes contrôles.
