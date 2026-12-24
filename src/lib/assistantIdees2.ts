@@ -779,7 +779,58 @@ export interface NomsConnus { societes?: string[]; sites?: string[] }
  * d'avant (les 119 idées, puis assistant.ts). `actives` : les idées 121 à
  * 330 allumées.
  */
+/**
+ * LA DARIJA DES NOUVELLES IDÉES : la phrase est ramenée au français
+ * (« wach novembre tsdd ? » → « novembre est clôturé ? »), puis comprise
+ * comme une phrase française. Ce n'est qu'un dictionnaire, sans service
+ * extérieur ; essayé seulement quand la phrase telle quelle n'est pas comprise.
+ */
+const DARIJA2_PHRASES: [RegExp, string][] = [
+  [/\bwach (\S+) (tsdd|tsed|tsedd|tsad|tsdat|msdod|msdoud|tsakkar|tsekker)\b/g, '$1 est clôturé'],
+  [/\bwach (tsjjel|tsjel|tsejjel|tsjlat|tsjjlat|tsejlat|tsajal)\b/g, 'ça a enregistré'],
+  [/\bchkoun (li )?(bdel|beddel|bddel|khlef|khelef)\b/g, 'qui a remplacé'],
+  [/\bchkoun (li )?(ghadi )?(ykhdem|ykhdm|khddam|khdam|kaykhdem)\b/g, 'qui travaille'],
+  [/\bchkoun (li )?(3ndo|3ando|3endo|3ndou|andou) (kter|ktar|kther|ktr) (mn|men) (\d+) (snin|sanawat|3am|ans)\b/g, 'qui a plus de $5 snin'],
+  [/\b(chno|achno|chnou) (ma3na|m3na|kat3ni|kay3ni)\b/g, 'que veut dire'],
+  [/\b(kteb|ktb|ktab|ktebli|ktbli) (\S+) (b|bl) ?(lhrouf|l7rouf|hrouf|7rouf)\b/g, 'écris $2 en lettres'],
+  [/\b(tarjem|terjem|trjem|tarjamli|terjemli)( l| b|l|b)? ?(3arbiya|l3arbiya|el3arbiya|arabiya)\b/g, 'traduis en arabe'],
+  [/\b(tarjem|terjem|trjem|tarjamli|terjemli)( l| b|l|b)? ?(fransawiya|lfransawiya|lfransiya|fransiya)\b/g, 'traduis en français'],
+  [/\bsites? (li )?(tnsaw|tnsat|mnsiyin|mansiyin|tnsa)\b/g, 'sites oubliés'],
+  [/\b(ch7al|chhal|ch3al) (bqa|bqat|baqi|b9a|b9at) (mn|men) cases?\b/g, 'combien de cases restent à remplir'],
+  [/\b(fin|fayn|fein) (kayn|kayen|kaina|kayna) (lsite|site|l site)\b/g, 'adresse du site'],
+  [/\b(dir|diri|dirlo|dirli|7et|hett)\b/g, 'mets'],
+  [/\b(mn|men) (\d+) (l|ila|hta|7ta) (\d+)\b/g, 'du $2 au $4'],
+  [/\b(ghadi |gha )?(yrje3|yrj3|yerje3|yrjaa|raje3|rje3)\b/g, 'revient'],
+  [/\bhad (simana|smana|sem3a)\b/g, 'cette semaine'],
+  [/\b(l?fiche|lfich) (dyal|dial|d) (\S+) (kamla|kamel|kamlin)\b/g, 'la fiche de $3 est complète'],
+  [/\b(werini|wrini|wariya|werrini|3tini|a3tini|atini)\b/g, 'montre'],
+  [/\bf (conge|raha|repos)\b/g, 'en $1'],
+  [/\b(ans|snin|sanawat) (f|fi|m3a|fl) ?(charika|chirka|lcharika|societe)\b/g, 'ans dans la société'],
+  [/\b(snin|sanawat)\b/g, 'ans'], [/\b(charika|chirka|charikat|lcharika)\b/g, 'société'],
+  [/\b(l7arf|7arf|lharf|harf)\b/g, 'la lettre'], [/\b(nmra|nemra|nimro|raqm)\b/g, 'numéro'],
+  [/\b(lithnin|letnin|tnin|ltnin)\b/g, 'lundi'], [/\b(tlat|tlata|ltlat)\b/g, 'mardi'], [/\b(larb3a|larba)\b/g, 'mercredi'],
+  [/\b(lkhmis|khmis)\b/g, 'jeudi'], [/\b(jem3a|ljem3a|ljm3a)\b/g, 'vendredi'], [/\b(sebt|ssebt)\b/g, 'samedi'], [/\bl7ed\b/g, 'dimanche'],
+  [/\b(jdid|jdida|jdad)\b/g, 'nouveau'], [/\b(koulchi|kolchi|kulchi)\b/g, 'tout le monde'],
+  [/\b(7adir|hadir|7adr|7adrin|hadrin)\b/g, 'présent'],
+]
+
+/** La phrase en français si elle contenait de la darija connue ; null sinon. */
+export function darija2(texte: string): string | null {
+  const n = normaliser(texte)
+  let s = ` ${n} `
+  for (const [re, fr] of DARIJA2_PHRASES) s = s.replace(re, fr)
+  s = decouper(s.trim(), { darija: true }).join(' ')
+  return s && s !== n ? s : null
+}
+
 export function comprendre2(texte: string, jour: string, actives: Set<number>, o: OptionsComprendre = {}, noms: NomsConnus = {}): Plus2 | null {
+  const r = comprendre2Brut(texte, jour, actives, o, noms)
+  if (r) return r
+  const fr = darija2(texte)
+  return fr ? comprendre2Brut(fr, jour, actives, o, noms) : null
+}
+
+function comprendre2Brut(texte: string, jour: string, actives: Set<number>, o: OptionsComprendre = {}, noms: NomsConnus = {}): Plus2 | null {
   const a = (n: number) => actives.has(n)
   const brut = texte.trim()
   if (!brut) return null
