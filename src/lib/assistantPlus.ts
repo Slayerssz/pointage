@@ -86,6 +86,20 @@ export interface Preferences {
   /** Combien de fois chaque site a été regardé (62). */
   sitesVus?: Record<string, number>
   derniereVisite?: string
+  /* ── Les 210 idées (BLOC 131) ── */
+  couleur?: string
+  grandTexte?: boolean
+  sombre?: boolean
+  flottant?: boolean
+  debutant?: boolean
+  checklist?: string[]
+  alertesPerso?: { site: string; seuil: number }[]
+  surveilles?: { id: string; nom: string; empreinte?: string }[]
+  epingles?: { texte: string; lignes?: string[]; chiffre?: { valeur: string; legende: string }; tableau?: TableauP; quand: string }[]
+  agentsRecents?: { id: string; nom: string }[]
+  attentes?: { site: string; ids: string[]; jour: string }[]
+  suivis?: { question: string; jour: string; avant: number }[]
+  vus?: Record<string, string>
 }
 
 export interface EnvPlus {
@@ -120,14 +134,14 @@ const bornes = (a: number, m: number) => [`${a}-${p2(m)}-01`, `${a}-${p2(m)}-${p
 const pl = (n: number, un: string, plusieurs = `${un}s`) => `${n} ${n > 1 ? plusieurs : un}`
 const nombre = (v: unknown) => Number(v ?? 0) || 0
 
-function jourLisible(iso: string): string {
+export function jourLisible(iso: string): string {
   const [a, m, j] = iso.split('-').map(Number)
   const n = new Date(Date.UTC(a, m - 1, j)).getUTCDay()
   return `${['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][n]} ${p2(j)}/${p2(m)}`
 }
 
 /** Toutes les lignes d'une lecture, par pages de mille. */
-async function toutLire<T>(lire: (de: number, a: number) => PromiseLike<{ data: unknown; error: unknown }>, max = 20000): Promise<T[]> {
+export async function toutLire<T>(lire: (de: number, a: number) => PromiseLike<{ data: unknown; error: unknown }>, max = 20000): Promise<T[]> {
   const tout: T[] = []
   for (let de = 0; de < max; de += 1000) {
     const { data, error } = await lire(de, de + 999)
@@ -141,7 +155,7 @@ async function toutLire<T>(lire: (de: number, a: number) => PromiseLike<{ data: 
 
 /* ═══════ LES LECTURES COMMUNES ═══════ */
 
-interface LignePaie {
+export interface LignePaie {
   employee_id: string; nom_prenom: string; site_id: string | null; site_nom: string | null; jours_payes: number
   gardes_travaillees: number; jours_absent: number; jours_maladie: number; jours_conge: number; salaire_base: number
   salaire_brut: number; prime: number; retenue_dette: number; autres_retenues: number; net_a_payer: number
@@ -149,13 +163,13 @@ interface LignePaie {
   jours_feries_travailles?: number; frais_panier?: number; frais_transport?: number; gain_montant?: number; gain_libelle?: string
 }
 
-async function periode(env: EnvPlus, a: number, m: number) {
+export async function periode(env: EnvPlus, a: number, m: number) {
   const { data } = await supabase.from('periodes_paie').select('id, statut, annee, mois')
     .eq('company_id', env.companyId).eq('annee', a).eq('mois', m).maybeSingle()
   return data as { id: string; statut: string } | null
 }
 
-async function lignesPaie(env: EnvPlus, a: number, m: number, employee?: string): Promise<LignePaie[]> {
+export async function lignesPaie(env: EnvPlus, a: number, m: number, employee?: string): Promise<LignePaie[]> {
   const p = await periode(env, a, m)
   if (!p) return []
   return toutLire<LignePaie>((de, fin) => {
@@ -165,9 +179,9 @@ async function lignesPaie(env: EnvPlus, a: number, m: number, employee?: string)
   })
 }
 
-interface Pt { employee_id: string; pointed_on: string; type_garde: string | null; site_id: string | null }
+export interface Pt { employee_id: string; pointed_on: string; type_garde: string | null; site_id: string | null }
 
-async function pointages(env: EnvPlus, du: string, au: string, o: { sites?: string[]; employes?: string[]; lettres?: string[] } = {}) {
+export async function pointages(env: EnvPlus, du: string, au: string, o: { sites?: string[]; employes?: string[]; lettres?: string[] } = {}) {
   return toutLire<Pt>((de, fin) => {
     let q = supabase.from('pointages').select('employee_id, pointed_on, type_garde, site_id')
       .eq('company_id', env.companyId).gte('pointed_on', du).lte('pointed_on', au)
@@ -178,7 +192,7 @@ async function pointages(env: EnvPlus, du: string, au: string, o: { sites?: stri
   }, 60000)
 }
 
-async function nomsAgents(ids: string[]): Promise<Map<string, { nom: string; site: string | null; site_id: string | null }>> {
+export async function nomsAgents(ids: string[]): Promise<Map<string, { nom: string; site: string | null; site_id: string | null }>> {
   const m = new Map<string, { nom: string; site: string | null; site_id: string | null }>()
   const u = [...new Set(ids)]
   for (let k = 0; k < u.length; k += 300) {
@@ -190,13 +204,13 @@ async function nomsAgents(ids: string[]): Promise<Map<string, { nom: string; sit
   return m
 }
 
-async function sitesDeLaSociete(env: EnvPlus) {
+export async function sitesDeLaSociete(env: EnvPlus) {
   const { data } = await supabase.from('sites').select('id, name, site_principal_id').eq('company_id', env.companyId)
   return (data ?? []) as { id: string; name: string; site_principal_id: string | null }[]
 }
 
 /** Un seul agent, ou la question « lequel ? » (avec les boutons). */
-async function unAgent(env: EnvPlus, nom: string | undefined, suite: (a: AgentP) => Promise<ReponseP>,
+export async function unAgent(env: EnvPlus, nom: string | undefined, suite: (a: AgentP) => Promise<ReponseP>,
                        quoi = 'Le nom de l’agent'): Promise<ReponseP> {
   if (!nom || nom === ICI) {
     const id = env.ctx.agent?.id ?? (nom === ICI ? env.dernierAgent?.id : undefined)
@@ -218,7 +232,7 @@ async function unAgent(env: EnvPlus, nom: string | undefined, suite: (a: AgentP)
 }
 
 /** Le site nommé, ou celui de l'écran ; null avec la phrase qui le dit. */
-async function leSite(env: EnvPlus, nom: string | undefined): Promise<{ ids: string[]; nom: string; note?: string } | string> {
+export async function leSite(env: EnvPlus, nom: string | undefined): Promise<{ ids: string[]; nom: string; note?: string } | string> {
   if (!nom || nom === ICI) {
     if (env.ctx.sites?.length) return { ids: env.ctx.sites.map((s) => s.id), nom: env.ctx.titreSite ?? env.ctx.sites.map((s) => s.nom).join(', ') }
     if (nom === ICI) return 'Aucun site n’est ouvert à l’écran : donnez le nom du site.'
@@ -289,13 +303,13 @@ export async function partageEcrire(env: EnvPlus, genre: string, contenu: Record
   return error
 }
 
-async function utilisateurs(): Promise<{ user_id: string; username: string; full_name: string | null; role: string; actif: boolean }[]> {
+export async function utilisateurs(): Promise<{ user_id: string; username: string; full_name: string | null; role: string; actif: boolean }[]> {
   const { data, error } = await supabase.rpc('admin_liste_utilisateurs')
   if (error) return []
   return ((data ?? []) as { user_id: string; username: string; full_name: string | null; role: string; actif: boolean }[]).filter((u) => u.actif !== false)
 }
 
-async function unUtilisateur(nom: string) {
+export async function unUtilisateur(nom: string) {
   const l = await utilisateurs()
   const n = normaliser(nom)
   return l.filter((u) => normaliser(`${u.full_name ?? ''} ${u.username}`).split(' ').some((m) => m && (m === n || m.startsWith(n) || n.split(' ').includes(m))))
