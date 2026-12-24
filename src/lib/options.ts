@@ -119,6 +119,15 @@ export type CleOption =
   | 'opt_asst_rapport_sauvegarde'
   // Les 60 idées de l'assistant (24 déc. 2026, BLOC 133) lues hors du panneau.
   | 'opt_asst_especes_sans_recu' | 'opt_asst_sortie_preparee' | 'opt_asst_assistant_superviseurs' | 'opt_asst_remplacant_demande' | 'opt_asst_avant_partir'
+  // La quatrième liste (24 déc. 2026, BLOC 132)
+  | 'opt_non_pointes_haut' | 'opt_contraste_soleil' | 'opt_agent_suivant' | 'opt_confirmations_style'
+  | 'opt_categorie_tout' | 'opt_clic_droit_agent' | 'opt_notification_fiche' | 'opt_recap_envoi'
+  | 'opt_vibration_envoi' | 'opt_recherche_fiche_jour' | 'opt_etiquette_nouveau' | 'opt_modeles_rh_favoris'
+  | 'opt_dernier_document_rh' | 'opt_mot_de_passe_oublie' | 'opt_mois_en_cours' | 'opt_brouillon_telephone'
+  | 'opt_dernier_site' | 'opt_reponse_visible' | 'opt_ligne_paie_surlignee' | 'opt_f5_donnees'
+  | 'opt_heure_envoi' | 'opt_fiche_renvoyee_haut' | 'opt_sites_faits_vert' | 'opt_tirer_actualiser'
+  | 'opt_annuler_demande' | 'opt_langue_geste' | 'opt_valider_conformes' | 'opt_changer_mot_de_passe'
+  | 'opt_rappel_note' | 'opt_tout_lu'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 

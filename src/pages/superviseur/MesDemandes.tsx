@@ -4,6 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMesPermissions } from '../../lib/superviseur'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
+import { useEffect } from 'react'
+import { useOption } from '../../lib/options'
+import { useAuth } from '../../contexts/AuthContext'
+import { confirmer } from '../../components/Confirmation'
 
 /**
  * CE QU'IL A DEMANDÉ, ET CE QU'ON LUI A RÉPONDU.
@@ -143,10 +147,32 @@ export default function MesDemandes() {
       qc.invalidateQueries({ queryKey: ['mes-demandes-materiel'] })
     },
   })
+  /* ANNULER UNE DEMANDE (option, liste 4) : la sortie demandée et le
+     salaire proposé se retirent aussi, tant que le bureau n'a rien dit. */
+  const optAnnuler = useOption('opt_annuler_demande')
+  const retirerAutre = useMutation({
+    mutationFn: async ({ genre, id }: { genre: 'sortie' | 'salaire'; id: string }) => {
+      if (!await confirmer(t('annulerDemandeQ'), { arabe: t.rtl, danger: true })) return
+      const { error } = await supabase.rpc('retirer_ma_demande', { p_genre: genre, p_id: id })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['mes-demandes-sortie'] })
+      qc.invalidateQueries({ queryKey: ['mes-propositions-salaire'] })
+    },
+  })
+  /* RÉPONSE VISIBLE (option) : passer ici, c'est avoir vu les réponses. */
+  const optReponse = useOption('opt_reponse_visible')
+  const { profile } = useAuth()
+  useEffect(() => {
+    if (!optReponse || !congesAvances.data) return
+    localStorage.setItem(`reponses-vues:${profile?.user_id ?? ''}`, JSON.stringify(Object.fromEntries(
+      congesAvances.data.filter((d) => d.statut !== 'en_attente').map((d) => [d.id, d.statut]))))
+  }, [optReponse, congesAvances.data, profile?.user_id])
   const peutDemander = Boolean(permissions?.demander_conge || permissions?.demander_avance
     || permissions?.demander_materiel)
 
-  const erreur = sorties.error ?? salaires.error ?? retirer.error
+  const erreur = sorties.error ?? salaires.error ?? retirer.error ?? retirerAutre.error
   const rien = (sorties.data?.length ?? 0) === 0 && (salaires.data?.length ?? 0) === 0
     && (congesAvances.data?.length ?? 0) === 0 && (materiel.data?.length ?? 0) === 0
 
@@ -266,6 +292,13 @@ export default function MesDemandes() {
                   <p className="mt-2 text-xs italic text-slate-600">« {d.motif} »</p>
                 )}
                 <Reponse statut={d.statut} motif={d.motif_decision} />
+                {optAnnuler && d.statut === 'en_attente' && (
+                  <button onClick={() => retirerAutre.mutate({ genre: 'sortie', id: d.id })}
+                          disabled={retirerAutre.isPending}
+                          className="mt-2 text-xs font-medium text-red-700 underline">
+                    {t('annulerDemande')}
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -294,6 +327,13 @@ export default function MesDemandes() {
                   <p className="mt-2 text-xs italic text-slate-600">« {p.motif} »</p>
                 )}
                 <Reponse statut={p.statut} motif={p.motif_decision} />
+                {optAnnuler && p.statut === 'en_attente' && (
+                  <button onClick={() => retirerAutre.mutate({ genre: 'salaire', id: p.id })}
+                          disabled={retirerAutre.isPending}
+                          className="mt-2 text-xs font-medium text-red-700 underline">
+                    {t('annulerDemande')}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

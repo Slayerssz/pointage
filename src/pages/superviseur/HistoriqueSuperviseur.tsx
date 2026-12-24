@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
-import { COULEUR_STATUT, useMesPermissions, useMesSites } from '../../lib/superviseur'
+import { COULEUR_STATUT, heureEnvoi, useMesPermissions, useMesSites } from '../../lib/superviseur'
+import { useOption } from '../../lib/options'
 import { ErrorNote, Spinner } from '../../components/ui'
 import type { StatutFiche } from '../../lib/superviseur'
 
@@ -31,6 +32,9 @@ export default function HistoriqueSuperviseur() {
   const t = useMots()
   const naviguer = useNavigate()
   const { data: permissions } = useMesPermissions()
+  // LA QUATRIÈME LISTE (BLOC 132) : l'heure d'envoi, et la fiche renvoyée en tête.
+  const optHeure = useOption('opt_heure_envoi')
+  const optRenvoyee = useOption('opt_fiche_renvoyee_haut')
   /* UNE FICHE D'UN SITE QU'ON NE LUI CONFIE PLUS reste dans son
      historique — c'est sa trace — mais ne s'ouvre plus : la base
      refusait, et le superviseur restait devant « Ce site ne vous a pas
@@ -75,7 +79,10 @@ export default function HistoriqueSuperviseur() {
       )}
 
       <ul className="mt-4 space-y-2">
-        {(fiches.data ?? []).map((f) => (
+        {[...(fiches.data ?? [])]
+          .sort((a, b) => !optRenvoyee ? 0
+            : Number(b.statut === 'retournee') - Number(a.statut === 'retournee'))
+          .map((f) => (
           <li key={f.fiche_id} className="rounded-xl border border-slate-200 bg-white p-3">
             <button
               onClick={() => { if (ouvrable(f.site_id)) naviguer(`/superviseur/fiche/${f.site_id}`) }}
@@ -100,8 +107,13 @@ export default function HistoriqueSuperviseur() {
                 Ce site ne vous est plus confié : la fiche reste ici pour mémoire.
               </p>
             )}
+            {optHeure && f.soumise_le && (f.statut === 'soumise' || f.statut === 'verifiee') && (
+              <p className="mt-1 text-xs text-slate-500">{t('envoyeeA')} {heureEnvoi(f.soumise_le)}</p>
+            )}
             {f.motif_retour && f.statut === 'retournee' && (
-              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <p className={optRenvoyee
+                ? 'mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700'
+                : 'mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900'}>
                 {t('retourneeMotif')} : {f.motif_retour}
               </p>
             )}

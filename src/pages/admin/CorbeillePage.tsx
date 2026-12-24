@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { formatDateFr } from '../../lib/dates'
 import { Compteur, EmptyState, ErrorNote, Spinner } from '../../components/ui'
+import { useOption } from '../../lib/options'
+import { demanderConfirmation } from '../../components/Confirmation'
 
 /**
  * LA CORBEILLE DE 30 JOURS (option, BLOC 119) — administrateurs.
@@ -50,6 +52,7 @@ const joursRestants = (le: string) =>
 export default function CorbeillePage() {
   const { companyId } = useParams()
   const qc = useQueryClient()
+  const optConfirmations = useOption('opt_confirmations_style')
   const lots = useQuery({
     queryKey: ['corbeille', companyId],
     enabled: Boolean(companyId),
@@ -118,7 +121,9 @@ export default function CorbeillePage() {
                 {!l.restaure_le && (
                   <button
                     onClick={() => {
-                      if (window.confirm(`Restaurer : ${quoi(l)} ?`)) restaurer.mutate(l.lot)
+                      void demanderConfirmation(optConfirmations, `Restaurer : ${quoi(l)} ?`,
+                        { titre: 'Restaurer', ok: 'Restaurer' })
+                        .then((oui) => { if (oui) restaurer.mutate(l.lot) })
                     }}
                     disabled={restaurer.isPending}
                     className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"

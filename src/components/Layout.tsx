@@ -7,7 +7,7 @@ import { useOption } from '../lib/options'
 import BarreHaut from './BarreHaut'
 import { poserLook } from '../lib/look'
 import { arreterArabe, demarrerArabe } from '../lib/traduction'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useInfosSocietes } from '../lib/infosSocietes'
 import { titreFenetre } from '../lib/titreFenetre'
 import { supabase } from '../lib/supabase'
@@ -310,6 +310,21 @@ export default function Layout() {
   }, [optArabe, reglages.langue])
   useEffect(() => () => arreterArabe(), [])
   useEffect(() => { poserLook(nouveauLook) }, [nouveauLook])
+  /* F5 RECHARGE LES DONNÉES (option, liste 4) : les chiffres de l'écran
+     se relisent, sans recharger tout le logiciel ni perdre ce qui est
+     ouvert. Ctrl+F5 garde son effet d'origine. */
+  const optF5 = useOption('opt_f5_donnees')
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (!optF5) return
+    const touche = (e: KeyboardEvent) => {
+      if (e.key !== 'F5' || e.ctrlKey || e.metaKey || e.shiftKey) return
+      e.preventDefault()
+      void qc.invalidateQueries()
+    }
+    window.addEventListener('keydown', touche)
+    return () => window.removeEventListener('keydown', touche)
+  }, [optF5, qc])
   // LA TROISIÈME LISTE (BLOC 121) : chacune éteinte, rien ne change.
   useSynchroInstantanee(useOption('opt_synchro_instantanee'), profile?.user_id)
   const chargementModerne = useOption('opt_chargement_moderne')

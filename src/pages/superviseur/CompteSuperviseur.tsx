@@ -2,6 +2,7 @@ import { useMots, useChoisirLangue } from '../../lib/langue'
 import { useAuth } from '../../contexts/AuthContext'
 import { useMesPermissions, useMesSites } from '../../lib/superviseur'
 import { useReglages } from '../../lib/reglages'
+import ChangerMotDePasse from '../../components/ChangerMotDePasse'
 
 /**
  * SON COMPTE, ET CE QU'ON LUI A OUVERT.
@@ -123,6 +124,8 @@ export default function CompteSuperviseur() {
           ))}
         </ul>
       </div>
+
+      <ChangerMotDePasse grand />
 
       <button
         onClick={() => signOut()}

@@ -250,6 +250,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // COLONNES DE LA PAIE (option) : choisir et élargir, comme dans
   // Employés, sur ce poste. Rien ne change aux montants ni aux impressions.
   const optColonnesPaie = useOption('opt_paie_colonnes')
+  // LIGNE SURLIGNÉE (option, liste 4) : la ligne sous la souris, en vert pâle.
+  const optSurligne = useOption('opt_ligne_paie_surlignee')
   const col = useColonnesTableau('paie', optColonnesPaie, optColonnesPaie)
   const colonnesVisibles = ['employe', ...COLONNES_PAIE.map((c) => c.code).filter(col.visible)]
   /** Un titre de colonne et sa largeur (les titres sont déjà « sticky »). */
@@ -1227,7 +1229,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       {/* Tableau de paie */}
       <div className="tableau-large hidden rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
         <table
-          className={`${col.fixe ? 'table-fixed [&_td]:overflow-hidden' : 'w-full min-w-[1500px]'} text-left text-sm`}
+          className={`${col.fixe ? 'table-fixed [&_td]:overflow-hidden' : 'w-full min-w-[1500px]'} text-left text-sm${
+            optSurligne ? ' paie-surlignee' : ''}`}
           style={col.fixe ? { width: col.largeurTableau(colonnesVisibles) } : undefined}
         >
           <thead>

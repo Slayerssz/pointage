@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { messageErreur } from '../lib/erreurBase'
 import { useOption } from '../lib/options'
+import { demanderConfirmation } from './Confirmation'
 import { useSiteEmployesTous } from '../lib/queries'
 import { Compteur, ErrorNote, Spinner } from './ui'
 
@@ -117,6 +118,7 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
   // kanban sur une autre. Même fonction que « Affecter quelqu'un » sous
   // la grille : la base garde ses règles (droits, mois clos).
   const deplacerActif = useOption('opt_deplacer_sites')
+  const optConfirmations = useOption('opt_confirmations_style')
   const qc = useQueryClient()
   const [glisse, setGlisse] = useState<{ id: string; nom: string; depuis: LigneSite } | null>(null)
   const [survol, setSurvol] = useState<string | null>(null)
@@ -140,10 +142,11 @@ export default function VuesSites({ vue, lignes, onOuvrir, cleMaps, onSituer }: 
     setGlisse(null)
     setSurvol(null)
     if (!g || g.depuis.site_id === vers.site_id) return
-    if (window.confirm(`Déplacer ${g.nom} de ${g.depuis.nom} vers ${vers.nom} ?\n\n`
-      + 'Ses journées des mois encore ouverts suivent. Les mois déjà clos restent où ils ont été payés.')) {
-      deplacer.mutate({ employee: g.id, site: vers.site_id })
-    }
+    void demanderConfirmation(optConfirmations, `Déplacer ${g.nom} de ${g.depuis.nom} vers ${vers.nom} ?\n\n`
+      + 'Ses journées des mois encore ouverts suivent. Les mois déjà clos restent où ils ont été payés.',
+      { titre: 'Déplacer un agent', ok: 'Déplacer' }).then((oui) => {
+      if (oui) deplacer.mutate({ employee: g.id, site: vers.site_id })
+    })
   }
 
   // ── TABLEAU ──

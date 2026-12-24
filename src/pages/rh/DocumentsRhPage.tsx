@@ -56,6 +56,23 @@ export default function DocumentsRhPage() {
      au lieu de descendre en bas de page la chercher. */
   const [aEtablir, setAEtablir] = useState<DocumentRh | null>(null)
   const [choisi, setChoisi] = useState<Employee | null>(null)
+  /* MODÈLES FAVORIS et DERNIER DOCUMENT (options, liste 4), gardés sur ce
+     poste. Le dernier est lu à l'ouverture : la liste ne saute pas sous
+     la souris pendant qu'on travaille. */
+  const optFavoris = useOption('opt_modeles_rh_favoris')
+  const optDernier = useOption('opt_dernier_document_rh')
+  const [favoris, setFavoris] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('documents-rh-favoris') ?? '[]') as string[] } catch { return [] }
+  })
+  const basculerFavori = (cle: string) => setFavoris((f) => {
+    const n = f.includes(cle) ? f.filter((x) => x !== cle) : [...f, cle]
+    localStorage.setItem('documents-rh-favoris', JSON.stringify(n))
+    return n
+  })
+  const [dernier] = useState(() => localStorage.getItem('documents-rh-dernier'))
+  useEffect(() => {
+    if (optDernier && doc) localStorage.setItem('documents-rh-dernier', doc.cle)
+  }, [optDernier, doc])
   const [importer, setImporter] = useState(false)
   const [aEditer, setAEditer] = useState<ADEditer | null>(null)
 
@@ -239,6 +256,9 @@ export default function DocumentsRhPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [docCourant, company?.name, versionFiche])
 
+  /** Le dernier utilisé d'abord, puis les favoris, puis l'ordre habituel. */
+  const rangPerso = (cle: string) =>
+    optDernier && cle === dernier ? 0 : optFavoris && favoris.includes(cle) ? 1 : 2
   const documents = useMemo(() => tousRanges
     .filter((d) => !d.masque)
     .filter((d) => (!langue || d.langue === langue)
@@ -247,10 +267,12 @@ export default function DocumentsRhPage() {
         || d.aQuoi.toLowerCase().includes(qd)
         || d.dossierAffiche.toLowerCase().includes(qd)
         || d.cle.includes(qd)))
-    .sort((a, b) => a.ordreAffiche - b.ordreAffiche
+    .sort((a, b) => rangPerso(a.cle) - rangPerso(b.cle)
+      || a.ordreAffiche - b.ordreAffiche
       || a.dossierAffiche.localeCompare(b.dossierAffiche, 'fr')
       || a.libelleAffiche.localeCompare(b.libelleAffiche, 'fr')),
-    [tousRanges, qd, langue, dossier])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tousRanges, qd, langue, dossier, optDernier, optFavoris, favoris, dernier])
 
   /* Les dossiers, et combien chacun contient : une liste vide ne se
      propose pas, elle ne mènerait nulle part. */
@@ -456,6 +478,12 @@ export default function DocumentsRhPage() {
                           vient d'un fichier déposé depuis l'écran et se
                           modifie sans que personne ne le revoie. On doit
                           le voir d'un coup d'œil. */}
+                      {optDernier && d.cle === dernier && (
+                        <span className={`ms-2 rounded px-1.5 py-0.5 align-middle text-[10px] font-medium ${
+                          actif ? 'bg-white/20 text-white' : 'bg-sky-100 text-sky-800'}`}>
+                          utilisé la dernière fois
+                        </span>
+                      )}
                       {d.cle.startsWith('importe:') && (
                         <span className={`ms-2 rounded px-1.5 py-0.5 align-middle text-[10px] font-medium ${
                           actif ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'}`}>
@@ -489,6 +517,17 @@ export default function DocumentsRhPage() {
                   réservés à l'administrateur : le serveur refuse de toute
                   façon, ces boutons ne sont qu'une commodité. */}
               <span className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                  {optFavoris && (
+                    <button type="button" onClick={() => basculerFavori(d.cle)}
+                      title={favoris.includes(d.cle) ? 'Retirer des favoris' : 'Épingler en haut'}
+                      aria-label={favoris.includes(d.cle) ? 'Retirer des favoris' : 'Épingler en haut'}
+                      aria-pressed={favoris.includes(d.cle)}
+                      className={`grid h-8 w-8 place-items-center rounded-full border text-base shadow-sm ${
+                        favoris.includes(d.cle) ? 'border-amber-300 bg-amber-50 text-amber-500'
+                          : 'border-slate-300 bg-white text-slate-400 hover:text-amber-500'}`}>
+                      {favoris.includes(d.cle) ? '★' : '☆'}
+                    </button>
+                  )}
                   <button
                     onClick={() => { setRecherche(''); setAEtablir(d) }}
                     title="Choisir l’agent et établir ce document"

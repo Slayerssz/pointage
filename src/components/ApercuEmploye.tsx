@@ -7,6 +7,7 @@ import { computeAge, formatDateFr } from '../lib/dates'
 import { formatDH } from '../lib/paie'
 import { formatGardes } from '../lib/gardes'
 import { useFermerSurEchap } from '../lib/impression'
+import FlechesAgent from './FlechesAgent'
 import { HORAIRES } from '../lib/types'
 import type { ContratCourant, Employee } from '../lib/types'
 import { Chip } from './ui'
@@ -32,6 +33,9 @@ export default function ApercuEmploye({
   onSolde,
   onDemission,
   onClose,
+  fleches,
+  onPrecedent,
+  onSuivant,
 }: {
   employee: Employee
   entreprise: string
@@ -46,6 +50,10 @@ export default function ApercuEmploye({
   /** Établir sa demande de démission — l'autre papier d'un départ. */
   onDemission?: () => void
   onClose: () => void
+  /** Agent précédent / suivant (option, liste 4). */
+  fleches?: boolean
+  onPrecedent?: () => void
+  onSuivant?: () => void
 }) {
   useFermerSurEchap(onClose)
 
@@ -111,6 +119,7 @@ export default function ApercuEmploye({
             </p>
           </div>
 
+          {fleches && <FlechesAgent onPrecedent={onPrecedent} onSuivant={onSuivant} />}
           <button
             onClick={onClose}
             aria-label="Fermer"

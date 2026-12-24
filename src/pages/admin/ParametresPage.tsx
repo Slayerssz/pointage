@@ -14,6 +14,7 @@ import { AgentsAutomatises, Automatisations } from './AutomatisationPointage'
 import ParametresProgramme from './ParametresProgramme'
 import ReglagesPage from '../ReglagesPage'
 import { useOption } from '../../lib/options'
+import { demanderConfirmation } from '../../components/Confirmation'
 
 /**
  * LES PARAMÈTRES.
@@ -259,6 +260,7 @@ function Permissions() {
 
 function Postes() {
   const qc = useQueryClient()
+  const optConfirmations = useOption('opt_confirmations_style')
 
   const mode = useQuery({
     queryKey: ['mode-postes'],
@@ -382,9 +384,10 @@ function Postes() {
               </button>
               <button
                 onClick={() => {
-                  if (window.confirm('Supprimer ce poste ? Il devra être autorisé de nouveau.')) {
-                    supprimer.mutate(p.id)
-                  }
+                  void demanderConfirmation(optConfirmations,
+                    'Supprimer ce poste ? Il devra être autorisé de nouveau.',
+                    { titre: 'Supprimer un poste', ok: 'Supprimer', danger: true })
+                    .then((oui) => { if (oui) supprimer.mutate(p.id) })
                 }}
                 className="shrink-0 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
               >

@@ -26,6 +26,9 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
   const { profile } = useAuth()
   const estAdmin = estAdministrateur(profile?.role)
   const [ouvert, setOuvert] = useState(false)
+  // MOIS EN COURS MIS EN AVANT (option, liste 4).
+  const optMoisEnCours = useOption('opt_mois_en_cours')
+  const auj = new Date()
   const defaut = moisParDefaut()
   const [annee, setAnnee] = useState(defaut.annee)
   const [mois, setMois] = useState(defaut.mois)
@@ -146,9 +149,14 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
           onChange={(e) => { setMois(Number(e.target.value)); setConfirme(false) }}
           className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
         >
-          {MOIS_FR.map((m, i) => (
-            <option key={m} value={i + 1}>{m}</option>
-          ))}
+          {MOIS_FR.map((m, i) => {
+            const enCours = optMoisEnCours && annee === auj.getFullYear() && i === auj.getMonth()
+            return (
+              <option key={m} value={i + 1} style={enCours ? { color: '#b45309', fontWeight: 700 } : undefined}>
+                {enCours ? `${m} · en cours` : m}
+              </option>
+            )
+          })}
         </select>
         <select
           value={annee}

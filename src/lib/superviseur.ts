@@ -111,3 +111,9 @@ export function useAujourdhui() {
     },
   })
 }
+
+/** « 9 h 12 », à l'heure du téléphone (option « Heure d'envoi »). */
+export function heureEnvoi(iso: string): string {
+  const d = new Date(iso)
+  return `${d.getHours()} h ${String(d.getMinutes()).padStart(2, '0')}`
+}

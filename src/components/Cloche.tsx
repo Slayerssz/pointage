@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useOption } from '../lib/options'
 import { useAuth } from '../contexts/AuthContext'
 import { formatDateFr } from '../lib/dates'
+import { estAdministrateur } from '../lib/roles'
 
 /**
  * LA CLOCHE (option « Alertes automatiques »).
@@ -26,7 +27,14 @@ export interface Alerte {
   quand: string | null
 }
 
-const GROUPES: { genre: Alerte['genre']; titre: string }[] = [
+/* LA QUATRIÈME LISTE (BLOC 132) : deux genres de plus, lus à part, pour
+   ne pas toucher à la tournée de la base ni à ce que l'assistant lit. */
+type AlerteCloche = Omit<Alerte, 'genre'> & { genre: Alerte['genre'] | 'mot_de_passe' | 'rappel_note' }
+const cleLue = (a: AlerteCloche) => `${a.genre}|${a.ref_id ?? a.titre}|${a.quand ?? ''}`
+
+const GROUPES: { genre: AlerteCloche['genre']; titre: string }[] = [
+  { genre: 'mot_de_passe', titre: 'Mots de passe oubliés' },
+  { genre: 'rappel_note', titre: 'Rappels de vos notes' },
   { genre: 'site_sans_pointage', titre: 'Sites sans pointage' },
   { genre: 'cin', titre: 'C.I.N. qui expirent' },
   { genre: 'contrat', titre: 'Contrats qui finissent' },
@@ -62,6 +70,44 @@ export default function Cloche({ companyId, sombre = true }:
   const versAssistant = useOption('opt_asst_cloche_assistant')
   const boite = useRef<HTMLDivElement>(null)
   const naviguer = useNavigate()
+  const { profile } = useAuth()
+  const optMdp = useOption('opt_mot_de_passe_oublie') && estAdministrateur(profile?.role)
+  const optRappel = useOption('opt_rappel_note')
+  const optLu = useOption('opt_tout_lu')
+  const extras = useQuery({
+    queryKey: ['cloche-extras', optMdp, optRappel],
+    enabled: optMdp || optRappel,
+    refetchInterval: 10 * 60_000,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<AlerteCloche[]> => {
+      const liste: AlerteCloche[] = []
+      if (optMdp) {
+        const { data } = await supabase.rpc('demandes_mot_de_passe_en_attente')
+        for (const d of (data ?? []) as { id: string; identifiant: string; nom: string | null; demande_le: string }[]) {
+          liste.push({ genre: 'mot_de_passe', titre: d.nom ?? d.identifiant,
+            detail: `Identifiant « ${d.identifiant} » : donnez-lui un nouveau mot de passe`,
+            lien: 'gestion?vue=utilisateurs', ref_id: d.id, quand: d.demande_le })
+        }
+      }
+      if (optRappel) {
+        const [{ data: notes }, { data: jour }] = await Promise.all([
+          supabase.rpc('mes_rappels_notes'), supabase.rpc('jour_de_casablanca')])
+        for (const n of (notes ?? []) as { id: string; rappel_le: string; titre: string | null; texte: string }[]) {
+          if (String(n.rappel_le).slice(0, 10) !== String(jour)) continue
+          liste.push({ genre: 'rappel_note', titre: n.titre || n.texte.slice(0, 60),
+            detail: 'Rappel posé sur votre note', lien: 'notes', ref_id: n.id, quand: n.rappel_le })
+        }
+      }
+      return liste
+    },
+  })
+  /* TOUT MARQUER COMME LU (option) : les alertes vues sont rangées sur ce
+     poste ; seules les nouvelles se comptent et s'affichent. */
+  const cleLues = `cloche-lues:${companyId ?? ''}`
+  const [lues, setLues] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(cleLues) ?? '[]') as string[] } catch { return [] }
+  })
+  const poserLues = (v: string[]) => { localStorage.setItem(cleLues, JSON.stringify(v)); setLues(v) }
 
   useEffect(() => {
     if (!ouvert) return
@@ -77,13 +123,19 @@ export default function Cloche({ companyId, sombre = true }:
     }
   }, [ouvert])
 
-  if (!visible) return null
-  const liste = alertes.data ?? []
+  const extrasListe = extras.data ?? []
+  if (!visible && extrasListe.length === 0) return null
+  const toutes: AlerteCloche[] = [...extrasListe, ...(visible ? (alertes.data ?? []) : [])]
+  const liste = optLu ? toutes.filter((a) => !lues.includes(cleLue(a))) : toutes
+  const rangees = toutes.length - liste.length
 
   return (
     <div ref={boite} className="relative">
       <button
-        onClick={() => { setOuvert((v) => !v); if (!ouvert) void alertes.refetch() }}
+        onClick={() => {
+          setOuvert((v) => !v)
+          if (!ouvert) { void alertes.refetch(); if (optMdp || optRappel) void extras.refetch() }
+        }}
         title="Alertes"
         aria-label={`Alertes : ${liste.length}`}
         className={`relative flex h-9 w-9 items-center justify-center rounded-xl ${
@@ -105,14 +157,29 @@ export default function Cloche({ companyId, sombre = true }:
           <div className="sticky top-0 border-b border-slate-100 bg-white px-3 py-2">
             <p className="text-sm font-semibold text-slate-900">Alertes</p>
             <p className="text-[11px] text-slate-500">Vérifiées à l’ouverture, puis toutes les 10 minutes.</p>
+            {optLu && (liste.length > 0 || rangees > 0) && (
+              <div className="mt-1 flex gap-3 text-[11px] font-medium">
+                {liste.length > 0 && (
+                  <button type="button" data-testid="cloche-tout-lu"
+                    onClick={() => poserLues(toutes.map(cleLue))}
+                    className="text-emerald-700 hover:underline">Tout marquer comme lu</button>
+                )}
+                {rangees > 0 && (
+                  <button type="button" onClick={() => poserLues([])}
+                    className="text-slate-500 hover:underline">Revoir les alertes lues ({rangees})</button>
+                )}
+              </div>
+            )}
           </div>
           {alertes.isLoading && <p className="px-3 py-3 text-sm text-slate-500">Vérification…</p>}
           {alertes.error && (
             <p className="px-3 py-3 text-sm text-red-700">{(alertes.error as Error).message}</p>
           )}
-          {!alertes.isLoading && !alertes.error && liste.length === 0 && (
+          {!alertes.isLoading && !alertes.error && liste.length === 0 && (rangees > 0 ? (
+            <p className="px-3 py-4 text-sm text-slate-500">Rien de nouveau.</p>
+          ) : (
             <p className="px-3 py-4 text-sm text-slate-500">Rien à signaler.</p>
-          )}
+          ))}
           {GROUPES.map((g) => {
             const dans = liste.filter((a) => a.genre === g.genre)
             if (dans.length === 0) return null
@@ -125,7 +192,15 @@ export default function Cloche({ companyId, sombre = true }:
                   {dans.slice(0, 30).map((a, i) => (
                     <li key={`${a.ref_id ?? a.titre}-${a.quand ?? ''}-${i}`} className="flex items-center">
                       <button
-                        onClick={() => { setOuvert(false); naviguer(`/c/${companyId}/${a.lien}`) }}
+                        onClick={() => {
+                          setOuvert(false)
+                          // Ouvrir la demande, c'est la prendre en main : elle quitte la cloche.
+                          if (a.genre === 'mot_de_passe' && a.ref_id) {
+                            void supabase.rpc('traiter_demande_mot_de_passe', { p_id: a.ref_id })
+                              .then(() => extras.refetch())
+                          }
+                          naviguer(`/c/${companyId}/${a.lien}`)
+                        }}
                         className="block w-full px-3 py-1.5 text-left hover:bg-slate-50"
                       >
                         <span className="block truncate text-sm font-medium text-slate-800">{a.titre}</span>
@@ -135,9 +210,9 @@ export default function Cloche({ companyId, sombre = true }:
                         </span>
                       </button>
                       {/* IDÉE 174 de l'assistant : l'alerte expliquée, avec la correction. */}
-                      {versAssistant && (
+                      {versAssistant && a.genre !== 'mot_de_passe' && a.genre !== 'rappel_note' && (
                         <button type="button" data-testid="cloche-demander" title="Demander à l’assistant"
-                          onClick={() => { setOuvert(false); window.dispatchEvent(new CustomEvent('assistant:demander', { detail: { texte: questionAlerte(a) } })) }}
+                          onClick={() => { setOuvert(false); window.dispatchEvent(new CustomEvent('assistant:demander', { detail: { texte: questionAlerte(a as Alerte) } })) }}
                           className="mr-2 flex-none rounded-full border border-emerald-300 px-2 py-0.5 text-[11px] text-emerald-700 hover:bg-emerald-50">
                           Demander
                         </button>

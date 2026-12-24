@@ -1,10 +1,12 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Suspense, useEffect } from 'react'
+import { Suspense, useEffect, useRef, useState, type TouchEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Spinner } from '../../components/ui'
 import { useAuth } from '../../contexts/AuthContext'
 import { estSuperviseur } from '../../lib/superviseur'
 import GardeFou from '../../components/GardeFou'
-import { useMots } from '../../lib/langue'
+import { useChoisirLangue, useMots } from '../../lib/langue'
+import { useOption } from '../../lib/options'
 
 /**
  * L'ESPACE SUPERVISEUR — FAIT POUR UN TÉLÉPHONE.
@@ -30,6 +32,39 @@ export default function EspaceSuperviseur() {
   const { profile, session } = useAuth()
   const naviguer = useNavigate()
   const t = useMots()
+  // LA QUATRIÈME LISTE (BLOC 132) — chacune éteinte, rien ne change.
+  const optContraste = useOption('opt_contraste_soleil')
+  const optLangue = useOption('opt_langue_geste')
+  const optTirer = useOption('opt_tirer_actualiser')
+  const choisirLangue = useChoisirLangue()
+  const [contraste, setContraste] = useState(() => localStorage.getItem('contraste-fort') === 'oui')
+  const basculerContraste = () => setContraste((v) => {
+    localStorage.setItem('contraste-fort', v ? 'non' : 'oui')
+    return !v
+  })
+  /* TIRER POUR ACTUALISER : en haut de la page, le doigt tire vers le
+     bas ; au-delà de 70 px, relâcher relit tout ce qui est à l'écran. */
+  const qc = useQueryClient()
+  const depart = useRef<number | null>(null)
+  const [tire, setTire] = useState(0)
+  const [relit, setRelit] = useState(false)
+  const toucher = optTirer ? {
+    onTouchStart: (e: TouchEvent) => {
+      depart.current = window.scrollY <= 0 ? e.touches[0].clientY : null
+    },
+    onTouchMove: (e: TouchEvent) => {
+      if (depart.current == null) return
+      setTire(Math.max(0, Math.min(110, e.touches[0].clientY - depart.current)))
+    },
+    onTouchEnd: () => {
+      if (tire > 70) {
+        setRelit(true)
+        void qc.invalidateQueries().finally(() => setRelit(false))
+      }
+      depart.current = null
+      setTire(0)
+    },
+  } : {}
 
   // LA PORTE EST FERMÉE À CLÉ, PAS SEULEMENT CACHÉE. Quelqu'un qui tape
   // l'adresse sans avoir le rôle est renvoyé — et la base lui refuserait
@@ -57,8 +92,32 @@ export default function EspaceSuperviseur() {
     <div
       dir={t.rtl ? 'rtl' : 'ltr'}
       lang={t.langue}
-      className="min-h-screen bg-slate-50 pb-20"
+      className={`min-h-screen bg-slate-50 pb-20${optContraste && contraste ? ' contraste-fort' : ''}`}
+      {...toucher}
     >
+      {optTirer && (tire > 0 || relit) && (
+        <p className="py-2 text-center text-xs font-medium text-slate-500" style={{ height: relit ? undefined : tire / 2 }}>
+          {relit ? t('actualisation') : tire > 70 ? t('relacherActualiser') : t('tirerActualiser')}
+        </p>
+      )}
+      {(optContraste || optLangue) && (
+        <div className="mx-auto flex w-full max-w-lg justify-end gap-2 px-4 pt-3">
+          {optContraste && (
+            <button type="button" onClick={basculerContraste} aria-pressed={contraste}
+              className={`min-h-9 rounded-lg px-3 text-xs font-semibold ${
+                contraste ? 'bg-slate-900 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}>
+              ☀ {t('contrasteFort')}
+            </button>
+          )}
+          {optLangue && (
+            <button type="button" disabled={choisirLangue.isPending}
+              onClick={() => choisirLangue.mutate(t.langue === 'ar' ? 'fr' : 'ar')}
+              className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 disabled:opacity-60">
+              {t.langue === 'ar' ? 'Français' : 'العربية'}
+            </button>
+          )}
+        </div>
+      )}
       <main className="mx-auto w-full max-w-lg px-4 pt-4">
         <GardeFou nom="l’espace superviseur">
           <Suspense fallback={<Spinner />}>

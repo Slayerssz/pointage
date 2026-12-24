@@ -15,11 +15,22 @@ import { useAuth } from '../contexts/AuthContext'
  */
 export function useFichesSoumises(companyId: string | undefined) {
   const actif = useOption('opt_son_fiche')
+  // NOTIFICATION (option, liste 4) : la même lecture, et une notification
+  // de l'ordinateur quand le nombre monte, même Pointage en arrière-plan.
+  const notifier = useOption('opt_notification_fiche')
   const { profile } = useAuth()
   const bureau = ['validator', 'admin'].includes(String(profile?.role ?? ''))
+  useEffect(() => {
+    if (!notifier || !bureau || typeof Notification === 'undefined') return
+    if (Notification.permission !== 'default') return
+    // Le navigateur ne pose la question qu'après un geste : le premier clic.
+    const demander = () => { void Notification.requestPermission() }
+    document.addEventListener('click', demander, { once: true })
+    return () => document.removeEventListener('click', demander)
+  }, [notifier, bureau])
   const lecture = useQuery({
     queryKey: ['fiches-soumises', companyId],
-    enabled: actif && bureau && Boolean(companyId),
+    enabled: (actif || notifier) && bureau && Boolean(companyId),
     refetchInterval: 30_000,
     refetchIntervalInBackground: true,
     retry: false,
@@ -35,10 +46,24 @@ export function useFichesSoumises(companyId: string | undefined) {
   const avant = useRef<number | null>(null)
   useEffect(() => {
     if (n == null) return
-    if (avant.current != null && n > avant.current) jouerSon()
+    if (avant.current != null && n > avant.current) {
+      if (actif) jouerSon()
+      if (notifier) notifierFiche(n - avant.current)
+    }
     avant.current = n
-  }, [n])
+  }, [n, actif, notifier])
   return actif && bureau ? (n ?? 0) : 0
+}
+
+function notifierFiche(combien: number) {
+  try {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+    new Notification('Pointage', {
+      body: combien > 1 ? `${combien} nouvelles fiches de superviseurs à vérifier.`
+        : 'Une nouvelle fiche de superviseur à vérifier.',
+      tag: 'fiche-superviseur',
+    })
+  } catch { /* pas de notification possible : tant pis */ }
 }
 
 let contexte: AudioContext | null = null
