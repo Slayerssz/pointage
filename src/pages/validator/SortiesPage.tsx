@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { formatDateFr, todayIso } from '../../lib/dates'
@@ -135,7 +135,9 @@ export default function SortiesPage({ dansSortie = false }: { dansSortie?: boole
   })
 
   const { data: sorties } = useSorties(companyId)
-  const [choisi, setChoisi] = useState<string>('')
+  // L'assistant (« prépare la sortie de … au 31 ») ouvre l'écran avec ?agent=…&date=….
+  const [params] = useSearchParams()
+  const [choisi, setChoisi] = useState<string>(params.get('agent') ?? '')
 
   const enCours = (sorties ?? []).filter((s) => !s.valide)
   const validees = (sorties ?? []).filter((s) => s.valide)
@@ -343,6 +345,7 @@ export default function SortiesPage({ dansSortie = false }: { dansSortie?: boole
               entreprise={company?.name ?? ''}
               companyId={companyId}
               sortie={sortieDeLEmploye}
+              dateProposee={employe.id === params.get('agent') ? params.get('date') : null}
             />
           )}
         </>
@@ -556,12 +559,13 @@ function ClotureDuMois({ companyId }: { companyId: string | undefined }) {
 }
 
 function FormulaireSortie({
-  employee, entreprise, companyId, sortie,
+  employee, entreprise, companyId, sortie, dateProposee,
 }: {
   employee: Employee
   entreprise: string
   companyId: string | undefined
   sortie: Sortie | null
+  dateProposee?: string | null
 }) {
   // Le reçu tel qu'il s'imprime, retouches de la société comprises.
   const { modele } = useModeleSortie('solde', employee.company_id, entreprise)
@@ -569,7 +573,7 @@ function FormulaireSortie({
   const enregistrer = useEnregistrerSortie(companyId)
 
   const [f, setF] = useState({
-    date_sortie: sortie?.date_sortie ?? todayIso(),
+    date_sortie: sortie?.date_sortie ?? dateProposee ?? todayIso(),
     montant: sortie?.montant != null ? String(sortie.montant) : '',
     mode: sortie?.mode_reglement ?? employee.mode_reglement ?? 'Virement',
   })

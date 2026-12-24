@@ -14,12 +14,12 @@ import type { Document } from './types'
 export const TAILLE_MAX_DOCUMENT = 10 * 1024 * 1024 // 10 Mo
 export const TAILLE_MAX_PHOTO = 5 * 1024 * 1024 // 5 Mo
 
-const TYPES_DOCUMENT_OK = [
+export const TYPES_DOCUMENT_OK = [
   'application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic',
 ]
 
 /** Nom de fichier sans accent ni espace, préfixé par l'horodatage. */
-function nomSur(nom: string): string {
+export function nomSur(nom: string): string {
   const propre = nom
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-zA-Z0-9._-]+/g, '-')

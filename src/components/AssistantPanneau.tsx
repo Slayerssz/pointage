@@ -32,6 +32,8 @@ import {
 } from '../lib/assistantIdees2'
 import { CALCUL_PAR_DEFAUT, nomsVariantes, traiterPlus2, type EnvPlus2, type ReponseP2 } from '../lib/assistantPlus2'
 import { expliquerErreur } from '../lib/assistantIdees2'
+import { EXEMPLES_IDEES3, QUESTIONS_CLOTURE, comprendre3, ideesActives3, modeFinDeMois, type Plus3 } from '../lib/assistantIdees3'
+import { carteCertificat, traiterPlus3 } from '../lib/assistantPlus3'
 import {
   EXEMPLES_IDEES, IDEES, appliquerSurnoms, casesDuTableau, comprendrePlus, datesLibres, ideesActives, languesMelangees, lireSurnom, lireUneCase, marquerSites,
   raccourcir, regleLisible, tombeLe, type Plus, type Regle,
@@ -254,6 +256,11 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   // Les 210 idées de la liste 2 (BLOC 131).
   const actives2 = useMemo(() => ideesActives2(lesOptions), [lesOptions])
   const b = (n: number) => actives2.has(n)
+  // Les 60 idées de la liste 3 (BLOC 133).
+  const actives3 = useMemo(() => ideesActives3(lesOptions), [lesOptions])
+  const b3 = (n: number) => actives3.has(n)
+  /** 360 : les réponses déjà données au nouvel agent ; le message suivant s'y ajoute. */
+  const attente3 = useRef<string | null>(null)
 
   const [ouvert, setOuvert] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
@@ -1818,6 +1825,21 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     }
   }
 
+  /** Les 60 idées de la liste 3 : la réponse, la question suivante (360) ou le fichier attendu (386). */
+  async function repondrePlus3(i: Plus3, question: string) {
+    setOccupe(true)
+    try {
+      const r = await traiterPlus3(i, env2())
+      if (r.special?.genre === 'suite') attente3.current = r.special.prefixe
+      else if (r.special?.genre === 'fichier') fichierAttendu.current = r.special
+      ajouter('assistant', finir({ ...(r as Reponse), progres: r.progres, calcul: r.calcul, rtl: r.rtl }, question))
+    } catch (e) {
+      ajouter('assistant', { texte: `Je n’ai pas pu répondre : ${messageErreur(e as Error) || 'erreur inconnue'}.` })
+    } finally {
+      setOccupe(false)
+    }
+  }
+
   /** 165 : la conversation du jour en PDF. */
   async function exporterConversation() {
     const [{ jsPDF }] = await Promise.all([import('jspdf')])
@@ -1843,6 +1865,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     ajouter('moi', { texte: `📎 ${f.name}` })
     setOccupe(true)
     try {
+      if (sp.quoi === 'certificat') { ajouter('assistant', finir(await carteCertificat(env(), sp, f) as Reponse)); return true }
       let texte = ''
       if (/pdf$/i.test(f.name) || f.type === 'application/pdf') {
         const { lireParOcr } = await import('../lib/ocr')
@@ -1912,11 +1935,18 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     // QUESTION DE RETOUR (77) : un nom tapé seul complète la question d'avant.
     if (a(77) && enAttente.current && t.split(/\s+/).length <= 4) t = `${enAttente.current} ${t}`
     enAttente.current = null
+    // 360 : la réponse à la question du nouvel agent.
+    if (attente3.current) { t = `${attente3.current}${t}`; attente3.current = null }
     const o = opt.tout ? { ...optionsComprendre, lexique: await chargerLexique() } : optionsComprendre
     // HABITUDES (option) : une phrase déjà apprise se comprend comme la question choisie alors.
     const appris = opt.habitudes ? aliasDe(habitudes, t) : null
     const phrase = await preparerPhrase(appris ?? t)
-    // LES 210 IDÉES d'abord : la FAQ de l'équipe (210), deux questions (181), puis leurs phrases.
+    // LES 60 IDÉES DE LA LISTE 3 d'abord, puis les 210.
+    if (actives3.size) {
+      const p3 = comprendre3(phrase, jour, actives3, o, await idees2.noms())
+      if (p3) { void repondrePlus3(p3, t); return }
+    }
+    // LES 210 IDÉES : la FAQ de l'équipe (210), deux questions (181), puis leurs phrases.
     if (actives2.size) {
       const faq = idees2.reponseFaq(t)
       if (faq) { ajouter('assistant', { texte: faq, source: { libelle: 'FAQ de l’équipe' } }); return }
@@ -2187,7 +2217,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     // 145 : « / » montre les commandes.
     if (b(145) && n.startsWith('/')) return COMMANDES.filter(([k]) => k.startsWith(n)).map(([k, , lib]) => `${k} — ${lib}`)
     const exemples = [...favoris, ...questionsHabituelles(habitudes, 10), ...EXEMPLES_QUESTIONS, ...EXEMPLES_IDEES.filter((x) => actives.has(x[0])).map((x) => x[1]),
-      ...EXEMPLES_IDEES2.filter((x) => actives2.has(x[0])).map((x) => x[1])]
+      ...EXEMPLES_IDEES2.filter((x) => actives2.has(x[0])).map((x) => x[1]), ...EXEMPLES_IDEES3.filter((x) => actives3.has(x[0])).map((x) => x[1])]
     // 268 : le dernier mot complété par un nom de site, de société ou d'agent récent.
     if (b(268)) {
       const mots = debut.trimEnd().split(/\s+/)
@@ -2235,10 +2265,12 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   // 189 : les exemples de l'écran ouvert ; 134 : ceux du rôle.
   const deLaPage2 = b(189) && page ? (EXEMPLES_PAGES[page.segment === 'validation' ? 'pointage' : page.segment === 'espace-superviseur' ? 'superviseurs' : page.segment === 'gestion' ? 'gestion' : page.segment] ?? []) : []
   const duRole = b(134) ? (SUGGESTIONS_ROLE[role] ?? []) : []
-  const suggestions = [...habituelles, ...[...deLaPage2, ...deLEcran, ...duRole, ...generales.filter((s) => !deLEcran.includes(s))]
+  // 369 : du 25 au 5, la clôture d'abord.
+  const finDeMois = b3(369) && modeFinDeMois(jour) ? QUESTIONS_CLOTURE.filter((q, k) => k === 0 || comprendre3(q, jour, actives3)).slice(0, 3) : []
+  const suggestions = [...finDeMois, ...habituelles, ...[...deLaPage2, ...deLEcran, ...duRole, ...generales.filter((s) => !deLEcran.includes(s))]
     .filter((s) => !habituelles.some((h) => h.toLowerCase() === s.toLowerCase()))]
     .filter((s, k, l) => l.indexOf(s) === k)
-    .slice(0, (deLEcran.length || deLaPage2.length ? 6 : 5) + habituelles.length)
+    .slice(0, (deLEcran.length || deLaPage2.length ? 6 : 5) + habituelles.length + finDeMois.length)
   const ecran = decrireEcran()
 
   /** 235 : une action dangereuse (50 cases ou plus, déplacement d'annexe). */
@@ -2666,9 +2698,9 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
             )}
             {(opt.voix || b(161)) && <AssistantVoix onTexte={envoyer} desactive={occupe} langue={b(241) && prefs.ton === 'darija' ? 'ar-MA' : 'fr-FR'}
               onRefus={(t) => ajouter('assistant', { texte: t })} />}
-            {(b(141) || b(152)) && fichierAttendu.current && (
+            {(b(141) || b(152) || b3(386)) && fichierAttendu.current && (
               <label title="Déposer le fichier demandé" className="flex cursor-pointer items-center rounded-xl border border-emerald-400 px-2 text-sm hover:bg-emerald-50">📄
-                <input type="file" accept=".pdf,.xlsx,.csv,.txt,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void lireFichierAttendu(f) }} />
+                <input type="file" accept=".pdf,.xlsx,.csv,.txt,application/pdf,image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void lireFichierAttendu(f) }} />
               </label>
             )}
             <button type="submit" disabled={occupe || !saisie.trim()}

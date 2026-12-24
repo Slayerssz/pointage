@@ -117,6 +117,8 @@ export type CleOption =
   | 'opt_asst_rappels_fiche' | 'opt_asst_note_vocale' | 'opt_asst_orthographe_noms' | 'opt_asst_controle_remplacants'
   | 'opt_asst_documents_rh_imprimes' | 'opt_asst_documents_rh_attente' | 'opt_asst_documents_a_rendre' | 'opt_asst_reponses_direct'
   | 'opt_asst_rapport_sauvegarde'
+  // Les 60 idées de l'assistant (24 déc. 2026, BLOC 133) lues hors du panneau.
+  | 'opt_asst_especes_sans_recu' | 'opt_asst_sortie_preparee' | 'opt_asst_assistant_superviseurs' | 'opt_asst_remplacant_demande' | 'opt_asst_avant_partir'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 

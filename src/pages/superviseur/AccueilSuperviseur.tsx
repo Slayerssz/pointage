@@ -1,6 +1,8 @@
 import { useMots } from '../../lib/langue'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
+import { useOption } from '../../lib/options'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import {
@@ -21,7 +23,11 @@ import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
  * Rien tant qu'un administrateur ne lui a rien confié : la liste est
  * vide, et elle le dit sans faire croire à une panne.
  */
+// ASSISTANT 383 : téléchargé seulement quand l'interrupteur est allumé.
+const AssistantSuperviseur = lazy(() => import('../../components/AssistantSuperviseur'))
+
 export default function AccueilSuperviseur() {
+  const optAssistant = useOption('opt_asst_assistant_superviseurs')
   const t = useMots()
   const { profile } = useAuth()
   const { data: jour } = useAujourdhui()
@@ -73,6 +79,10 @@ export default function AccueilSuperviseur() {
           {profile?.full_name ? ` · ${profile.full_name}` : ''}
         </p>
       </header>
+
+      {optAssistant && jour && (sites.data ?? []).length > 0 && (
+        <Suspense fallback={null}><AssistantSuperviseur jour={jour} sites={sites.data ?? []} /></Suspense>
+      )}
 
       {sites.isLoading && <Spinner label={t('chargement')} />}
       {sites.error && <ErrorNote>{messageErreur(sites.error as Error)}</ErrorNote>}

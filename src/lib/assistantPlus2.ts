@@ -35,7 +35,7 @@ export interface ReponseP2 extends ReponseP {
   /** Une réponse en arabe : imprimée de droite à gauche (254). */
   rtl?: boolean
   /** Un geste du panneau : fichier à déposer, export, annulation, enregistrement. */
-  special?: { genre: 'fichier'; quoi: 'client' | 'pdf'; site?: { ids: string[]; nom: string } } | { genre: 'exporter' } | { genre: 'annuler'; n: number }
+  special?: { genre: 'fichier'; quoi: 'client' | 'pdf' | 'certificat'; site?: { ids: string[]; nom: string }; agent?: { id: string; nom: string }; du?: string; au?: string } | { genre: 'exporter' } | { genre: 'annuler'; n: number }
     | { genre: 'vocal'; agent: { id: string; nom: string } } | { genre: 'societe'; id: string } | { genre: 'relancer'; question: string }
     | { genre: 'excel'; nom: string; colonnes: string[]; lignes: (string | number)[][] }
 }
@@ -60,16 +60,16 @@ const heure = (iso: string) => new Date(iso).toLocaleString('fr-FR', { timeZone:
 const chiffres = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '')
 const virement = (m: string | null | undefined) => (m ?? '').toLowerCase().includes('vir')
 
-interface Fiche {
+export interface Fiche {
   id: string; nom_prenom: string; cin: string | null; cnss: string | null; telephone: string | null; rib: string | null; banque: string | null
   date_naissance: string | null; date_embauche: string | null; date_sortie: string | null; adresse: string | null; ville: string | null
   photo_path: string | null; site_id: string | null; mode_reglement: string | null; qualification: string | null; matricule: number | null
   cin_valide_jusqu_au: string | null; jour_de_repos: number | null; created_at: string; site: { name: string } | null
 }
-const COLONNES_FICHE = 'id, nom_prenom, cin, cnss, telephone, rib, banque, date_naissance, date_embauche, date_sortie, adresse, ville, photo_path, site_id, mode_reglement, qualification, matricule, cin_valide_jusqu_au, jour_de_repos, created_at, site:sites(name)'
+export const COLONNES_FICHE = 'id, nom_prenom, cin, cnss, telephone, rib, banque, date_naissance, date_embauche, date_sortie, adresse, ville, photo_path, site_id, mode_reglement, qualification, matricule, cin_valide_jusqu_au, jour_de_repos, created_at, site:sites(name)'
 
 /** Les fiches en poste de la société (ou toutes, sorties comprises). */
-async function fiches(env: EnvPlus, o: { sorties?: boolean; sites?: string[] } = {}): Promise<Fiche[]> {
+export async function fiches(env: EnvPlus, o: { sorties?: boolean; sites?: string[] } = {}): Promise<Fiche[]> {
   return toutLire<Fiche>((de, fin) => {
     let q = supabase.from('employees').select(COLONNES_FICHE).eq('company_id', env.companyId).is('archive_le', null)
     if (!o.sorties) q = q.is('date_sortie', null)
@@ -79,7 +79,7 @@ async function fiches(env: EnvPlus, o: { sorties?: boolean; sites?: string[] } =
 }
 
 /** Un tableau d'agents, avec la liste retenue pour « et parmi eux » (114). */
-function listeAgents(titre: string, l: Fiche[], colonnes: string[], ligne: (f: Fiche) => (string | number)[], vide: string, n?: number): ReponseP2 {
+export function listeAgents(titre: string, l: Fiche[], colonnes: string[], ligne: (f: Fiche) => (string | number)[], vide: string, n?: number): ReponseP2 {
   if (l.length === 0) return { texte: vide }
   const r: ReponseP2 = {
     texte: `${titre} : ${pl(l.length, 'agent')}.`,
@@ -92,7 +92,7 @@ function listeAgents(titre: string, l: Fiche[], colonnes: string[], ligne: (f: F
 }
 
 /** La fiche de l'assistant pour un site (contact client, places prévues, seuil), gardée dans assistant_partage. */
-async function infosSites(env: EnvPlus): Promise<Map<string, { contact?: string; places?: number; seuil?: number }>> {
+export async function infosSites(env: EnvPlus): Promise<Map<string, { contact?: string; places?: number; seuil?: number }>> {
   const { data } = await supabase.from('assistant_partage').select('contenu, cree_le').eq('company_id', env.companyId).eq('genre', 'site').order('cree_le')
   const m = new Map<string, { contact?: string; places?: number; seuil?: number }>()
   for (const r of (data ?? []) as { contenu: { site_id: string; contact?: string; places?: number; seuil?: number } }[]) {
@@ -121,7 +121,7 @@ async function sitesComplets(env: EnvPlus) {
 }
 
 /** Les lignes du journal sur une période (avec un filtre). */
-async function journal(env: EnvPlus, du: string, au: string, o: { objet?: string; objets?: string[]; action?: string; user?: string; objetId?: string } = {}) {
+export async function journal(env: EnvPlus, du: string, au: string, o: { objet?: string; objets?: string[]; action?: string; user?: string; objetId?: string } = {}) {
   return toutLire<{ fait_le: string; user_id: string | null; auteur: string | null; action: string; objet: string; objet_id: string | null; resume: string | null; details: unknown }>((de, fin) => {
     let q = supabase.from('journal').select('fait_le, user_id, auteur, action, objet, objet_id, resume, details').eq('company_id', env.companyId)
       .gte('fait_le', `${du}T00:00:00`).lte('fait_le', `${au}T23:59:59`)

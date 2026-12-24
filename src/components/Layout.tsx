@@ -288,7 +288,19 @@ export default function Layout() {
   // LE NOUVEAU LOOK (option) : toute l'apparence suit l'attribut posé
   // sur la page ; éteint, rien ne change.
   const nouveauLook = useOption('opt_nouveau_look')
-  const { profile, signOut, sessionPerdue, reprendreSession, poste } = useAuth()
+  const { profile, signOut: deconnecter, sessionPerdue, reprendreSession, poste } = useAuth()
+  // ASSISTANT 390 : avant de partir, les fiches et demandes encore ouvertes.
+  const optAvantPartir = useOption('opt_asst_avant_partir')
+  const optAssistant = useOption('opt_assistant')
+  const avantPartir = optAvantPartir && optAssistant
+  const signOut = async () => {
+    if (avantPartir && companyId && estAdministrateur(profile?.role)) {
+      const { resteAFaire } = await import('../lib/assistantPlus3')
+      const l = await resteAFaire(companyId, new Date().toLocaleDateString('fr-CA', { timeZone: 'Africa/Casablanca' })).catch(() => [])
+      if (l.length && !window.confirm(`Avant de partir, il reste :\n• ${l.join('\n• ')}\n\nSe déconnecter quand même ?`)) return
+    }
+    await deconnecter()
+  }
   const { pathname } = useLocation()
   const [menu, setMenu] = useState(false)
   const [reglages, poserReglages] = useReglages()

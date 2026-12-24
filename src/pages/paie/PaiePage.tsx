@@ -223,6 +223,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
   // photo, la fiche si. Les chemins de la société, puis tous les liens
   // d'un seul coup, comme la liste des employés.
   const optPhotosPaie = useOption('opt_paie_photos')
+  // ASSISTANT 341 : les reçus d'espèces imprimés sont notés (« espèces sans reçu »).
+  const noterRecusEspeces = useOption('opt_asst_especes_sans_recu')
   const { data: cheminsPhotos } = useQuery({
     queryKey: ['paie-photos', periode.company_id],
     enabled: optPhotosPaie,
@@ -651,6 +653,8 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
       setVersements({ lignes: liste, precision: filtreBanque || null })
     } else if (mode === 'Espèces') {
       setRecus(liste)
+      if (noterRecusEspeces && companyId) void supabase.from('assistant_partage').insert({ company_id: companyId, genre: 'impression',
+        contenu: { quoi: 'recus_especes', annee: periode.annee, mois: periode.mois, employes: liste.map((l) => l.employee_id) } })
     }
   }
   const imprimerLaSelection = () => imprimerPour(filtreReglement, filtrees)
