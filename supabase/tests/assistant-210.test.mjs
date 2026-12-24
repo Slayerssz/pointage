@@ -160,7 +160,7 @@ for (const [phrase, attendu] of [
   ['écris 2 345,50 en lettres', 298], ['mémo : réunion lundi', 319], ['qui travaille le 1er janvier ?', 225],
   ['sites oubliés', 154], ['matricule 245', 318], ['transfère mes alertes à Hasnae jusqu’au 5', 326],
   ['wach novembre tsdd ?', 159], ['chkoun bdel Nadia had chhar', 301], ['Karim mrid, ghadi yrje3 lithnin', 247],
-  ['dir Karim f congé mn 2 l 10', 192], ['chno ma3na l7arf K', 276], ['ktb 2345 b lhrouf', 298],
+  ['dir Karim f congé mn 2 l 10', 192], ['chno ma3na l7arf K', 276], ['ktb 2345 b lhrouf', 298], ['ktb 2345,50 b lhrouf', 298],
   ['wach tsjjel ?', 293], ['3tini nmra dyal Karim', 169], ['sites li tnsaw', 154],
   ['chkoun 3ndo kter mn 5 snin f charika', 280], ['chno w9e3 lbareh', 243], ['chkoun ghadi ykhdem nhar 1 janvier', 225],
 ]) ok(`« ${phrase} » → idée ${attendu}`, n(phrase) === attendu, String(n(phrase)))
