@@ -30,6 +30,7 @@ export interface AgentP {
   site_id: string | null
   date_sortie: string | null
   site: { name: string } | null
+  photo_path?: string | null
 }
 
 export interface TableauP {
@@ -47,6 +48,8 @@ export interface ChoixP {
   question?: string
   /** Un geste sans écriture en base (ouvrir un fichier, retenir un réglage) : fait au clic. */
   faire?: () => Promise<ReponseP>
+  /** Idée 244 : la photo de l'agent proposé. */
+  photo?: string | null
 }
 
 /** Une action à confirmer : `details` montre ce qui va changer, case par case. */
@@ -225,7 +228,7 @@ export async function unAgent(env: EnvPlus, nom: string | undefined, suite: (a: 
   if (l.length > 1) {
     return {
       texte: `${l.length} agents correspondent à « ${nom} ». Lequel ?`,
-      choix: l.map((a) => ({ libelle: `${a.nom_prenom}${a.cin ? ` · ${a.cin}` : ''}${a.site ? ` — ${a.site.name}` : ''}${a.date_sortie ? ' (sorti)' : ''}`, faire: () => suite(a) })),
+      choix: l.map((a) => ({ libelle: `${a.nom_prenom}${a.cin ? ` · ${a.cin}` : ''}${a.site ? ` — ${a.site.name}` : ''}${a.date_sortie ? ' (sorti)' : ''}`, photo: a.photo_path ?? null, faire: () => suite(a) })),
     }
   }
   return suite(l[0])

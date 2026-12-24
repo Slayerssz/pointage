@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { SheetData } from 'write-excel-file/browser'
 
 /**
@@ -21,11 +22,30 @@ export interface Tableau {
 
 export interface Barre { libelle: string; valeur: number }
 
-export function TableauAssistant({ tableau, excel, onAgent }: {
+export function TableauAssistant({ tableau, excel, onAgent, triable }: {
   tableau: Tableau
   excel: boolean
   onAgent?: (id: string) => void
+  /** Idée 164 : un clic sur une colonne trie, un champ filtre. */
+  triable?: boolean
 }) {
+  const [tri, setTri] = useState<{ col: number; monte: boolean } | null>(null)
+  const [filtre, setFiltre] = useState('')
+  const aTotal = Boolean(tableau.total) && tableau.lignes.length > 0
+  const corps = tableau.lignes.map((l, k) => ({ l, k })).slice(0, aTotal ? -1 : undefined)
+  const f = filtre.trim().toLowerCase()
+  const vues = corps.filter((x) => !f || x.l.some((v) => String(v).toLowerCase().includes(f)))
+  if (tri) {
+    const nombre = (v: string | number) => (typeof v === 'number' ? v : Number(String(v).replace(/\s/g, '').replace(',', '.').replace(/[^\d.-]/g, '')))
+    vues.sort((a, b) => {
+      const x = a.l[tri.col], y = b.l[tri.col]
+      const nx = nombre(x), ny = nombre(y)
+      const c = !Number.isNaN(nx) && !Number.isNaN(ny) && String(x).trim() !== '' && String(y).trim() !== ''
+        ? nx - ny : String(x).localeCompare(String(y), 'fr')
+      return tri.monte ? c : -c
+    })
+  }
+  const lignes = aTotal ? [...vues, { l: tableau.lignes[tableau.lignes.length - 1], k: tableau.lignes.length - 1 }] : vues
   const nom = (k: number, v: string | number) => {
     const id = tableau.ids?.[k]
     if (!id || !onAgent) return v
@@ -38,18 +58,25 @@ export function TableauAssistant({ tableau, excel, onAgent }: {
   }
   return (
     <div className="mt-2">
+      {triable && tableau.lignes.length > 5 && (
+        <input value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder="Filtrer le tableau…"
+          className="mb-1.5 w-full rounded-lg border border-slate-200 px-2 py-1 text-[12px]" />
+      )}
       <div className="max-h-64 overflow-auto rounded-lg border border-slate-200">
         <table data-testid="assistant-tableau" className="w-full border-collapse text-[12px]">
           <thead className="sticky top-0 bg-slate-100 text-slate-600">
             <tr>
               {tableau.colonnes.map((c, i) => (
-                <th key={i} className={`px-2 py-1 font-semibold ${i === 0 ? 'text-left' : 'text-right'}`}>{c}</th>
+                <th key={i} className={`px-2 py-1 font-semibold ${i === 0 ? 'text-left' : 'text-right'} ${triable ? 'cursor-pointer select-none hover:text-slate-900' : ''}`}
+                  onClick={triable ? () => setTri((t) => ({ col: i, monte: t?.col === i ? !t.monte : true })) : undefined}>
+                  {c}{tri?.col === i ? (tri.monte ? ' ▲' : ' ▼') : ''}
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {tableau.lignes.map((l, k) => {
-              const total = tableau.total && k === tableau.lignes.length - 1
+            {lignes.map(({ l, k }) => {
+              const total = aTotal && k === tableau.lignes.length - 1
               return (
                 <tr key={k} className={total ? 'border-t border-slate-300 bg-slate-50 font-semibold' : 'border-t border-slate-100'}>
                   {l.map((v, i) => (

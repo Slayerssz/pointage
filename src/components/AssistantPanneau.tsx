@@ -1,9 +1,12 @@
+import { usePhotoProfil } from '../lib/documents'
+import { MiniPhoto } from './PhotosListe'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { useOption, useOptions } from '../lib/options'
 import { aLeDroit, estAdministrateur } from '../lib/roles'
+import { useReglages } from '../lib/reglages'
 import { clausesRecherche } from '../lib/verifications'
 import { jourDeCasablancaLocal } from '../lib/fileHorsLigne'
 import { JOURS_SEMAINE, MOIS_FR, formatDateFr } from '../lib/dates'
@@ -70,6 +73,7 @@ interface Agent {
   site_id: string | null
   date_sortie: string | null
   site: { name: string } | null
+  photo_path?: string | null
 }
 
 /** Une case avant une action de l'assistant : ce qu'il faut remettre pour annuler. */
@@ -97,6 +101,8 @@ interface Choix {
   apprendre?: string
   /** Un geste fait au clic (idées) : ouvrir un document, régler un droit… */
   faire?: () => Promise<ReponseP>
+  /** Idée 244 : la photo de l'agent proposé (chemin dans « photos »). */
+  photo?: string | null
 }
 
 interface Message {
@@ -158,7 +164,7 @@ interface Memoire {
   preferences?: Preferences
 }
 
-const COLONNES_AGENT = 'id, nom_prenom, cin, matricule, company_id, site_id, date_sortie, site:sites(name)'
+const COLONNES_AGENT = 'id, nom_prenom, cin, matricule, company_id, site_id, date_sortie, photo_path, site:sites(name)'
 /** Les lettres d'un jour travaillé, pour « présents » et les comparaisons. */
 const LETTRES_TRAVAIL = ['X', 'XX', 'RT', 'X05']
 
@@ -295,6 +301,10 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   const [bulle, setBulle] = useState<string | null>(null)
   const [posFlottant, setPosFlottant] = useState({ x: Math.max(0, window.innerWidth - 330), y: 120 })
   const [barreRapide, setBarreRapide] = useState(false)
+  // 136 : les réponses épinglées paraissent sur l'écran d'accueil de ce poste.
+  const [reglagesPoste] = useReglages()
+  const ecranAccueil = ((reglagesPoste.ecranDepart ?? '').trim()
+    || (estAdministrateur(role) || role === 'validator' || role === 'rh' ? 'employes' : role === 'paie' ? 'paie' : 'pointage')).split(/[?/]/)[0]
   const sitesConnus = useRef<{ annexes: { id: string; name: string; site_principal_id: string | null }[];
                                principaux: { id: string; name: string }[] } | null>(null)
   /** Le grand dictionnaire (option « Comprendre toutes les façons d'écrire »), chargé à la première ouverture. */
@@ -1672,6 +1682,13 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
       x.lignes = [...(x.lignes ?? []), 'Rien ne correspond à ces conditions (période, site ou nom). Essayez plus large :']
       x.choix = [{ libelle: large === question ? `${question} (ce mois)` : large, question: large === question ? `${question} ce mois` : large }]
     }
+    // 139 : mode débutant, chaque réponse dit où cliquer.
+    if (b(139) && prefs.debutant) {
+      const aide: string[] = []
+      if (r.action) aide.push('Vérifiez ce qui est listé, puis touchez « Oui » pour le faire ou « Non » pour annuler. Rien ne change avant.')
+      if (r.source) aide.push(`Pour voir l’écran : touchez « ${r.source.libelle} » sous la réponse.`)
+      if (aide.length) x.lignes = [...(x.lignes ?? []), ...aide]
+    }
     // 211 : comment le chiffre a été compté.
     if (b(211) && !x.calcul && (r.chiffre || r.tableau?.total)) x.calcul = CALCUL_PAR_DEFAUT
     if (r.groupe) dernierGroupe.current = r.groupe
@@ -2314,7 +2331,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
           <button type="submit" className="rounded-xl bg-emerald-600 px-3 text-sm font-medium text-white">Demander</button>
         </form>
       )}
-      {b(136) && (prefs.epingles?.length ?? 0) > 0 && page && ['accueil', 'tableau', 'dashboard'].includes(page.segment) && (
+      {b(136) && (prefs.epingles?.length ?? 0) > 0 && page && page.segment === ecranAccueil && (
         <Epingles epingles={prefs.epingles!} retirer={(k) => majPrefs({ epingles: prefs.epingles!.filter((_, i) => i !== k) })} />
       )}
 
@@ -2447,7 +2464,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                       })}
                     </ul>
                   ) : (
-                    <TableauAssistant tableau={m.tableau} excel={opt.tableaux || a(83)} onAgent={ouvrirFiche} />
+                    <TableauAssistant tableau={m.tableau} excel={opt.tableaux || a(83)} onAgent={ouvrirFiche} triable={b(164)} />
                   ))}
                   {m.graphique && <div className="max-w-md"><GraphiqueBarres barres={m.graphique} /></div>}
                   {m.progres && <BarreProgres {...m.progres} />}
@@ -2547,7 +2564,9 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                           }}
                           className="rounded-lg border border-slate-200 px-2 py-1.5 text-left text-[13px] text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 disabled:opacity-50"
                         >
-                          {c.libelle}
+                          {b(244) && m.choix!.length > 1 && (c.photo !== undefined || c.agent) ? (
+                            <span className="flex items-center gap-2"><ChoixPhoto chemin={c.photo ?? c.agent?.photo_path} nom={c.libelle} />{c.libelle}</span>
+                          ) : c.libelle}
                         </button>
                       ))}
                     </div>
@@ -2814,4 +2833,10 @@ function Minuteur({ jusqua, annuler }: { jusqua: number; annuler: () => void }) 
   }, [jusqua])
   if (reste <= 0) return null
   return <button type="button" data-testid="assistant-minuteur" onClick={annuler} className="mt-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[12px] font-medium text-amber-800">Annuler ({reste} s)</button>
+}
+
+/** Idée 244 : la photo d'un agent dans un choix entre deux noms identiques. */
+function ChoixPhoto({ chemin, nom }: { chemin?: string | null; nom: string }) {
+  const { data } = usePhotoProfil(chemin)
+  return <MiniPhoto url={data} nom={nom} taille={28} />
 }

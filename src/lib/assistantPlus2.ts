@@ -1005,6 +1005,19 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
       return { texte: `FAQ de l’équipe (${l.length}) :`, lignes: l.map((x) => `${x.contenu.question} ? → ${x.contenu.reponse}`) }
     }
 
+    /* ── 319. Les mémos de l'équipe ── */
+    case 319: {
+      if (i.quoi !== 'voir') {
+        if (!env.admin) return adminSeul
+        const err = await partageEcrire(env, 'memo', { texte: i.texte })
+        return err ? { texte: `Je n’ai pas pu l’épingler : ${err.message}` } : { texte: `Mémo épinglé en haut de l’assistant pour toute l’équipe : « ${i.texte} »` }
+      }
+      const { data } = await supabase.from('assistant_partage').select('contenu, cree_le').eq('company_id', env.companyId).eq('genre', 'memo').order('cree_le', { ascending: false }).limit(10)
+      const l = (data ?? []) as { contenu: { texte?: string }; cree_le: string }[]
+      if (!l.length) return { texte: 'Aucun mémo. Un administrateur écrit « Mémo : … ».' }
+      return { texte: `Mémos de l’équipe (${l.length}) :`, lignes: l.map((x) => `${formatDateFr(x.cree_le.slice(0, 10))} : ${x.contenu.texte ?? ''}`) }
+    }
+
     /* ── 213 / 245. Surveiller un agent ── */
     case 213: return unAgent(env, i.agent, async (ag) => {
       const l = (env.prefs.surveilles ?? []).filter((x) => x.id !== ag.id)
