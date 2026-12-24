@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { usePeutPointer } from '../lib/queries'
 import { useOption } from '../lib/options'
 import { EVENEMENT_VISITE } from '../components/AidesEcran'
+import ChangerMotDePasse from '../components/ChangerMotDePasse'
 import {
   rangerSelonOrdre, useReglages,
   type Densite, type Langue, type Taille, type Theme,
@@ -252,6 +253,9 @@ export default function ReglagesPage({ dansParametres }: { dansParametres?: bool
             Réinitialiser l’ordre par défaut
           </button>
         </div>
+
+        {/* CHANGER SON MOT DE PASSE (option, liste 4). Éteinte, rien. */}
+        <ChangerMotDePasse />
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <p className="mb-2 text-sm font-semibold text-slate-900">Tout remettre à zéro</p>

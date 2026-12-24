@@ -8,6 +8,7 @@ import { estAdministrateur } from '../lib/roles'
 import { formatDateFr } from '../lib/dates'
 import { EmptyState, ErrorNote, Spinner } from '../components/ui'
 import { TYPES_NOTE, typeNoteDe } from '../lib/typesNote'
+import { useOption } from '../lib/options'
 
 /**
  * LES NOTES.
@@ -85,6 +86,21 @@ export default function NotesPage() {
       return data as { auteur: string; nom: string | null; combien: number }[]
     },
   })
+
+  /* RAPPEL SUR UNE NOTE (option, liste 4) : ses notes datées, à part,
+     pour ne pas toucher à la lecture des notes. */
+  const optRappel = useOption('opt_rappel_note')
+  const rappels = useQuery({
+    queryKey: ['mes-rappels-notes'],
+    enabled: optRappel,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('mes_rappels_notes')
+      if (error) return new Map<string, string>()
+      return new Map(((data ?? []) as { id: string; rappel_le: string }[]).map((r) => [r.id, r.rappel_le]))
+    },
+  })
+  const rappelDe = (id: string) => (optRappel ? rappels.data?.get(id) : undefined) ?? null
 
   const supprimer = useMutation({
     mutationFn: async (id: string) => {
@@ -220,6 +236,11 @@ export default function NotesPage() {
                     {t?.motDate ?? mots('motLe')} {formatDateFr(n.date_effet)}
                   </span>
                 )}
+                {rappelDe(n.id) && (
+                  <span className="block font-medium text-violet-700">
+                    {mots('rappelLe')} {formatDateFr(rappelDe(n.id))}
+                  </span>
+                )}
                 <span className="block">
                   {mots('noteLe')} {formatDateFr(n.cree_le.slice(0, 10))}
                   {n.modifie_le && ` · ${mots('modifiee')}`}
@@ -278,10 +299,12 @@ export default function NotesPage() {
         <FormulaireNote
           note={enEdition === 'nouvelle' ? null : enEdition}
           companyId={companyId}
+          rappel={optRappel ? (enEdition === 'nouvelle' ? '' : (rappelDe(enEdition.id) ?? '')) : null}
           onClose={() => setEnEdition(null)}
           onEnregistre={() => {
             qc.invalidateQueries({ queryKey: ['notes'] })
             qc.invalidateQueries({ queryKey: ['auteurs-notes'] })
+            qc.invalidateQueries({ queryKey: ['mes-rappels-notes'] })
             setEnEdition(null)
           }}
         />
@@ -309,10 +332,12 @@ function Legalisation({ faite, quoi }: { faite: boolean; quoi: string }) {
 }
 
 function FormulaireNote({
-  note, companyId, onClose, onEnregistre,
+  note, companyId, rappel, onClose, onEnregistre,
 }: {
   note: Note | null
   companyId: string | undefined
+  /** La date de rappel (option) ; null quand l'option est éteinte. */
+  rappel: string | null
   onClose: () => void
   onEnregistre: () => void
 }) {
@@ -332,6 +357,7 @@ function FormulaireNote({
   const [solde, setSolde] = useState(note?.solde_legalise ?? false)
   const [demissionLeg, setDemissionLeg] = useState(note?.demission_legalisee ?? false)
   const [dateEffet, setDateEffet] = useState(note?.date_effet ?? '')
+  const [rappelLe, setRappelLe] = useState(rappel ?? '')
 
   const t = typeNoteDe(type)
 
@@ -384,7 +410,7 @@ function FormulaireNote({
       }
       // « emp:<id> » ou « rem:<id> » : la réponse porte sa provenance.
       const [quoi, id] = tenuPar ? tenuPar.split(':') : ['', '']
-      const { error } = await supabase.rpc('enregistrer_note', {
+      const { data: idNote, error } = await supabase.rpc('enregistrer_note', {
         p_id: note?.id ?? null,
         p_titre: titre,
         p_texte: texte,
@@ -398,6 +424,10 @@ function FormulaireNote({
         p_date_effet: t?.date ? (dateEffet || null) : null,
       })
       if (error) throw error
+      if (rappel !== null && rappelLe !== rappel && idNote) {
+        const { error: e2 } = await supabase.rpc('poser_rappel_note', { p_id: idNote, p_jour: rappelLe || null })
+        if (e2) throw e2
+      }
     },
     onSuccess: onEnregistre,
   })
@@ -520,6 +550,15 @@ function FormulaireNote({
           placeholder={t ? 'Ce que la ligne ne dit pas déjà…' : ''}
           className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
+
+        {rappel !== null && (!note || note.est_la_mienne) && (
+          <>
+            <label className="mt-3 mb-1 block text-sm font-medium text-slate-700">{mots('meRappeler')}</label>
+            <input type="date" value={rappelLe} onChange={(e) => setRappelLe(e.target.value)}
+                   data-testid="rappel-note"
+                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </>
+        )}
 
         {enregistrer.error && (
           <div className="mt-3">

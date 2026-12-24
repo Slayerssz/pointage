@@ -9,6 +9,7 @@ import { useParamUrl } from '../../lib/urlEtat'
 import { COULEUR_STATUT, LIBELLE_STATUT, useAujourdhui, type StatutFiche } from '../../lib/superviseur'
 import { EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import { TYPES_GARDE } from '../../lib/gardes'
+import { confirmer } from '../../components/Confirmation'
 
 /**
  * LES FICHES DES SUPERVISEURS — CE QUE LE BUREAU VÉRIFIE.
@@ -155,6 +156,27 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
     onSuccess: rafraichir,
   })
 
+  /* VALIDER LES CONFORMES D'UN COUP (option, liste 4). Conforme : soumise,
+     chaque agent pointé, et pas remplie loin du site. Chacune passe par
+     la même validation qu'un clic sur « Valider la fiche ». */
+  const optConformes = useOption('opt_valider_conformes')
+  const conformes = (fiches.data ?? []).filter((f) => f.statut === 'soumise'
+    && f.agents > 0 && f.pointes >= f.agents
+    && !positions.data?.get(`${f.site_id}|${String(f.jour).slice(0, 10)}`)?.loin)
+  const validerConformes = useMutation({
+    mutationFn: async () => {
+      const liste = conformes
+      if (!await confirmer(
+        `${liste.length} fiche(s) complète(s), remplie(s) sur place, deviendront le pointage officiel.`,
+        { titre: 'Valider les fiches conformes', ok: 'Valider' })) return
+      for (const f of liste) {
+        const { error } = await supabase.rpc('fiche_verifier', { p_fiche: f.fiche_id })
+        if (error) throw error
+      }
+    },
+    onSettled: rafraichir,
+  })
+
   return (
     <div className={dansSection ? '' : 'mx-auto max-w-4xl'}>
 {!dansSection && (
@@ -229,6 +251,21 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
 
       {agir.error && (
         <div className="mb-3"><ErrorNote>{messageErreur(agir.error as Error)}</ErrorNote></div>
+      )}
+      {optConformes && vue === 'file' && conformes.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+          <span className="min-w-0 flex-1 text-sm text-emerald-900">
+            {conformes.length} fiche(s) n’ont rien à corriger : complètes et remplies sur place.
+          </span>
+          <button type="button" data-testid="valider-conformes"
+            onClick={() => validerConformes.mutate()} disabled={validerConformes.isPending || agir.isPending}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            {validerConformes.isPending ? 'Validation…' : `Valider les ${conformes.length} fiches conformes`}
+          </button>
+        </div>
+      )}
+      {validerConformes.error && (
+        <div className="mb-3"><ErrorNote>{messageErreur(validerConformes.error as Error)}</ErrorNote></div>
       )}
 
       {vue === 'manquantes' ? (

@@ -14,6 +14,7 @@ import { ErrorNote, Spinner } from '../../components/ui'
 import { usePhotoProfil } from '../../lib/documents'
 import PhotoAgrandie from '../../components/PhotoAgrandie'
 import { useOption } from '../../lib/options'
+import { confirmer } from '../../components/Confirmation'
 import { useAuth } from '../../contexts/AuthContext'
 import AgentsLibres from '../../components/AgentsLibres'
 import {
@@ -102,6 +103,13 @@ export default function FicheDuJour() {
   const optionHorsLigne = useOption('opt_pointage_hors_ligne')
   const optionPosition = useOption('opt_pointage_position')
   const optionRemplacement = useOption('opt_remplacement_absent')
+  // LA QUATRIÈME LISTE (BLOC 132) — chacune éteinte, rien ne change.
+  const optNonPointesHaut = useOption('opt_non_pointes_haut')
+  const optRecap = useOption('opt_recap_envoi')
+  const optVibration = useOption('opt_vibration_envoi')
+  const optRecherche = useOption('opt_recherche_fiche_jour')
+  const optBrouillon = useOption('opt_brouillon_telephone')
+  const optDernierSite = useOption('opt_dernier_site')
   const { data: jourServeur, error: erreurJour } = useAujourdhui()
   /* SANS RÉSEAU, LE JOUR SE CALCULE SUR LE TÉLÉPHONE — à l'heure de
      Casablanca, comme le serveur l'aurait dit. */
@@ -124,7 +132,22 @@ export default function FicheDuJour() {
   })
   const [recherche, setRecherche] = useState('')
   const [plus, setPlus] = useState<string | null>(null)
+  /* LA REMARQUE EN COURS (option « Brouillon gardé ») : ce qu'on tapait
+     revient si l'appli s'est fermée avant « OK ». */
+  const cleRemarque = `remarque-en-cours:${compte}:${siteId}:${jour}`
+  const remarqueGardee = (() => {
+    if (!optBrouillon) return null
+    try { return JSON.parse(localStorage.getItem(cleRemarque) ?? 'null') as { employee: string; texte: string } | null }
+    catch { return null }
+  })()
   const [remarqueDe, setRemarqueDe] = useState<string | null>(null)
+  useEffect(() => {
+    if (remarqueGardee && remarqueDe === null) setRemarqueDe(remarqueGardee.employee)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [optBrouillon, cleRemarque])
+  useEffect(() => {
+    if (optDernierSite && siteId && compte) localStorage.setItem(`dernier-site:${compte}`, siteId)
+  }, [optDernierSite, siteId, compte])
   const [demandeDe, setDemandeDe] = useState<string | null>(null)
   const [salaireDe, setSalaireDe] = useState<string | null>(null)
   const [remplaceDe, setRemplaceDe] = useState<string | null>(null)
@@ -132,10 +155,20 @@ export default function FicheDuJour() {
   /* LA FICHE GARDÉE SUR LE TÉLÉPHONE (option hors ligne) : la dernière
      lue avec du réseau. Le réseau tombe, elle reste à l'écran. */
   const cleCache = `fiche-hors-ligne:${compte}:${siteId}:${jour}`
+  const garderCopie = optionHorsLigne || optBrouillon
   const fiche = useQuery({
     queryKey: ['fiche-du-jour', siteId, jour],
     enabled: Boolean(siteId && jour),
     retry: optionHorsLigne ? 0 : undefined,
+    /* LE BROUILLON GARDÉ (option) : l'appli rouverte montre aussitôt la
+       fiche telle qu'on l'avait laissée, le temps que le serveur réponde. */
+    placeholderData: () => {
+      if (!optBrouillon) return undefined
+      try {
+        const garde = localStorage.getItem(cleCache)
+        return garde ? (JSON.parse(garde) as LigneFiche[]) : undefined
+      } catch { return undefined }
+    },
     queryFn: async (): Promise<LigneFiche[]> => {
       const { data, error } = await supabase.rpc('fiche_du_jour', {
         p_site: siteId, p_jour: jour,
@@ -147,7 +180,7 @@ export default function FicheDuJour() {
         }
         throw error
       }
-      if (optionHorsLigne) {
+      if (garderCopie) {
         try { localStorage.setItem(cleCache, JSON.stringify(data ?? [])) } catch { /* plein */ }
       }
       return (data ?? []) as LigneFiche[]
@@ -318,6 +351,8 @@ export default function FicheDuJour() {
       if (error) throw error
     },
     onSuccess: () => {
+      // VIBRATION À L'ENVOI (option) : la fiche est bien partie.
+      if (optVibration) navigator.vibrate?.(200)
       qc.invalidateQueries({ queryKey: ['fiche-du-jour', siteId, jour] })
       qc.invalidateQueries({ queryKey: ['superviseur-etat-fiches'] })
     },
@@ -424,9 +459,18 @@ export default function FicheDuJour() {
   })
 
   const q = recherche.trim().toLowerCase()
-  const visibles = useMemo(() => lignes.filter((l) =>
-    !q || l.nom_prenom.toLowerCase().includes(q)
-    || String(l.matricule ?? '').includes(q)), [lignes, q])
+  const visibles = useMemo(() => {
+    /* RECHERCHE (option) : sans accents, chaque mot où qu'il soit. */
+    const net = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    const mots = net(q).split(/\s+/).filter(Boolean)
+    const trouvees = lignes.filter((l) => !q || (optRecherche
+      ? mots.every((m) => net(`${l.nom_prenom} ${l.matricule ?? ''}`).includes(m))
+      : l.nom_prenom.toLowerCase().includes(q) || String(l.matricule ?? '').includes(q)))
+    // PAS ENCORE POINTÉS EN HAUT (option) : l'ordre de chacun est gardé.
+    return optNonPointesHaut
+      ? [...trouvees].sort((a, b) => Number(Boolean(a.type_garde)) - Number(Boolean(b.type_garde)))
+      : trouvees
+  }, [lignes, q, optRecherche, optNonPointesHaut])
 
   const peut = (cle: string) => permissions?.[cle] !== false
 
@@ -481,6 +525,26 @@ export default function FicheDuJour() {
         ))}
       </div>
 
+      {optRecherche ? (
+        <div className="mb-3">
+          <div className="relative">
+            <input
+              type="search"
+              value={recherche}
+              onChange={(e) => setRecherche(e.target.value)}
+              placeholder={t('chercherAgent')}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 pe-11 text-base"
+            />
+            {recherche && (
+              <button type="button" onClick={() => setRecherche('')} aria-label={t('effacerRecherche')}
+                className="absolute inset-y-0 end-0 w-11 text-xl text-slate-400">×</button>
+            )}
+          </div>
+          {q && visibles.length === 0 && lignes.length > 0 && (
+            <p className="mt-2 text-sm text-slate-500">{t('aucunAgentTrouve')}</p>
+          )}
+        </div>
+      ) : (
       <input
         type="search"
         value={recherche}
@@ -488,6 +552,7 @@ export default function FicheDuJour() {
         placeholder={t('chercherAgent')}
         className="mb-3 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base"
       />
+      )}
 
       {/* BLOC 104 — ce qui attend le réseau, ce que le serveur a refusé,
           et la position. Rien de tout cela sans l'option. */}
@@ -660,13 +725,17 @@ export default function FicheDuJour() {
                       employee: l.employee_id, type: l.type_garde!,
                       remarque: String(v ?? ''),
                     })
+                    if (optBrouillon) localStorage.removeItem(cleRemarque)
                     setRemarqueDe(null)
                   }}
                 >
                   <input
                     name="texte"
                     autoFocus
-                    defaultValue={l.remarque ?? ''}
+                    onChange={optBrouillon ? (e) => localStorage.setItem(cleRemarque,
+                      JSON.stringify({ employee: l.employee_id, texte: e.target.value })) : undefined}
+                    defaultValue={remarqueGardee?.employee === l.employee_id
+                      ? remarqueGardee.texte : (l.remarque ?? '')}
                     placeholder="Arrivé en retard, parti à 16 h…"
                     className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-sm"
                   />
@@ -866,6 +935,26 @@ export default function FicheDuJour() {
             )}
             <button
               onClick={() => {
+                /* LE RÉCAP AVANT ENVOI (option) : les chiffres en grand,
+                   dans la langue du superviseur. */
+                if (optRecap) {
+                  void confirmer(t('plusModifiable'), {
+                    titre: t('envoyerFicheQ'), ok: t('envoyer'), arabe: t.rtl,
+                    contenu: (
+                      <div className="mb-3 grid grid-cols-2 gap-2 text-center" data-testid="recap-envoi">
+                        <span className="rounded-xl bg-emerald-50 py-3">
+                          <span className="block text-3xl font-bold tabular-nums text-emerald-700">{presents}</span>
+                          <span className="text-xs text-emerald-800">{t('presents')}</span>
+                        </span>
+                        <span className="rounded-xl bg-red-50 py-3">
+                          <span className="block text-3xl font-bold tabular-nums text-red-700">{absents}</span>
+                          <span className="text-xs text-red-800">{t('absents')}</span>
+                        </span>
+                      </div>
+                    ),
+                  }).then((oui) => { if (oui) soumettre.mutate() })
+                  return
+                }
                 if (window.confirm(
                   `Soumettre la fiche : ${presents} présent(s), ${absents} absent(s).\n\n`
                   + 'Vous ne pourrez plus la modifier, sauf si le bureau vous la retourne.',

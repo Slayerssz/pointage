@@ -1,10 +1,12 @@
 import { useMots } from '../../lib/langue'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useOption } from '../../lib/options'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import {
-  COULEUR_STATUT, useAujourdhui, useMesSites,
+  COULEUR_STATUT, heureEnvoi, useAujourdhui, useMesSites,
   type StatutFiche,
 } from '../../lib/superviseur'
 import { formatDateFr } from '../../lib/dates'
@@ -26,6 +28,24 @@ export default function AccueilSuperviseur() {
   const { profile } = useAuth()
   const { data: jour } = useAujourdhui()
   const sites = useMesSites()
+  // LA QUATRIÈME LISTE (BLOC 132) — chacune éteinte, rien ne change.
+  const optVert = useOption('opt_sites_faits_vert')
+  const optHeure = useOption('opt_heure_envoi')
+  const optRenvoyee = useOption('opt_fiche_renvoyee_haut')
+  const optDernier = useOption('opt_dernier_site')
+  const optReponse = useOption('opt_reponse_visible')
+  const naviguer = useNavigate()
+
+  /* LE DERNIER SITE : à l'ouverture de l'appli (une fois par session),
+     on retourne directement sur la fiche qu'il pointait. */
+  useEffect(() => {
+    if (!optDernier || !sites.data || sessionStorage.getItem('dernier-site-vu')) return
+    sessionStorage.setItem('dernier-site-vu', 'oui')
+    const dernier = localStorage.getItem(`dernier-site:${profile?.user_id ?? ''}`)
+    if (dernier && sites.data.some((s) => s.site_id === dernier)) {
+      naviguer(`/superviseur/fiche/${dernier}`)
+    }
+  }, [optDernier, sites.data, profile?.user_id, naviguer])
 
   const etats = useQuery({
     queryKey: ['superviseur-etat-fiches', jour, (sites.data ?? []).map((s) => s.site_id).join(',')],
@@ -35,14 +55,15 @@ export default function AccueilSuperviseur() {
       const ids = (sites.data ?? []).map((s) => s.site_id)
       const { data, error } = await supabase
         .from('fiches_presence')
-        .select('site_id, statut, motif_retour')
+        .select('site_id, statut, motif_retour, soumise_le')
         .in('site_id', ids)
         .eq('jour', jour!)
       if (error) throw error
-      const m = new Map<string, { statut: StatutFiche; motif_retour: string | null }>()
+      const m = new Map<string, {
+        statut: StatutFiche; motif_retour: string | null; soumise_le: string | null }>()
       for (const f of (data ?? []) as {
-        site_id: string; statut: StatutFiche; motif_retour: string | null
-      }[]) m.set(f.site_id, { statut: f.statut, motif_retour: f.motif_retour })
+        site_id: string; statut: StatutFiche; motif_retour: string | null; soumise_le: string | null
+      }[]) m.set(f.site_id, { statut: f.statut, motif_retour: f.motif_retour, soumise_le: f.soumise_le })
       return m
     },
   })
@@ -81,12 +102,20 @@ export default function AccueilSuperviseur() {
         <EmptyState>{t('aucunSite')}</EmptyState>
       )}
 
+      {optReponse && <ReponsesNouvelles />}
+
       <ul className="space-y-3">
-        {(sites.data ?? []).map((s) => {
+        {[...(sites.data ?? [])]
+          // FICHE RENVOYÉE EN AVANT : c'est elle qu'il doit corriger maintenant.
+          .sort((a, b) => !optRenvoyee ? 0
+            : Number(etats.data?.get(b.site_id)?.statut === 'retournee')
+              - Number(etats.data?.get(a.site_id)?.statut === 'retournee'))
+          .map((s) => {
           const etat = etats.data?.get(s.site_id)
           const statut: StatutFiche = etat?.statut ?? 'non_commencee'
           const faits = pointes.data?.get(s.site_id) ?? 0
           const reste = Math.max(0, s.agents - faits)
+          const parti = statut === 'soumise' || statut === 'verifiee'
           return (
             <li key={s.site_id}>
               <Link
@@ -95,7 +124,9 @@ export default function AccueilSuperviseur() {
                    « /superviseur/accueil/fiche/… », qui n'existe pas —
                    on retombait sur l'accueil sans rien comprendre. */
                 to={`/superviseur/fiche/${s.site_id}`}
-                className="block rounded-2xl border border-slate-200 bg-white p-4 active:border-emerald-400"
+                className={`block rounded-2xl border p-4 active:border-emerald-400 ${
+                  !optVert ? 'border-slate-200 bg-white'
+                    : parti ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-slate-100'}`}
               >
                 <div className="flex items-start gap-3">
                   <span className="min-w-0 flex-1">
@@ -129,16 +160,77 @@ export default function AccueilSuperviseur() {
 
                 {/* Une fiche retournée : le motif saute aux yeux, parce
                     que c'est ce qu'il doit corriger maintenant. */}
-                {statut === 'retournee' && etat?.motif_retour && (
+                {statut === 'retournee' && etat?.motif_retour && (optRenvoyee ? (
+                  <p className="mt-2 rounded-lg border border-red-300 bg-red-50 p-2 text-sm font-semibold text-red-700">
+                    {t('retourneeMotif')} : {etat.motif_retour}
+                  </p>
+                ) : (
                   <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-900">
                     Retournée : {etat.motif_retour}
                   </p>
+                ))}
+                {optHeure && parti && etat?.soumise_le && (
+                  <p className="mt-2 text-xs text-slate-500">{t('envoyeeA')} {heureEnvoi(etat.soumise_le)}</p>
                 )}
               </Link>
             </li>
           )
         })}
       </ul>
+    </div>
+  )
+}
+
+interface Demande { id: string; genre: 'conge' | 'avance'; agent: string; statut: string; motif_decision: string | null }
+
+/**
+ * LA RÉPONSE DU BUREAU, SANS ALLER LA CHERCHER (option, liste 4).
+ * Ses demandes de congé ou d'avance tranchées depuis sa dernière visite :
+ * un bandeau vert ou rouge, et « Compris » le range. La première fois,
+ * les réponses déjà connues comptent comme vues.
+ */
+function ReponsesNouvelles() {
+  const t = useMots()
+  const { profile } = useAuth()
+  const cle = `reponses-vues:${profile?.user_id ?? ''}`
+  const [vues, setVues] = useState<Record<string, string> | null>(() => {
+    try { return JSON.parse(localStorage.getItem(cle) ?? 'null') } catch { return null }
+  })
+  const demandes = useQuery({
+    queryKey: ['mes-demandes-conge-avance'],
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('mes_demandes_conge_avance')
+      if (error) return [] as Demande[]
+      return (data ?? []) as Demande[]
+    },
+  })
+  const tranchees = (demandes.data ?? []).filter((d) => d.statut !== 'en_attente')
+  const ranger = () => {
+    const v = Object.fromEntries(tranchees.map((d) => [d.id, d.statut]))
+    localStorage.setItem(cle, JSON.stringify(v))
+    setVues(v)
+  }
+  useEffect(() => { if (demandes.data && vues === null) ranger() })
+  const nouvelles = vues === null ? [] : tranchees.filter((d) => vues[d.id] !== d.statut)
+  if (nouvelles.length === 0) return null
+  return (
+    <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-3" data-testid="reponses-nouvelles">
+      <p className="mb-2 text-sm font-semibold text-slate-900">{t('reponseBureau')}</p>
+      <ul className="space-y-1.5">
+        {nouvelles.slice(0, 5).map((d) => (
+          <li key={d.id} className={`rounded-lg px-3 py-2 text-sm ${
+            d.statut === 'refusee' ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800'}`}>
+            <strong>{t(d.genre === 'conge' ? 'demandeConge' : 'demandeAvance')}</strong> · {d.agent} :{' '}
+            {t('st_' + d.statut)}
+            {d.motif_decision && <span className="block text-xs">{d.motif_decision}</span>}
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={ranger}
+        className="mt-2 min-h-10 w-full rounded-xl bg-slate-900 text-sm font-semibold text-white">
+        {t('compris')}
+      </button>
     </div>
   )
 }

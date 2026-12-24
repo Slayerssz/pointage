@@ -135,7 +135,8 @@ export default function SortiesPage({ dansSortie = false }: { dansSortie?: boole
   })
 
   const { data: sorties } = useSorties(companyId)
-  const [choisi, setChoisi] = useState<string>('')
+  // « ?agent=… » (clic droit dans Employés, liste 4) : l'employé est déjà choisi.
+  const [choisi, setChoisi] = useState<string>(() => new URLSearchParams(window.location.search).get('agent') ?? '')
 
   const enCours = (sorties ?? []).filter((s) => !s.valide)
   const validees = (sorties ?? []).filter((s) => s.valide)

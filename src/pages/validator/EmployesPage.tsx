@@ -21,7 +21,7 @@ import { ListeCinPrint, RapportACorrigerPrint } from '../../components/RapportsE
 import ChoixVille from '../../components/ChoixVille'
 import SimulateurPaie from '../../components/SimulateurPaie'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import {
@@ -42,6 +42,7 @@ import ChoixFiche from '../../components/ChoixFiche'
 import DemanderDateSortie from '../../components/DemanderDateSortie'
 import type { Piece } from '../../lib/pieces'
 import ApercuEmploye from '../../components/ApercuEmploye'
+import FlechesAgent from '../../components/FlechesAgent'
 import ListeSimplifieeDialogue from '../../components/ListeSimplifieeDialogue'
 import ChoixImpression from '../../components/ChoixImpression'
 import ListePrint from '../../components/ListePrint'
@@ -326,6 +327,35 @@ export default function EmployesPage() {
     if (contratFilter === 'sans') return !c
     return c?.statut === contratFilter
   })
+
+  /* LA QUATRIÈME LISTE (BLOC 132) — chacune éteinte, rien ne change. */
+  const optAgentSuivant = useOption('opt_agent_suivant')
+  const optClicDroit = useOption('opt_clic_droit_agent')
+  const optNouveau = useOption('opt_etiquette_nouveau')
+  const naviguer = useNavigate()
+  const [menuAgent, setMenuAgent] = useState<{ emp: Employee; x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!menuAgent) return
+    const fermer = () => setMenuAgent(null)
+    window.addEventListener('click', fermer)
+    window.addEventListener('scroll', fermer, true)
+    return () => { window.removeEventListener('click', fermer); window.removeEventListener('scroll', fermer, true) }
+  }, [menuAgent])
+  /** L'agent d'à côté dans la liste affichée (flèches de la fiche). */
+  const voisin = (emp: Employee | null, pas: number) => {
+    const i = emp ? lignes.findIndex((e) => e.id === emp.id) : -1
+    return i >= 0 ? lignes[i + pas] : undefined
+  }
+  const aller = (emp: Employee | null, pas: number, poser: (e: Employee) => void) => {
+    const v = voisin(emp, pas)
+    return v ? () => poser(v) : undefined
+  }
+  /** Embauché depuis moins de 30 jours. */
+  const estNouveau = (emp: Employee) => {
+    if (!emp.date_embauche || !emp.actif) return false
+    const jours = (Date.now() - new Date(`${emp.date_embauche}T00:00:00`).getTime()) / 86_400_000
+    return jours >= 0 && jours < 30
+  }
 
   /** Liste du personnel : tous les employés correspondant aux filtres
    *  actuels, et pas seulement ceux de la page affichée. */
@@ -764,6 +794,10 @@ export default function EmployesPage() {
                   <tr
                     key={emp.id}
                     onClick={() => setApercu(emp)}
+                    onContextMenu={optClicDroit ? (ev) => {
+                      ev.preventDefault()
+                      setMenuAgent({ emp, x: ev.clientX, y: ev.clientY })
+                    } : undefined}
                     title="Voir toutes ses informations"
                     className={`cursor-pointer transition hover:brightness-[0.97] ${
                       isGone
@@ -809,6 +843,9 @@ export default function EmployesPage() {
                             <p className="truncate text-xs text-slate-500">{emp.qualification}</p>
                           )}
                           <div className="mt-1 flex flex-wrap gap-1">
+                            {optNouveau && estNouveau(emp) && (
+                              <Chip tone="green" title={`Embauché le ${formatDateFr(emp.date_embauche)}`}>Nouveau</Chip>
+                            )}
                             {isGone && (
                               <Chip tone="slate" title={emp.date_sortie ? `Sorti le ${formatDateFr(emp.date_sortie)}` : 'Sorti'}>
                                 Sorti{emp.date_sortie ? ` — ${formatDateFr(emp.date_sortie)}` : ''}
@@ -965,9 +1002,38 @@ export default function EmployesPage() {
 
       <Pagination page={page} pageCount={pageCount} onPage={setPage} />
 
+      {/* CLIC DROIT SUR UN AGENT (option) : les gestes de la ligne, sans viser un bouton. */}
+      {menuAgent && (
+        <ul role="menu" data-testid="menu-agent"
+            className="fixed z-[60] w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-xl"
+            style={{ left: Math.min(menuAgent.x, window.innerWidth - 232), top: Math.min(menuAgent.y, window.innerHeight - 220) }}>
+          <li className="truncate border-b border-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-500">
+            {menuAgent.emp.nom_prenom}
+          </li>
+          {([
+            ['Ouvrir la fiche', () => setApercu(menuAgent.emp)],
+            ['Modifier', () => setEditing(menuAgent.emp)],
+            ['Imprimer la fiche', () => setFicheAChoisir([menuAgent.emp])],
+            ['Préparer une sortie', () => naviguer(`/c/${companyId}/sortie?vue=sorties&agent=${menuAgent.emp.id}`)],
+            ['Document RH', () => naviguer(`/c/${companyId}/documents?agent=${menuAgent.emp.id}`)],
+          ] as const).map(([libelle, agir]) => (
+            <li key={libelle}>
+              <button type="button" role="menuitem" onClick={() => { setMenuAgent(null); agir() }}
+                      className="block w-full px-3 py-1.5 text-left text-slate-700 hover:bg-slate-50">
+                {libelle}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
       {(editing || adding) && companyId && (
         <EmployeeFormModal
+          key={editing?.id ?? 'nouveau'}
           companyId={companyId}
+          fleches={optAgentSuivant && Boolean(editing)}
+          onPrecedent={aller(editing, -1, setEditing)}
+          onSuivant={aller(editing, 1, setEditing)}
           employee={editing}
           entreprise={editing ? entrepriseDe(editing) : (company?.name ?? '')}
           ficheSeule={estRH}
@@ -992,6 +1058,9 @@ export default function EmployesPage() {
           onFiche={() => { setFicheAChoisir([apercu]); setApercu(null) }}
           onModifier={() => { setEditing(apercu); setApercu(null) }}
           onClose={() => setApercu(null)}
+          fleches={optAgentSuivant}
+          onPrecedent={aller(apercu, -1, setApercu)}
+          onSuivant={aller(apercu, 1, setApercu)}
         />
       )}
 
@@ -1151,8 +1220,15 @@ function EmployeeFormModal({
   siteParDefaut,
   onImprimerContrat,
   onClose,
+  fleches,
+  onPrecedent,
+  onSuivant,
 }: {
   companyId: string
+  /** Agent précédent / suivant (option, liste 4). */
+  fleches?: boolean
+  onPrecedent?: () => void
+  onSuivant?: () => void
   employee: Employee | null
   entreprise: string
   /** Rôle « personnel » : la fiche seule, sans dossier ni suppression. */
@@ -1594,9 +1670,16 @@ function EmployeeFormModal({
         }`}
         onClick={(e) => e.stopPropagation()}
       >
+        {fleches ? (
+          <div className="mb-1 flex items-start justify-between gap-3">
+            <h2 className="text-lg font-semibold text-slate-900">{employee?.nom_prenom}</h2>
+            <FlechesAgent onPrecedent={onPrecedent} onSuivant={onSuivant} bloque={modifiee} />
+          </div>
+        ) : (
         <h2 className="mb-1 text-lg font-semibold text-slate-900">
           {employee ? `${employee.nom_prenom}` : 'Ajouter un employé'}
         </h2>
+        )}
         <p className="mb-4 text-sm text-slate-500">
           {employee
             ? 'Fiche, contrats, congés et dettes de cet employé.'

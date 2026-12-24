@@ -9,6 +9,7 @@ import { estSuperviseur } from './lib/superviseur'
 import { useReglages } from './lib/reglages'
 import { Spinner } from './components/ui'
 import GardeFou from './components/GardeFou'
+import HoteConfirmation from './components/Confirmation'
 import type { UserRole } from './lib/types'
 import { aLeDroit, estAdministrateur } from './lib/roles'
 
@@ -453,6 +454,8 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           </Suspense>
+          {/* Les confirmations au style du logiciel (option) : posé une fois. */}
+          <HoteConfirmation />
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>

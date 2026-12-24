@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MOIS_FR } from '../lib/dates'
+import { useOption } from '../lib/options'
 
 /**
  * CHOISIR LE MOIS SUR UN PETIT CALENDRIER (option « Calendrier pour
@@ -29,6 +30,9 @@ export default function CalendrierMois({
   children?: ReactNode
 }) {
   const [ouvert, setOuvert] = useState(false)
+  // MOIS EN COURS MIS EN AVANT (option, liste 4) : il se retrouve d'un coup d'œil.
+  const optMoisEnCours = useOption('opt_mois_en_cours')
+  const maintenant = new Date()
   const [an, setAn] = useState(annee)
   const boite = useRef<HTMLDivElement>(null)
 
@@ -92,17 +96,19 @@ export default function CalendrierMois({
             {MOIS_FR.map((nom, i) => {
               const m = i + 1
               const choisi = an === annee && m === mois
+              const enCours = optMoisEnCours && an === maintenant.getFullYear() && m === maintenant.getMonth() + 1
               return (
                 <button
                   key={nom}
                   type="button"
                   disabled={interdit(an, m)}
                   onClick={() => { onChange(an, m); setOuvert(false) }}
+                  title={enCours ? 'Mois en cours' : undefined}
                   className={`rounded-lg px-1 py-2 text-xs font-medium ${
                     choisi
                       ? 'bg-emerald-600 text-white'
                       : 'text-slate-700 hover:bg-emerald-50 disabled:text-slate-300 disabled:hover:bg-transparent'
-                  }`}
+                  }${enCours ? ' ring-2 ring-amber-400 font-bold' : ''}${enCours && !choisi ? ' bg-amber-50 text-amber-900' : ''}`}
                 >
                   {nom}
                 </button>

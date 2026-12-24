@@ -315,6 +315,33 @@ const MOTS: Record<string, [string, string]> = {
   enregistrerInventaire: ['Enregistrer l’inventaire', 'حفظ الجرد'],
   derniersInventaires: ['Derniers inventaires', 'آخر عمليات الجرد'],
   fait: ['Fait.', 'تم.'],
+
+  // ── La quatrième liste (BLOC 132) ──
+  contrasteFort: ['Contraste fort', 'تباين قوي'],
+  envoyerFicheQ: ['Envoyer la fiche ?', 'إرسال الورقة؟'],
+  plusModifiable: ['Vous ne pourrez plus la modifier, sauf si le bureau vous la retourne.',
+                   'لن تتمكن من تعديلها بعد ذلك، إلا إذا أعادها لك المكتب.'],
+  envoyer: ['Envoyer', 'إرسال'],
+  aucunAgentTrouve: ['Aucun agent ne correspond à cette recherche.', 'لا يوجد عون يطابق هذا البحث.'],
+  effacerRecherche: ['Effacer la recherche', 'مسح البحث'],
+  envoyeeA: ['Envoyée à', 'أُرسلت على الساعة'],
+  relacherActualiser: ['Relâchez pour actualiser', 'اترك للتحديث'],
+  tirerActualiser: ['Tirez pour actualiser', 'اسحب للتحديث'],
+  actualisation: ['Actualisation…', 'جارٍ التحديث…'],
+  reponseBureau: ['Réponse du bureau', 'جواب المكتب'],
+  annulerDemandeQ: ['Retirer cette demande ?', 'سحب هذا الطلب؟'],
+  motDePasseOublie: ['Mot de passe oublié ?', 'نسيت كلمة المرور؟'],
+  mdpOublieAide: ['Écrivez votre nom d’utilisateur : l’administrateur recevra la demande et vous donnera un nouveau mot de passe.',
+                  'اكتب اسم المستخدم: سيتلقى المدير الطلب ويمنحك كلمة مرور جديدة.'],
+  mdpDemandeEnvoyee: ['Demande envoyée. L’administrateur vous donnera un nouveau mot de passe.',
+                      'تم إرسال الطلب. سيمنحك المدير كلمة مرور جديدة.'],
+  changerMotDePasse: ['Changer mon mot de passe', 'تغيير كلمة المرور'],
+  nouveauMotDePasse: ['Nouveau mot de passe', 'كلمة المرور الجديدة'],
+  retaperMotDePasse: ['Retapez le nouveau mot de passe', 'أعد كتابة كلمة المرور الجديدة'],
+  mdpTropCourt: ['Au moins 8 caractères.', 'ثمانية أحرف على الأقل.'],
+  mdpDifferents: ['Les deux mots de passe ne sont pas identiques.', 'كلمتا المرور غير متطابقتين.'],
+  rappelLe: ['Rappel le', 'تذكير في'],
+  meRappeler: ['Me la rappeler le (facultatif)', 'ذكّرني بها في (اختياري)'],
 }
 
 /** Le mot, dans la langue demandée. */
@@ -371,6 +398,9 @@ export function poserLangueDuPoste(l: Langue) {
  *  jamais perdue.
  * ──────────────────────────────────────────────────────────────────── */
 const REFUS: [string, string][] = [
+  // BLOC 132 — mot de passe oublié, depuis l'écran de connexion.
+  ['Cette demande n’est pas ouverte.', 'هذا الطلب غير متاح.'],
+  ['Écrivez votre nom d’utilisateur.', 'اكتب اسم المستخدم.'],
   ['% agent(s) ne sont pas encore pointés.', '% عون(أعوان) لم يُسجَّلوا بعد.'],
   ['Action réservée au bureau et aux superviseurs.', 'إجراء خاص بالمكتب والمراقبين.'],
   ['Agent introuvable.', 'العون غير موجود.'],

@@ -5,6 +5,8 @@ import { supabase, supabaseConfigured, usernameToEmail } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { ErrorNote } from '../components/ui'
 import { useMotsDuPoste } from '../lib/langue'
+import { refusTraduit } from '../lib/mots'
+import { useQuery } from '@tanstack/react-query'
 
 export default function LoginPage() {
   const { session } = useAuth()
@@ -15,6 +17,25 @@ export default function LoginPage() {
   /* LA LANGUE VIENT DU POSTE, pas du compte : on ne sait pas encore
      qui entre. Le choix fait ici est gardé pour la fois suivante. */
   const t = useMotsDuPoste()
+  /* MOT DE PASSE OUBLIÉ (option, liste 4) : avant toute session, la base
+     dit seulement si l'option est allumée. */
+  const oublieOuvert = useQuery({
+    queryKey: ['mot-de-passe-oublie-ouvert'],
+    enabled: supabaseConfigured,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('mot_de_passe_oublie_ouvert')
+      return !error && data === true
+    },
+  })
+  const [oubli, setOubli] = useState<'ferme' | 'ouvert' | 'envoye'>('ferme')
+  const [oubliErreur, setOubliErreur] = useState<string | null>(null)
+  const demanderNouveau = async () => {
+    setOubliErreur(null)
+    const { error } = await supabase.rpc('demander_mot_de_passe', { p_identifiant: username })
+    if (error) setOubliErreur(refusTraduit(error.message, t.langue))
+    else setOubli('envoye')
+  }
 
   if (session) return <Navigate to="/" replace />
 
@@ -112,6 +133,23 @@ export default function LoginPage() {
           >
             {submitting ? t('connexionEnCours') : t('seConnecter')}
           </button>
+          {oublieOuvert.data && (oubli === 'ferme' ? (
+            <button type="button" onClick={() => setOubli('ouvert')}
+              className="block w-full text-center text-sm text-slate-500 underline decoration-dotted underline-offset-4 hover:text-slate-800">
+              {t('motDePasseOublie')}
+            </button>
+          ) : oubli === 'ouvert' ? (
+            <div className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600" data-testid="mot-de-passe-oublie">
+              <p>{t('mdpOublieAide')}</p>
+              {oubliErreur && <p className="mt-2 text-red-700">{oubliErreur}</p>}
+              <button type="button" disabled={!username.trim()} onClick={() => void demanderNouveau()}
+                className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-800 disabled:opacity-50">
+                {t('envoyerDemande')}
+              </button>
+            </div>
+          ) : (
+            <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{t('mdpDemandeEnvoyee')}</p>
+          ))}
         </form>
 
         {/* DEUX MOTS SOUS LE FORMULAIRE. Le superviseur qui ne lit pas

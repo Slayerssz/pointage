@@ -34,6 +34,8 @@ export default function ParametresProgramme() {
   // RANGÉS PAR CATÉGORIES (option, liste 2) : chaque option sous sa
   // famille, avec une recherche. Éteinte, l'écran est celui d'avant.
   const parCategories = useOption('opt_parametres_categories')
+  // TOUT ALLUMER PAR CATÉGORIE (option, liste 4) : un bouton par famille.
+  const toutParCategorie = useOption('opt_categorie_tout')
   const [cherche, setCherche] = useState('')
 
   const liste = useQuery({
@@ -59,6 +61,19 @@ export default function ParametresProgramme() {
     },
   })
 
+  const reglerGroupe = useMutation({
+    mutationFn: async ({ cles, valeur }: { cles: string[]; valeur: string }) => {
+      const { error } = await supabase.rpc('regler_programme_plusieurs', {
+        p_cles: cles, p_valeur: valeur,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['parametres-programme'] })
+      qc.invalidateQueries({ queryKey: CLE_OPTIONS })
+    },
+  })
+
   /* LES OPTIONS DE CONFORT (BLOC 104) À PART : douze interrupteurs,
      dans l'ordre où on les a décidées. Les réglages d'avant gardent
      leur place et leur forme. */
@@ -72,6 +87,9 @@ export default function ParametresProgramme() {
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
   const liste3 = ORDRE_LISTE_3
+    .map((cle) => toutes.find((r) => r.cle === cle))
+    .filter((r): r is Reglage => Boolean(r))
+  const liste4 = ORDRE_LISTE_4
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
   const assistant = [
@@ -131,6 +149,9 @@ export default function ParametresProgramme() {
       {liste.error && <ErrorNote>{messageErreur(liste.error as Error)}</ErrorNote>}
       {regler.error && (
         <div className="mb-3"><ErrorNote>{messageErreur(regler.error as Error)}</ErrorNote></div>
+      )}
+      {reglerGroupe.error && (
+        <div className="mb-3"><ErrorNote>{messageErreur(reglerGroupe.error as Error)}</ErrorNote></div>
       )}
 
       <ul className="space-y-5">
@@ -208,6 +229,23 @@ export default function ParametresProgramme() {
                     {`${groupe.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${
                       groupe.filter((r) => r.genre === 'oui_non').length}`}
                   </p>
+                  {toutParCategorie && (() => {
+                    // « Assistant ouvert à tous » et le rangement lui-même restent à la main.
+                    const cles = groupe.filter((r) => r.genre === 'oui_non' && !HORS_GROUPE.includes(r.cle))
+                      .map((r) => r.cle)
+                    if (cles.length === 0) return null
+                    return (
+                      <div className="mt-1.5 flex gap-2" data-testid="categorie-tout">
+                        {([['oui', 'Tout allumer'], ['non', 'Tout éteindre']] as const).map(([v, l]) => (
+                          <button key={v} type="button" disabled={reglerGroupe.isPending}
+                            onClick={() => reglerGroupe.mutate({ cles, valeur: v })}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                            {l}
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  })()}
                   {listeOptions(groupe)}
                 </div>
               )
@@ -271,6 +309,21 @@ export default function ParametresProgramme() {
         </div>
       )}
 
+      {/* ── LA QUATRIÈME LISTE (BLOC 132) ── */}
+      {liste4.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-base font-semibold text-slate-900">Nouvelles options (24 décembre 2026)</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            La quatrième liste d’idées. Chacune s’éteint ici si elle gêne : l’écran redevient
+            celui d’avant. Aucune ne change le pointage ni la paie.
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            {`${liste4.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${liste4.length}.`}
+          </p>
+          {listeOptions(liste4)}
+        </div>
+      )}
+
       {assistant.length > 0 && (
         <div className="mt-8">
           <h2 className="text-base font-semibold text-slate-900">L’assistant (23 décembre 2026)</h2>
@@ -296,27 +349,38 @@ const CATEGORIES: [string, string[]][] = [
   ['Affichage et menu', ['opt_nouveau_look', 'opt_chargement_moderne', 'opt_noms_menu',
     'opt_menu_categories', 'opt_parametres_categories', 'opt_nouveautes', 'opt_visite_guidee',
     'opt_arabe_complet', 'opt_fete_cloture', 'opt_aujourdhui', 'opt_ligne_colonne', 'opt_compteur',
-    'opt_graphiques_interactifs']],
+    'opt_graphiques_interactifs', 'opt_confirmations_style', 'opt_categorie_tout', 'opt_mois_en_cours',
+    'opt_changer_mot_de_passe', 'opt_mot_de_passe_oublie']],
   ['Pointage', ['opt_impression_periode', 'opt_pointage_position', 'opt_position_distance',
     'opt_remplacement_absent', 'opt_pointage_hors_ligne', 'opt_annuler_pointage',
-    'opt_calendrier_mois', 'opt_zoom_grille', 'opt_selection_cases', 'opt_fiches_sup_mois']],
+    'opt_calendrier_mois', 'opt_zoom_grille', 'opt_selection_cases', 'opt_fiches_sup_mois',
+    'opt_valider_conformes']],
+  ['Téléphone du superviseur', ['opt_non_pointes_haut', 'opt_contraste_soleil', 'opt_recap_envoi',
+    'opt_vibration_envoi', 'opt_recherche_fiche_jour', 'opt_brouillon_telephone', 'opt_dernier_site',
+    'opt_reponse_visible', 'opt_heure_envoi', 'opt_fiche_renvoyee_haut', 'opt_sites_faits_vert',
+    'opt_tirer_actualiser', 'opt_annuler_demande', 'opt_langue_geste']],
   ['Sites et annexes', ['opt_fin_marche', 'opt_sites_favoris', 'opt_deplacer_sites', 'opt_annexe_tous']],
   ['Paie', ['opt_resume_cloture', 'opt_sauvegarde_mois', 'opt_ecarts_paie', 'opt_masquer_montants',
-    'opt_paie_photos', 'opt_paie_colonnes']],
+    'opt_paie_photos', 'opt_paie_colonnes', 'opt_ligne_paie_surlignee']],
   ['Employés et remplaçants', ['opt_cin_validite', 'opt_fiche_historique', 'opt_brouillon_fiche',
     'opt_son_fiche', 'opt_photos_listes', 'opt_photo_deposer', 'opt_alerte_quitter',
     'opt_rapport_a_corriger', 'opt_liste_cin', 'opt_colonnes_largeur', 'opt_colonnes_choix',
-    'opt_remplacants_photos']],
+    'opt_remplacants_photos', 'opt_agent_suivant', 'opt_clic_droit_agent', 'opt_etiquette_nouveau',
+    'opt_modeles_rh_favoris', 'opt_dernier_document_rh']],
   ['Saisie et vérifications', ['opt_rib_verifie', 'opt_telephone_verifie', 'opt_cnss_verifie',
     'opt_cin_format', 'opt_noms_nettoyes', 'opt_dates_rapides', 'opt_entree_suivant',
     'opt_telephone_espace', 'opt_carte_survol', 'opt_champ_manquant']],
   ['Recherche et raccourcis', ['opt_recherche_rapide', 'opt_recherche_tolerante',
-    'opt_filtres_memorises', 'opt_ctrl_s', 'opt_echap_ferme']],
+    'opt_filtres_memorises', 'opt_ctrl_s', 'opt_echap_ferme', 'opt_f5_donnees']],
   ['Alertes, journal et données', ['opt_alertes', 'opt_journal_admin', 'opt_corbeille',
-    'opt_synchro_instantanee']],
+    'opt_synchro_instantanee', 'opt_notification_fiche', 'opt_rappel_note', 'opt_tout_lu']],
   ['Assistant', ['opt_assistant', 'opt_assistant_tous']],
   ['Autres', []],
 ]
+
+/** Ce que « Tout allumer » ne touche pas : l'assistant ouvert à tous (gardé
+    fermé tant qu'il n'est pas testé) et le rangement par catégories lui-même. */
+const HORS_GROUPE = ['opt_assistant_tous', 'opt_parametres_categories', 'opt_categorie_tout']
 
 /** La catégorie d'une option : les « opt_asst_ » vont avec l'assistant. */
 function categorieDe(cle: string): string {
@@ -364,6 +428,18 @@ const ORDRE_LISTE_3 = [
   'opt_fete_cloture',
   'opt_assistant',
   'opt_assistant_tous',
+]
+
+/** BLOC 132 — la quatrième liste, dans l'ordre de la liste d'AYOUB. */
+const ORDRE_LISTE_4 = [
+  'opt_non_pointes_haut', 'opt_contraste_soleil', 'opt_agent_suivant', 'opt_confirmations_style',
+  'opt_categorie_tout', 'opt_clic_droit_agent', 'opt_notification_fiche', 'opt_recap_envoi',
+  'opt_vibration_envoi', 'opt_recherche_fiche_jour', 'opt_etiquette_nouveau', 'opt_modeles_rh_favoris',
+  'opt_dernier_document_rh', 'opt_mot_de_passe_oublie', 'opt_mois_en_cours', 'opt_brouillon_telephone',
+  'opt_dernier_site', 'opt_reponse_visible', 'opt_ligne_paie_surlignee', 'opt_f5_donnees',
+  'opt_heure_envoi', 'opt_fiche_renvoyee_haut', 'opt_sites_faits_vert', 'opt_tirer_actualiser',
+  'opt_annuler_demande', 'opt_langue_geste', 'opt_valider_conformes', 'opt_changer_mot_de_passe',
+  'opt_rappel_note', 'opt_tout_lu',
 ]
 
 /** BLOC 122 — les 22 idées de l'assistant, dans l'ordre de la liste d'AYOUB. */
