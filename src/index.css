@@ -784,3 +784,6 @@ html[data-look='nouveau'] :is(button:disabled, [aria-disabled='true']) { cursor:
 .assistant-panneau-2[data-sombre] .text-slate-600, .assistant-panneau-2[data-sombre] .text-slate-500 { color: #94a3b8; }
 .assistant-panneau-2[data-sombre] .border-slate-200, .assistant-panneau-2[data-sombre] .border-slate-100 { border-color: #334155; }
 .assistant-panneau-2[data-sombre] input, .assistant-panneau-2[data-sombre] textarea { background: #1e293b; color: #e2e8f0; }
+.assistant-panneau-2[data-sombre] .bg-slate-100, .assistant-panneau-2[data-sombre] thead { background: #334155; color: #e2e8f0; }
+.assistant-panneau-2[data-sombre] .bg-emerald-50, .assistant-panneau-2[data-sombre] .bg-amber-50 { background: #1e3a2f; }
+.assistant-panneau-2[data-sombre] button.border, .assistant-panneau-2[data-sombre] .border-slate-300 { border-color: #475569; color: #cbd5e1; }

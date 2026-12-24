@@ -485,12 +485,19 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actives2])
   /* ── 121 / 122 / 174 / 270 : les autres écrans demandent à l'assistant. ── */
+  // La question part avec l'état du moment (et attend que l'assistant ait fini ce qu'il fait).
+  const demanderDepuisEcran = useRef<(d: { texte: string; plus2?: Plus2 }, essai?: number) => void>(() => {})
+  demanderDepuisEcran.current = (d, essai = 0) => {
+    // Fenêtre fermée : le point de l'ouverture passe d'abord, la réponse arrive ensuite en dernier.
+    if (!ouvert && essai === 0) { setOuvert(true); setTimeout(() => demanderDepuisEcran.current(d, 1), 2500); return }
+    setOuvert(true)
+    if ((occupe || !charge) && essai < 20) { setTimeout(() => demanderDepuisEcran.current(d, essai + 1), 400); return }
+    if (d.plus2) { ajouter('moi', { texte: d.texte }); void repondrePlus2(d.plus2, d.texte) } else void envoyer(d.texte)
+  }
   useEffect(() => {
     const demander = (ev: Event) => {
       const d = (ev as CustomEvent<{ texte: string; plus2?: Plus2 }>).detail
-      if (!d) return
-      setOuvert(true)
-      if (d.plus2) { ajouter('moi', { texte: d.texte }); void repondrePlus2(d.plus2, d.texte) } else void envoyer(d.texte)
+      if (d) demanderDepuisEcran.current(d)
     }
     window.addEventListener('assistant:demander', demander)
     if (b(270) && new URLSearchParams(location.search).get('assistant') === '1') setOuvert(true)
@@ -1677,7 +1684,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
       x.rtl = true
     }
     // 267 : rien trouvé — pourquoi, et une question plus large.
-    if (b(267) && question && !r.action && /^(Aucun|Aucune|Personne|Rien|Je ne trouve)/.test(r.texte) && !r.choix?.length) {
+    if (b(267) && question && !r.action && /^(Aucun|Aucune|Personne|Rien ne|Rien à|Rien trouvé|Je ne trouve)/.test(r.texte) && !r.choix?.length) {
       const large = question.replace(/\b(aujourd[’']?hui|hier|demain|ce mois|cette semaine)\b/gi, 'ce mois').replace(/\s+(à|a|sur|au)\s+[\p{L} ]+$/u, '')
       x.lignes = [...(x.lignes ?? []), 'Rien ne correspond à ces conditions (période, site ou nom). Essayez plus large :']
       x.choix = [{ libelle: large === question ? `${question} (ce mois)` : large, question: large === question ? `${question} ce mois` : large }]

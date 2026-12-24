@@ -176,6 +176,8 @@ export default function PointageMois({
   // LIGNE ET COLONNE SURLIGNÉES, AUJOURD'HUI MARQUÉ, CARTE AU SURVOL (options).
   const optLigneColonne = useOption('opt_ligne_colonne')
   const optAujourdhui = useOption('opt_aujourdhui')
+  // Idée 121 de l'assistant : le clic droit sur une case ouvre le même menu, avec « Demander à l'assistant ».
+  const optClicDroitCase = useOption('opt_asst_demander_selection')
   const optCarte = useOption('opt_carte_survol')
   const [colSurvol, setColSurvol] = useState<number | null>(null)
   const optTolerante = useOption('opt_recherche_tolerante')
@@ -891,6 +893,12 @@ export default function PointageMois({
                         onMouseDown={optSelection
                           ? (ev) => { if (ev.shiftKey) ev.preventDefault() }
                           : undefined}
+                        onContextMenu={optClicDroitCase && d <= today ? (ev) => {
+                          ev.preventDefault()
+                          setSelection({ ancre: { x: ev.clientX, y: ev.clientY }, employee: emp,
+                            site: annexesVues.find((a) => a.id === emp.site_id) ?? annexesVues[0],
+                            date: d, pointage: empDays?.get(d) ?? null })
+                        } : undefined}
                         title={ferieDe(d)}
                         className={`relative border-b border-slate-100 px-0.5 py-1 text-center ${
                           optLigneColonne ? 'group-hover:bg-sky-50' : 'group-hover:bg-slate-50'

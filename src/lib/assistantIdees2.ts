@@ -816,6 +816,9 @@ const DARIJA2_PHRASES: [RegExp, string][] = [
 
 /** La phrase en français si elle contenait de la darija connue ; null sinon. */
 export function darija2(texte: string): string | null {
+  // Un montant garde ses virgules : « ktb 2 345,50 b lhrouf ».
+  const montant = /^\s*(kteb|ktb|ktab|ktebli|ktbli)\s+(\d[\d\s.,]*?)\s+(b|bl)\s?(lhrouf|l7rouf|hrouf|7rouf)\b/i.exec(texte)
+  if (montant) return `écris ${montant[2]} en lettres`
   const n = normaliser(texte)
   let s = ` ${n} `
   for (const [re, fr] of DARIJA2_PHRASES) s = s.replace(re, fr)

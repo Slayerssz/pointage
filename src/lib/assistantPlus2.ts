@@ -304,7 +304,7 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
     }
 
     /* ── 127. Calculatrice ── */
-    case 127: return { texte: `${(i.nombre ?? 0).toLocaleString('fr-FR')}`, chiffre: { valeur: (i.nombre ?? 0).toLocaleString('fr-FR'), legende: i.texte ?? '' } }
+    case 127: return { texte: `${i.texte ?? ''} =`, chiffre: { valeur: (i.nombre ?? 0).toLocaleString('fr-FR'), legende: i.texte ?? '' } }
 
     /* ── 128. Les dates religieuses ── */
     case 128: {
@@ -571,7 +571,8 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
         p.paie_validee_le ? `Paie validée le ${heure(p.paie_validee_le)} par ${nom(p.paie_validee_par)}.` : 'Paie pas encore validée.',
         v?.validee_le ? `Paiements validés (clôture) le ${heure(v.validee_le)} par ${nom(v.validee_par)}.` : 'Paiements pas encore validés : le mois n’est pas clôturé.',
       ]
-      return { texte: `${moisLisible(annee, mois)} : ${v?.validee_le ? 'clôturé' : p.statut}.`, lignes, source: { libelle: 'La Paie', lien: `paie?m=${annee}-${p2(mois)}` } }
+      const etat: Record<string, string> = { ouvert: 'ouvert, pas encore clôturé', pointage_valide: 'pointage validé, pas encore clôturé', paie_validee: 'paie validée, pas encore clôturé', validation_demandee: 'validation demandée, pas encore clôturé' }
+      return { texte: `${moisLisible(annee, mois)} : ${v?.validee_le ? 'clôturé' : etat[p.statut] ?? p.statut.replace(/_/g, ' ')}.`, lignes, source: { libelle: 'La Paie', lien: `paie?m=${annee}-${p2(mois)}` } }
     }
 
     /* ── 160. Trouver un réglage ── */
