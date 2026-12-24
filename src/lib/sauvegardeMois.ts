@@ -154,5 +154,7 @@ export async function sauvegarderMoisExcel(opts: {
     { data: grille, sheet: 'Pointage',
       columns: [{ width: 10 }, { width: 32 }, { width: 22 }, ...jours.map(() => ({ width: 4 }))] },
   ]).toFile(nom)
+  // IDÉE 236 de l'assistant : la date de la dernière sauvegarde faite sur ce poste.
+  try { localStorage.setItem('pointage:derniere-sauvegarde', new Date().toISOString()) } catch { /* plein */ }
   return { lignes: lignes.length, agents: ordre.length }
 }

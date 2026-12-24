@@ -317,23 +317,6 @@ export function Epingles({ epingles, retirer }: { epingles: NonNullable<Preferen
   )
 }
 
-/** La fiche d'un agent : ses rappels (153) et ses notes vocales (296), pour ce compte. */
-export function RappelsFiche({ employeeId }: { employeeId: string }) {
-  const [l, setL] = useState<{ genre: string; contenu: { texte?: string; audio?: string }; quand: string | null; cree_le: string }[]>([])
-  useEffect(() => {
-    void supabase.from('assistant_partage').select('genre, contenu, quand, cree_le').in('genre', ['rappel', 'note_vocale'])
-      .eq('contenu->>employee_id', employeeId).order('cree_le', { ascending: false }).limit(10)
-      .then(({ data }) => setL((data ?? []) as typeof l))
-  }, [employeeId])
-  if (!l.length) return null
-  return (
-    <div data-testid="rappels-fiche" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
-      {l.map((x, k) => x.genre === 'rappel'
-        ? <p key={k} className="text-amber-900">⏰ Rappel{x.quand ? ` du ${formatDateFr(x.quand)}` : ''} : {x.contenu.texte}</p>
-        : <div key={k} className="flex items-center gap-2 text-amber-900">🎙 Note vocale du {formatDateFr(x.cree_le.slice(0, 10))} {x.contenu.audio && <audio controls src={x.contenu.audio} className="h-7" />}</div>)}
-    </div>
-  )
-}
 
 /** 296 : enregistrer une note vocale (60 s au plus), gardée avec l'agent. */
 export function EnregistreurVocal({ agent, env, fini }: { agent: { id: string; nom: string }; env: () => EnvPlus2; fini: (t: string) => void }) {
@@ -367,6 +350,39 @@ export function EnregistreurVocal({ agent, env, fini }: { agent: { id: string; n
     <button type="button" disabled={etat === 'envoi'} onClick={() => (etat === 'ecoute' ? rec.current?.stop() : void commencer())}
       className={`mt-2 rounded-full px-3 py-1 text-[12px] font-medium text-white ${etat === 'ecoute' ? 'bg-red-600 animate-pulse' : 'bg-emerald-600'}`}>
       {etat === 'ecoute' ? '■ Arrêter' : etat === 'envoi' ? 'Envoi…' : '● Enregistrer'}
+    </button>
+  )
+}
+
+/** 122 : clic droit sur un champ, un bouton ou un interrupteur — « Expliquer ». */
+export function ExpliquerClicDroit() {
+  const [menu, setMenu] = useState<{ x: number; y: number; libelle: string } | null>(null)
+  useEffect(() => {
+    const ouvrir = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.altKey) return
+      const t = e.target as HTMLElement | null
+      if (!t || t.closest('[data-assistant-panneau]')) return
+      const el = t.closest<HTMLElement>('button, input, select, textarea, label, [role="switch"], [role="checkbox"], th')
+      if (!el) return
+      const lab = el.getAttribute('aria-label') || el.getAttribute('title') || (el.id && document.querySelector(`label[for="${el.id}"]`)?.textContent)
+        || el.closest('label')?.textContent || el.getAttribute('placeholder') || el.closest('li, tr, [data-option]')?.querySelector('p, span, td')?.textContent || el.textContent
+      const libelle = (lab ?? '').replace(/\s+/g, ' ').trim().slice(0, 90)
+      if (libelle.length < 2) return
+      e.preventDefault()
+      setMenu({ x: e.clientX, y: e.clientY, libelle })
+    }
+    const fermer = () => setMenu(null)
+    window.addEventListener('contextmenu', ouvrir)
+    window.addEventListener('click', fermer)
+    window.addEventListener('scroll', fermer, true)
+    return () => { window.removeEventListener('contextmenu', ouvrir); window.removeEventListener('click', fermer); window.removeEventListener('scroll', fermer, true) }
+  }, [])
+  if (!menu) return null
+  return (
+    <button type="button" data-testid="expliquer-clic-droit" style={{ left: menu.x, top: menu.y }}
+      onClick={() => { window.dispatchEvent(new CustomEvent('assistant:demander', { detail: { texte: `Explique « ${menu.libelle} »`, plus2: { genre: 'plus2', n: 122, texte: menu.libelle } } })); setMenu(null) }}
+      className="fixed z-[70] rounded-lg bg-slate-900 px-3 py-1.5 text-[13px] text-white shadow-xl hover:bg-slate-700">
+      💬 Expliquer « {menu.libelle.length > 40 ? `${menu.libelle.slice(0, 40)}…` : menu.libelle} »
     </button>
   )
 }

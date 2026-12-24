@@ -22,7 +22,7 @@ import {
 import { PROCEDURES, trouverProcedure } from '../lib/assistantAide'
 import { GraphiqueBarres, TableauAssistant, type Barre, type Tableau } from './AssistantTableau'
 import AssistantVoix from './AssistantVoix'
-import { BarreProgres, EnregistreurVocal, Epingles, useIdees2 } from './AssistantPlus2'
+import { BarreProgres, EnregistreurVocal, Epingles, ExpliquerClicDroit, useIdees2 } from './AssistantPlus2'
 import {
   COMMANDES, EXEMPLES_IDEES2, EXEMPLES_PAGES, SUGGESTIONS_ROLE, comprendre2, demandePrive, deuxMorceaux, ecritEnArabe, ideesActives2,
   masquerPrive, pourWhatsApp, reecrire2, versArabe, type Plus2,
@@ -2299,6 +2299,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         )}
       </button>
 
+      {b(122) && <ExpliquerClicDroit />}
       {!ouvert && bulle && (
         <button type="button" data-testid="assistant-bulle" onClick={() => { setBulle(null); setOuvert(true) }}
           className="fixed right-4 bottom-36 z-[55] max-w-xs rounded-2xl rounded-br-sm bg-white px-3 py-2 text-left text-sm text-slate-800 shadow-xl ring-1 ring-slate-200 md:bottom-20 print:hidden">

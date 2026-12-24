@@ -775,3 +775,12 @@ html[data-look='nouveau'] :is(button:disabled, [aria-disabled='true']) { cursor:
   animation: cm-respire-anneau 1.6s ease-in-out infinite;
 }
 @keyframes cm-respire-anneau { 50% { box-shadow: 0 0 0 5px #34d399, 0 0 32px 10px rgba(52, 211, 153, 0.35); } }
+
+/* Idée 288 de l'assistant : le panneau en sombre, sans toucher au reste du programme. */
+.assistant-panneau-2[data-sombre] { background: #0f172a; color: #e2e8f0; }
+.assistant-panneau-2[data-sombre] .bg-white, .assistant-panneau-2[data-sombre] .bg-slate-50 { background: #1e293b; }
+.assistant-panneau-2[data-sombre] .text-slate-900, .assistant-panneau-2[data-sombre] .text-slate-800,
+.assistant-panneau-2[data-sombre] .text-slate-700 { color: #e2e8f0; }
+.assistant-panneau-2[data-sombre] .text-slate-600, .assistant-panneau-2[data-sombre] .text-slate-500 { color: #94a3b8; }
+.assistant-panneau-2[data-sombre] .border-slate-200, .assistant-panneau-2[data-sombre] .border-slate-100 { border-color: #334155; }
+.assistant-panneau-2[data-sombre] input, .assistant-panneau-2[data-sombre] textarea { background: #1e293b; color: #e2e8f0; }

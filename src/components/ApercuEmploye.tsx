@@ -10,6 +10,7 @@ import { useFermerSurEchap } from '../lib/impression'
 import { HORAIRES } from '../lib/types'
 import type { ContratCourant, Employee } from '../lib/types'
 import { Chip } from './ui'
+import RappelsFicheSiActif from './RappelsFiche'
 
 /**
  * L'APERÇU D'UN EMPLOYÉ — en lecture seule.
@@ -120,6 +121,7 @@ export default function ApercuEmploye({
         </div>
 
         <div className="space-y-5 p-5">
+          <RappelsFicheSiActif employeeId={employee.id} />
           <Groupe titre="Identité">
             <Champ label="C.I.N.">{employee.cin || '—'}</Champ>
             <Champ label="N° C.N.S.S.">{employee.cnss || '—'}</Champ>

@@ -36,6 +36,22 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
   const optionResume = useOption('opt_resume_cloture')
   const optionSauvegarde = useOption('opt_sauvegarde_mois')
   const optionFete = useOption('opt_fete_cloture')
+  // IDÉE 147 de l'assistant : un problème grave bloque la clôture ; l'administrateur peut forcer.
+  const optionBlocage = useOption('opt_asst_blocage_cloture')
+  const [force, setForce] = useState(false)
+  const { data: graves } = useQuery({
+    queryKey: ['blocage-cloture', companyId, annee, mois],
+    enabled: Boolean(companyId) && optionBlocage && confirme,
+    queryFn: async () => {
+      const { data } = await supabase.rpc('resume_cloture_mois', { p_company: companyId!, p_annee: annee, p_mois: mois })
+      const r = (data ?? {}) as { jours_non_pointes?: number; demandes?: number }
+      const l: string[] = []
+      if ((r.jours_non_pointes ?? 0) > 0) l.push(`${r.jours_non_pointes} jour(s) non pointé(s) : ils seront payés comme vides.`)
+      if ((r.demandes ?? 0) > 0) l.push(`${r.demandes} demande(s) de congé ou d’avance en attente.`)
+      return l
+    },
+  })
+  const bloqueParAssistant = optionBlocage && (graves?.length ?? 0) > 0 && !force
   const { data: societe } = useSociete(companyId)
   const [sauvegarde, setSauvegarde] = useState<
     { etat: 'en_cours' } | { etat: 'faite'; lignes: number } | { etat: 'echec'; message: string } | null
@@ -204,6 +220,17 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
                   : 'Le pointage de ce mois ne sera plus modifiable sans l’accord de '
                     + 'l’administrateur.'}
               </p>
+              {optionBlocage && (graves?.length ?? 0) > 0 && (
+                <div data-testid="blocage-cloture" className="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                  <p className="font-semibold">L’assistant bloque la clôture : un problème grave reste.</p>
+                  {graves!.map((g) => <p key={g}>• {g}</p>)}
+                  {estAdmin && (
+                    <label className="mt-1 flex items-center gap-2 text-red-900">
+                      <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Clôturer quand même (administrateur)
+                    </label>
+                  )}
+                </div>
+              )}
               <div className="flex gap-2">
                 <button
                   onClick={() => setConfirme(false)}
@@ -213,7 +240,7 @@ export default function ValidationMois({ companyId }: { companyId: string | unde
                 </button>
                 <button
                   onClick={() => valider.mutate()}
-                  disabled={valider.isPending}
+                  disabled={valider.isPending || bloqueParAssistant}
                   className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {valider.isPending ? 'Validation…' : 'Oui, clôturer le mois'}

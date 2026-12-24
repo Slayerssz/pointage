@@ -100,6 +100,8 @@ export default function MenuCase({
   const [vue, setVue] = useState<'menu' | 'remplacement' | 'sortie' | 'annulation' | 'libres'>('menu')
   // BLOC 104 — option « Remplacement d'un absent » : éteinte, rien ne change.
   const optionRemplacement = useOption('opt_remplacement_absent')
+  // IDÉE 121 de l'assistant : « Demander à l'assistant » sur cette case.
+  const demanderAssistant = useOption('opt_asst_demander_selection')
   const [recherche, setRecherche] = useState('')
   const remplacants = useRemplacants(vue === 'remplacement')
 
@@ -367,6 +369,24 @@ export default function MenuCase({
                     className="w-full px-3 py-1.5 text-left text-sm font-medium text-emerald-700 hover:bg-emerald-50"
                   >
                     Agents libres ce jour-là…
+                  </button>
+                </li>
+              )}
+
+              {demanderAssistant && (
+                <li>
+                  <button
+                    data-testid="menu-demander-assistant"
+                    onClick={() => {
+                      window.dispatchEvent(new CustomEvent('assistant:demander', { detail: {
+                        texte: `Qu’est-ce qui ne va pas ici ? (${employee.nom_prenom}, ${formatDateFr(date)})`,
+                        plus2: { genre: 'plus2', n: 121, liste: [`${employee.id}|${date}`] },
+                      } }))
+                      onFerme()
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-sm font-medium text-slate-600 hover:bg-slate-100"
+                  >
+                    Demander à l’assistant
                   </button>
                 </li>
               )}

@@ -59,6 +59,7 @@ export default function Cloche({ companyId, sombre = true }:
   { companyId: string | undefined; sombre?: boolean }) {
   const { alertes, visible } = useAlertesDuJour(companyId)
   const [ouvert, setOuvert] = useState(false)
+  const versAssistant = useOption('opt_asst_cloche_assistant')
   const boite = useRef<HTMLDivElement>(null)
   const naviguer = useNavigate()
 
@@ -122,7 +123,7 @@ export default function Cloche({ companyId, sombre = true }:
                 </p>
                 <ul>
                   {dans.slice(0, 30).map((a, i) => (
-                    <li key={`${a.ref_id ?? a.titre}-${a.quand ?? ''}-${i}`}>
+                    <li key={`${a.ref_id ?? a.titre}-${a.quand ?? ''}-${i}`} className="flex items-center">
                       <button
                         onClick={() => { setOuvert(false); naviguer(`/c/${companyId}/${a.lien}`) }}
                         className="block w-full px-3 py-1.5 text-left hover:bg-slate-50"
@@ -133,6 +134,14 @@ export default function Cloche({ companyId, sombre = true }:
                           {a.genre === 'site_sans_pointage' && a.quand ? ` (${formatDateFr(a.quand)})` : ''}
                         </span>
                       </button>
+                      {/* IDÉE 174 de l'assistant : l'alerte expliquée, avec la correction. */}
+                      {versAssistant && (
+                        <button type="button" data-testid="cloche-demander" title="Demander à l’assistant"
+                          onClick={() => { setOuvert(false); window.dispatchEvent(new CustomEvent('assistant:demander', { detail: { texte: questionAlerte(a) } })) }}
+                          className="mr-2 flex-none rounded-full border border-emerald-300 px-2 py-0.5 text-[11px] text-emerald-700 hover:bg-emerald-50">
+                          Demander
+                        </button>
+                      )}
                     </li>
                   ))}
                   {dans.length > 30 && (
@@ -146,4 +155,15 @@ export default function Cloche({ companyId, sombre = true }:
       )}
     </div>
   )
+}
+
+/** IDÉE 174 : la question posée à l'assistant pour une alerte de la cloche. */
+function questionAlerte(a: Alerte): string {
+  switch (a.genre) {
+    case 'site_sans_pointage': return `Pourquoi le site ${a.titre} est rouge ?`
+    case 'cin': return `Pourquoi la fiche de ${a.titre} est orange ?`
+    case 'contrat': return `Parle-moi de ${a.titre}`
+    case 'fin_marche': return `fin du marché de ${a.titre}`
+    default: return 'Demandes en attente'
+  }
 }

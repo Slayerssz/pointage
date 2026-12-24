@@ -112,6 +112,11 @@ export type CleOption =
   | 'opt_annexe_tous'
   // Les 119 idées de l'assistant (23 déc. 2026, BLOC 130) : lues ensemble par lib/assistantIdees.ts.
   | 'opt_asst_postes_a_jour'
+  // Les 210 idées de l'assistant (24 déc. 2026, BLOC 131) lues hors du panneau.
+  | 'opt_asst_demander_selection' | 'opt_asst_expliquer_clic_droit' | 'opt_asst_cloche_assistant' | 'opt_asst_blocage_cloture'
+  | 'opt_asst_rappels_fiche' | 'opt_asst_note_vocale' | 'opt_asst_orthographe_noms' | 'opt_asst_controle_remplacants'
+  | 'opt_asst_documents_rh_imprimes' | 'opt_asst_documents_rh_attente' | 'opt_asst_documents_a_rendre' | 'opt_asst_reponses_direct'
+  | 'opt_asst_rapport_sauvegarde'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 

@@ -62,7 +62,10 @@ export function RedactionDocument({
   onDesigner,
   onEnregistrerModele,
   onClose,
+  onImprime,
 }: {
+  /** IDÉE 157 de l'assistant : l'aperçu d'impression s'ouvre (le document est imprimé). */
+  onImprime?: () => void
   modele: ModeleContrat | null
   employee: Employee
   entreprise: string
@@ -189,6 +192,7 @@ export function RedactionDocument({
   const [valeurs, setValeurs] = useState<Record<string, string>>({})
   const versionFiche = useInfosSocietes()
   const [imprime, setImprime] = useState(false)
+  const imprimeNote = useRef(false)
   // Le champ où l'on tape : sa place s'éclaire sur la page.
   const [actif, setActif] = useState<string | null>(null)
 
@@ -254,6 +258,7 @@ export function RedactionDocument({
   }
 
   if (imprime) {
+    if (!imprimeNote.current) { imprimeNote.current = true; onImprime?.() }
     return (
       <DocumentImpression
         modele={modele}

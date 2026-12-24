@@ -68,6 +68,8 @@ export function useSynchroInstantanee(actif: boolean, moi?: string) {
           return m.some((x) => x.test(tete))
         }
       }
+      // IDÉE 212 de l'assistant : le dernier tableau de la conversation se relit aussi.
+      if (autres.size) window.dispatchEvent(new CustomEvent('pointage:synchro', { detail: [...autres] }))
       if (autres.size) void qc.invalidateQueries({ predicate: motifs(autres) })
       if (miennes.size) void qc.invalidateQueries({ predicate: motifs(miennes), refetchType: 'none' })
     }

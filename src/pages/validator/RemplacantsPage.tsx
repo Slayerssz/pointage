@@ -123,6 +123,8 @@ export default function RemplacantsPage() {
   // PHOTOS DES REMPLAÇANTS (option) : la petite photo ronde de la liste,
   // tous les liens d'un seul coup, comme dans Employés.
   const optPhotos = useOption('opt_remplacants_photos')
+  // Idée 156 de l'assistant : les reçus imprimés sont notés pour « qui n'a pas son reçu ».
+  const noterRecus = useOption('opt_asst_controle_remplacants')
   const { data: photos } = usePhotosListe((liste ?? []).map((r) => r.photo_path), optPhotos)
   const premierDuMoisAffiche =
     `${annee}-${String(mois).padStart(2, '0')}-01`
@@ -175,7 +177,11 @@ export default function RemplacantsPage() {
           titre={`Reçus d’espèces — ${MOIS_FR[mois - 1]} ${annee}`}
           lignes={recus}
           onClose={() => setAImprimer(null)}
-          onValider={(choisies) => { setRecusChoisis(choisies); setAImprimer('recus') }}
+          onValider={(choisies) => {
+            setRecusChoisis(choisies); setAImprimer('recus')
+            if (noterRecus && companyId) void supabase.from('assistant_partage').insert({ company_id: companyId, genre: 'impression',
+              contenu: { quoi: 'recus_remplacants', annee, mois, remplacants: choisies.map((c) => c.id) } })
+          }}
         />
       )}
       {aImprimer === 'recus' && (

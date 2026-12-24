@@ -1045,6 +1045,11 @@ export function comprendre2(texte: string, jour: string, actives: Set<number>, o
     const s = / (?:qui supervise|qui est le superviseur (?:de |du |d )?|superviseur (?:de |du |d )|chkoun superviseur (?:de )?) (?:site )?(.+?)(?: aujourdhui| demain)? $/.exec(t)
     if (s && !/ (sites|fiche|fiches) /.test(s[1])) return P(168, { site: s[1].replace(/^site /, ''), date: / demain /.test(t) ? decaler(jour, 1) : jour })
   }
+  // 321 : pourquoi un site a sa couleur.
+  if (a(321)) {
+    const c = / pourquoi (?:le )?(?:site )?(.+?) (?:est|a) (?:orange|rouge|vert|en rouge|en orange) /.exec(t)
+    if (c && !/ (fiche|fiches|net|salaire) /.test(` ${c[1]} `)) return P(321, { site: c[1].replace(/^site /, '') })
+  }
   // 252 : adresse du site.
   if (a(252)) { const s = / (?:adresse|localisation|position|fin kayn) (?:du |de )?(?:site )?(.+?) $/.exec(t); if (s && / (adresse|localisation|position|site) /.test(t)) return P(252, { site: s[1].replace(/^site /, '') }) }
   // 253 : message à tout un site.

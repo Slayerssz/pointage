@@ -17,6 +17,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { estAdministrateur } from '../../lib/roles'
 import { messageErreur } from '../../lib/erreurBase'
 import type { Employee } from '../../lib/types'
+import { useOption } from '../../lib/options'
 
 /**
  * LES DOCUMENTS RH.
@@ -40,6 +41,8 @@ export default function DocumentsRhPage() {
   const { profile } = useAuth()
   const estAdmin = estAdministrateur(profile?.role)
   const { data: company } = useSociete(companyId)
+  // Idée 157 de l'assistant : chaque impression d'un document RH est notée.
+  const noterImpressions = useOption('opt_asst_documents_rh_imprimes')
   const [doc, setDoc] = useState<DocumentRh | null>(null)
   // Le choix du document : une recherche et un filtre de langue. Quatre
   // modèles tiennent à l'œil ; vingt, non — et c'est là qu'on va.
@@ -721,6 +724,10 @@ export default function DocumentsRhPage() {
           /* Les documents RH sont demandés préremplis, l'arabe compris :
              le nom, le C.I.N. et le domicile viennent du dossier. */
           preremplirEnArabe
+          onImprime={noterImpressions && companyId ? () => {
+            void supabase.from('assistant_partage').insert({ company_id: companyId, genre: 'impression',
+              contenu: { quoi: 'document_rh', employee_id: choisi.id, nom: choisi.nom_prenom, modele: docCourant.libelle } })
+          } : undefined}
           onDesigner={estAdmin ? () => {
             const d = tousRanges.find((x) => x.cle === docCourant.cle) ?? docCourant
             setAEditer({
