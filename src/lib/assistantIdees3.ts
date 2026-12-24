@@ -35,9 +35,7 @@ export const IDEES3: Idee[] = [
   I(344, 'dossier_agent', 'Dossier de l’agent', '« Dossier de Karim » : fiche, contrats et derniers bulletins réunis en un PDF, pour l’usage interne (les pièces scannées restent sur la fiche).'),
   I(345, 'avertissement_prepare', 'Avertissement préparé', '« Prépare un avertissement d’absence pour Karim » : le document RH s’ouvre déjà rempli, à vérifier et imprimer.'),
   I(346, 'sortie_preparee', 'Sortie préparée en une phrase', '« Prépare la sortie de Karim au 31 » : l’écran Sortie s’ouvre sur lui avec la date ; rien n’est enregistré avant votre clic.'),
-  I(347, 'tenues_non_rendues', 'Tenues non rendues', '« Qui n’a pas rendu sa tenue ? » parmi les agents sortis.'),
-  I(348, 'materiel_par_site', 'Demandes de matériel par site', '« Demandes de matériel » : tenues et matériel demandés ce mois, par site.'),
-  I(349, 'demandes_trancher', 'Demandes à trancher', '« Demandes à trancher » : congés, avances et matériel en attente, avec Accepter et Refuser (confirmation à chaque fois).'),
+  I(349, 'demandes_trancher', 'Demandes à trancher', '« Demandes à trancher » : congés et avances en attente, avec Accepter et Refuser (confirmation à chaque fois).'),
   I(350, 'avis_demande', 'Avis sur une demande', '« Avis sur la demande de Karim » : le solde de congé et qui est déjà absent ces jours-là sur son site.'),
   I(351, 'motif_renvoi', 'Motif de renvoi rédigé', '« Renvoie la fiche de Souissi d’hier » : le motif est écrit d’après ce qui manque, puis la fiche repart après confirmation.'),
   I(352, 'fiches_renvoyees', 'Fiches renvoyées pas corrigées', '« Fiches renvoyées » : fiches retournées aux superviseurs qui ne sont pas revenues.'),
@@ -245,13 +243,12 @@ const MOIS_DARIJA: Record<string, string> = {
 }
 
 /**
- * La phrase en darija ramenée au français (« chkoun ma rddch tenue » →
- * « tenues non rendues »), puis comprise comme une phrase française.
+ * La phrase en darija ramenée au français (« l3otal dyal l3am jay » →
+ * « fériés de l’an prochain »), puis comprise comme une phrase française.
  * Un dictionnaire seulement ; essayé quand la phrase telle quelle n'est
  * pas comprise.
  */
 const DARIJA3_PHRASES: [RegExp, string][] = [
-  [/\b(ma|maa) (rdd|redd|rja3|rejja3|rje3|rddo|rddat)(ch|sh)? (l)?(tenue|tenues|lbsa|lebsa|lhwayej|hwayej)\b/g, 'tenues non rendues'],
   [/\b(mrid|mrida|mrad|mradin|malades?) (bzaf|mn bzaf|chhal hadi|longtemps|ch7al hadi)\b/g, 'malades longtemps'],
   [/\b(jouj|zouj|2) (d )?(sites|blays|blayes|lblays|lblayes|blasat)\b/g, 'deux sites'],
   [/\b(mn|men) (b3d|ba3d|mora) (ma )?(khrej|khrj|khraj|sortie|lkhrouj)\b/g, 'apres la sortie'],
@@ -295,7 +292,6 @@ const DARIJA3_PHRASES: [RegExp, string][] = [
   [/\b(total|majmou3|lmajmou3) (dyal|d|dial) (l?virement)\b/g, 'total du virement'],
   [/\b(cash|lcash|kach) (bla|sans) (recu|wasl|lwasl|lwsl)\b/g, 'especes sans recu'],
   [/\b(wjjed|wajjed|wjjdli) (les |l)?(recus?|lwsoulat|wsoulat) (dyal|d|dial) (cash|lcash|especes)\b/g, 'prepare les recus d especes'],
-  [/\b(materiel|lmateriel|tenues?|lbsa) (li )?(tlbo|tlbou|tlab|tlbat|tlbou)\b/g, 'demandes de materiel'],
   [/\bdemandes? (li )?(khas|khass|khassni|khasna) (nqrrer|n9rrer|nqarar|nfsl|nfasel)\b/g, 'demandes a trancher'],
   [/\b(chno|achno) (ra2yek|rayek|ra2yk|raik|rayk)( f| fi)?\b/g, 'avis sur'],
   [/\b(rdd|redd|rejje3|rj3|rejja3) (l?fiche)\b/g, 'renvoie la fiche'],
@@ -513,8 +509,6 @@ function comprendre3Brut(texte: string, jour: string, actives: Set<number>, o: O
     [341, / (especes sans recu|payes? en especes sans recu|recus d especes (non |pas )?imprimes|sans recu d especes) /, moisDe()],
     [342, / (prepare|imprime|sors|preparer|imprimer) (les )?recus (d )?(especes|espece|cash) /, moisDe()],
     [343, / (payes? sans bulletin|sans bulletin) /, moisDe()],
-    [347, / (tenues? (non |pas )?rendues?|(n a|n ont) pas rendu (sa |leur |la |les )?tenues?|pas rendu (sa |leur )?tenue|habits? (non |pas )?rendus?) /],
-    [348, / (demandes? de materiel|materiel demande|tenues? demandees?|demandes? de tenues?) /, moisDe()],
     [349, / (demandes? a trancher|trancher les demandes|decider les demandes|demandes? a decider) /],
     [352, / fiches? (renvoyees?|retournees?)( pas corrigees?| non corrigees?)? /],
     [353, / (heures? (moyennes? )?d envoi|a quelle heure .*envoie|heure des fiches) /],
@@ -554,7 +548,7 @@ export const EXEMPLES_IDEES3: [number, string][] = [
   [335, 'Malades depuis longtemps'], [336, 'Absences autour des fériés'], [337, 'Remplaçants sur deux sites'], [338, 'Avances plus grandes que le net'],
   [339, 'Pointés sans paie'], [340, 'Total du virement'], [341, 'Espèces sans reçu'], [342, 'Prépare les reçus d’espèces de décembre'],
   [343, 'Payés sans bulletin'], [344, 'Dossier de …'], [345, 'Prépare un avertissement d’absence pour …'], [346, 'Prépare la sortie de … au 31'],
-  [347, 'Qui n’a pas rendu sa tenue ?'], [348, 'Demandes de matériel'], [349, 'Demandes à trancher'], [350, 'Avis sur la demande de …'],
+  [349, 'Demandes à trancher'], [350, 'Avis sur la demande de …'],
   [351, 'Renvoie la fiche de … d’hier'], [352, 'Fiches renvoyées'], [353, 'Heure d’envoi des fiches'], [354, 'Pointages loin du site'],
   [355, 'Fiches arrivées en retard'], [356, 'Planning de la semaine prochaine à …'], [357, 'Automatisations à revoir'], [358, 'Arrête l’automatisation de …'],
   [359, 'Quels sont les jours fériés l’an prochain ?'], [360, 'Ajoute un agent'], [361, 'Ajoute le téléphone de … 06…'], [362, 'Corrige le nom de … en …'],

@@ -1941,9 +1941,11 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     // HABITUDES (option) : une phrase déjà apprise se comprend comme la question choisie alors.
     const appris = opt.habitudes ? aliasDe(habitudes, t) : null
     const phrase = await preparerPhrase(appris ?? t)
-    // LES 60 IDÉES DE LA LISTE 3 d'abord, puis les 210.
+    // LES IDÉES DE LA LISTE 3 d'abord, puis les 210. La phrase telle que tapée
+    // d'abord : la réécriture d'avant change certains mots de darija (« l3am jay »).
     if (actives3.size) {
-      const p3 = comprendre3(phrase, jour, actives3, o, await idees2.noms())
+      const noms3 = await idees2.noms()
+      const p3 = comprendre3(appris ?? t, jour, actives3, o, noms3) ?? comprendre3(phrase, jour, actives3, o, noms3)
       if (p3) { void repondrePlus3(p3, t); return }
     }
     // LES 210 IDÉES : la FAQ de l'équipe (210), deux questions (181), puis leurs phrases.

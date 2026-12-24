@@ -1,12 +1,12 @@
 -- ═══════════════════════════════════════════════════════════════════
--- 148 — L'ASSISTANT : LES 60 IDÉES DE LA LISTE 3 (24 déc. 2026, BLOC 133)
+-- 148 — L'ASSISTANT : LES 58 IDÉES DE LA LISTE 3 (24 déc. 2026, BLOC 133)
 --
--- Liste validée par AYOUB le 24 déc. (« Garde les 60 », idées 331 à 390,
+-- Liste validée par AYOUB le 24 déc. (« Garde les 60 », idées 331 à 390 ; 347 et 348, sur les tenues et le matériel, retirées le 24 déc. à sa demande,
 -- fichier idees-assistant-3.md). Rien d'extérieur : pas d'IA, rien ne
 -- sort du serveur. L'assistant comprend le français et la darija, et
 -- reste réservé aux administrateurs (opt_assistant_tous n'est pas touché).
 --
--- 1. 60 interrupteurs neufs « Assistant N : … », allumés, sauf
+-- 1. 58 interrupteurs neufs « Assistant N : … », allumés, sauf
 --    « Assistant 383 » (l'assistant des superviseurs), éteint.
 -- 2. assistant_partage reçoit le genre « remplacant » : la demande de
 --    remplaçant qu'un superviseur envoie au bureau (384). Deux fonctions :
@@ -37,7 +37,7 @@ begin
   -- La liste d'avant, gardée pour revenir en arrière.
   execute replace(d, 'public.parametres_programme_connus()', 'public.parametres_programme_connus_avant_133()');
   d := replace(d, '  ) as t(cle, libelle, aide, defaut, genre, secret);', $v$,
-    -- BLOC 133 — les 60 idées de la liste 3 de l'assistant (24 déc. 2026).
+    -- BLOC 133 — les 58 idées de la liste 3 de l'assistant (24 déc. 2026).
     ('opt_asst_deux_sites_jour', 'Assistant 331 : Pointé sur deux sites',
      '« Pointés sur deux sites » : agents portés sur les fiches de deux sites le même jour (la grille n’a qu’une case par jour : on lit les fiches des superviseurs).',
      'oui', 'oui_non', false),
@@ -86,14 +86,8 @@ begin
     ('opt_asst_sortie_preparee', 'Assistant 346 : Sortie préparée en une phrase',
      '« Prépare la sortie de Karim au 31 » : l’écran Sortie s’ouvre sur lui avec la date ; rien n’est enregistré avant votre clic.',
      'oui', 'oui_non', false),
-    ('opt_asst_tenues_non_rendues', 'Assistant 347 : Tenues non rendues',
-     '« Qui n’a pas rendu sa tenue ? » parmi les agents sortis.',
-     'oui', 'oui_non', false),
-    ('opt_asst_materiel_par_site', 'Assistant 348 : Demandes de matériel par site',
-     '« Demandes de matériel » : tenues et matériel demandés ce mois, par site.',
-     'oui', 'oui_non', false),
     ('opt_asst_demandes_trancher', 'Assistant 349 : Demandes à trancher',
-     '« Demandes à trancher » : congés, avances et matériel en attente, avec Accepter et Refuser (confirmation à chaque fois).',
+     '« Demandes à trancher » : congés et avances en attente, avec Accepter et Refuser (confirmation à chaque fois).',
      'oui', 'oui_non', false),
     ('opt_asst_avis_demande', 'Assistant 350 : Avis sur une demande',
      '« Avis sur la demande de Karim » : le solde de congé et qui est déjà absent ces jours-là sur son site.',

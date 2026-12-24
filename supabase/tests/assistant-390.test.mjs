@@ -98,10 +98,11 @@ section('Les interrupteurs')
 const X = await import('../../src/lib/assistantIdees3.ts')
 const { CLES_NEUVES3, IDEES3, ETEINTES3 } = X
 const apres = await rows(`select cle, libelle, aide, defaut, genre from public.parametres_programme_connus() order by cle`)
-ok('60 idées, de 331 à 390', IDEES3.length === 60 && IDEES3.every((i, k) => i.n === 331 + k))
-ok('des clés uniques', new Set(IDEES3.map((i) => i.cle)).size === 60)
+const NUMS = Array.from({ length: 60 }, (_, k) => 331 + k).filter((n) => n !== 347 && n !== 348)
+ok('58 idées, de 331 à 390 sans 347 ni 348 (tenues, matériel)', IDEES3.length === 58 && IDEES3.every((i, k) => i.n === NUMS[k]))
+ok('des clés uniques', new Set(IDEES3.map((i) => i.cle)).size === 58)
 ok('aucune clé ne reprend un interrupteur d’avant', CLES_NEUVES3.every((c) => !anciennes.some((r) => r.cle === c)))
-ok('60 interrupteurs de plus', apres.length === anciennes.length + 60, `${anciennes.length} → ${apres.length}`)
+ok('58 interrupteurs de plus', apres.length === anciennes.length + 58, `${anciennes.length} → ${apres.length}`)
 ok('chacun présent une seule fois, en oui/non', CLES_NEUVES3.every((c) => apres.filter((r) => r.cle === c).length === 1 && apres.find((r) => r.cle === c).genre === 'oui_non'))
 ok('allumés, sauf l’assistant des superviseurs (383)', CLES_NEUVES3.every((c) => apres.find((r) => r.cle === c).defaut === (ETEINTES3.has(c) ? 'non' : 'oui'))
   && apres.find((r) => r.cle === 'opt_asst_assistant_superviseurs')?.defaut === 'non')
@@ -154,7 +155,7 @@ for (const [k, ex] of X.EXEMPLES_IDEES3) {
   ok(`« ${p} » → idée ${k}`, n(p) === k, String(n(p)))
 }
 for (const [phrase, attendu] of [
-  ['qui n’a pas rendu sa tenue ?', 347], ['quels sont les jours fériés l’an prochain ?', 359], ['combien de jours de travail en février ?', 367],
+  ['quels sont les jours fériés l’an prochain ?', 359], ['combien de jours de travail en février ?', 367],
   ['combien de jours entre le 3 et le 28 ?', 368], ['prépare les reçus d’espèces de décembre', 342], ['prépare un avertissement d’absence pour Karim', 345],
   ['prépare la sortie de Karim au 31', 346], ['arrête l’automatisation de Karim', 358], ['ajoute un agent', 360], ['ajoute le téléphone de Karim 06 12 34 56 78', 361],
   ['montre le bulletin de novembre de Karim', 377], ['quel modèle parle du tabac ?', 375], ['il me faut un remplaçant pour Karim demain', 384],
@@ -162,7 +163,7 @@ for (const [phrase, attendu] of [
   ['avis sur la demande de Karim', 350], ['renvoie la fiche de Souissi d’hier', 351], ['résumé pour le superviseur Hassan', 365],
   ['quel est le préavis ?', 366], ['bilan 2026', 387], ['quel mois a le plus d’absences ?', 388], ['dossier de Karim', 344],
   // La darija.
-  ['chkoun ma rddch tenue', 347], ['l3otal dyal l3am jay', 359], ['ch7al mn nhar bin 3 w 28', 368], ['ch7al mn nhar d lkhdma f febrayer', 367],
+  ['l3otal dyal l3am jay', 359], ['ch7al mn nhar bin 3 w 28', 368], ['ch7al mn nhar d lkhdma f febrayer', 367],
   ['wqef l automatisation dyal Karim', 358], ['zid agent jdid', 360], ['zid tilifoun dyal Karim 0612345678', 361], ['werini bulletin dyal Karim dyal novembre', 377],
   ['khassni remplaçant l Karim ghda', 384], ['chkoun naqes f site dyali', 383], ['chkoun li 3ndo dette', 381], ['chkoun li 3ndo dette w ghadi ykhrej', 382],
   ['mrad bzaf', 335], ['jouj sites', 331], ['chhour li mazal mahloulin', 373], ['3lach t7el novembre', 374], ['ina charika mtqdma', 371],
@@ -174,7 +175,7 @@ for (const [phrase, attendu] of [
   ['3adl les sites', 363], ['qaren SERCLEAN m3a GROUPE TRIPLE AAA', 378], ['sla7 smiya dyal Karim Benaly b Karim Benali', 362],
   ['wjjed avertissement l Karim 3la lghiyab', 345], ['wjjed sortie dyal Karim l 31', 346], ['chkoun khdem mn b3d ma khrej', 332], ['chkoun khdem qbel ma dkhel', 333],
   ['remplaçant f jouj blays', 337], ['avance kbira 3la lkhlas', 338], ['chkoun khdem bla khlas', 339], ['total dyal virement', 340], ['chkoun ma 3ndoch bulletin', 343],
-  ['materiel li tlbo had chhar', 348], ['fiches b3id 3la site', 354], ['certificat dyal Karim mn 2 l 10', 386],
+  ['fiches b3id 3la site', 354], ['certificat dyal Karim mn 2 l 10', 386],
 ]) ok(`« ${phrase} » → idée ${attendu}`, n(phrase) === attendu, String(n(phrase)))
 for (const phrase of ['qui est absent aujourd’hui ?', 'chkoun ghayb lyoum', 'demandes en attente', 'remplacements sans reçu', 'combien d’agents aujourd’hui ?',
   'compare Souissi et Agdal', 'prochain férié', 'combien de jours de congé reste-t-il à Karim ?', 'khlas dyal Karim', 'mets Karim en congé du 2 au 10', 'bonjour'])

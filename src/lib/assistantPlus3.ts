@@ -76,7 +76,6 @@ const MOTIF_REFUS = 'Refusée par le bureau (assistant).'
 
 interface DemandeConge { id: string; employee_id: string; agent: string; site_id: string | null; site: string; date_debut: string; date_fin: string; jours: number; statut: string; demande_par: string }
 interface DemandeAvance { id: string; employee_id: string; agent: string; montant: number; statut: string; demande_par: string }
-interface DemandeMateriel { id: string; site_id: string; site: string; libelle: string; quantite: number; statut: string; demande_par: string; demande_le: string }
 
 /* ═══════ LE TRAITEMENT ═══════ */
 
@@ -328,50 +327,14 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
       return { texte: `J’ouvre la sortie de ${ag.nom_prenom} au ${formatDateFr(date)} : vérifiez le montant et le mode, puis « Enregistrer ». Rien n’est enregistré avant.`, source: { libelle: 'Sortie', lien }, agentLien: { id: ag.id, nom: ag.nom_prenom } }
     })
 
-    /* ── 347. Tenues non rendues ── */
-    case 347: {
-      const [{ data, error }, sortis, { data: ctl }] = await Promise.all([
-        supabase.rpc('tenues_detenues', { p_company: env.companyId }),
-        fiches(env, { sorties: true }),
-        supabase.from('sorties_controles').select('employee_id, habits_rendus'),
-      ])
-      if (error) return { texte: `Je ne peux pas lire les tenues : ${error.message}` }
-      const partis = new Map(sortis.filter((f) => f.date_sortie && f.date_sortie <= env.jour).map((f) => [f.id, f]))
-      const rendus = new Set(((ctl ?? []) as { employee_id: string; habits_rendus: boolean }[]).filter((x) => x.habits_rendus).map((x) => x.employee_id))
-      const par = new Map<string, string[]>()
-      for (const t of (data ?? []) as { employee_id: string; article: string; taille: string | null; quantite: number }[]) {
-        if (!partis.has(t.employee_id)) continue
-        par.set(t.employee_id, [...(par.get(t.employee_id) ?? []), `${t.quantite} × ${t.article}${t.taille ? ` (${t.taille})` : ''}`])
-      }
-      if (!par.size) return { texte: 'Aucun agent sorti ne détient encore de tenue d’après le stock.' }
-      const l = [...par.keys()].map((id) => partis.get(id)!)
-      return listeAgents('Agents sortis qui n’ont pas rendu leur tenue', l, ['Sorti le', 'Détient encore', 'Case « habits rapportés »'],
-        (f) => [formatDateFr(f.date_sortie!), par.get(f.id)!.join(', '), rendus.has(f.id) ? 'cochée (stock à corriger)' : 'non'], '')
-    }
-
-    /* ── 348. Demandes de matériel par site ── */
-    case 348: {
-      const { data, error } = await supabase.rpc('demandes_materiel_liste', { p_company: env.companyId })
-      if (error) return { texte: `Je ne peux pas lire les demandes : ${error.message}` }
-      const l = ((data ?? []) as DemandeMateriel[]).filter((d) => d.demande_le.slice(0, 10) >= du && d.demande_le.slice(0, 10) <= au)
-      if (!l.length) return { texte: `Aucune demande de tenue ou de matériel en ${moisLisible(annee, mois)}.` }
-      const par = new Map<string, DemandeMateriel[]>()
-      for (const d of l) par.set(d.site, [...(par.get(d.site) ?? []), d])
-      return { texte: `${pl(l.length, 'demande')} de tenue ou de matériel en ${moisLisible(annee, mois)}, sur ${pl(par.size, 'site')} :`,
-        tableau: { colonnes: ['Site', 'Demandes', 'Articles', 'En attente'], lignes: [...par.entries()].map(([s, d]) => [s, d.length, d.map((x) => `${x.quantite} × ${x.libelle}`).join(', '), d.filter((x) => x.statut === 'en_attente').length]), titre: 'Matériel par site' },
-        source: { libelle: 'Tenues', lien: 'tenues' } }
-    }
-
     /* ── 349. Les demandes à trancher ── */
     case 349: {
       if (!env.peutAgir) return lectureSeule
-      const [c, av, ma] = await Promise.all([
-        supabase.rpc('demandes_conge_liste', { p_company: env.companyId }), supabase.rpc('demandes_avance_liste', { p_company: env.companyId }),
-        supabase.rpc('demandes_materiel_liste', { p_company: env.companyId })])
+      const [c, av] = await Promise.all([
+        supabase.rpc('demandes_conge_liste', { p_company: env.companyId }), supabase.rpc('demandes_avance_liste', { p_company: env.companyId })])
       const conges = ((c.data ?? []) as DemandeConge[]).filter((d) => d.statut === 'en_attente')
       const avances = salaires ? ((av.data ?? []) as DemandeAvance[]).filter((d) => d.statut === 'en_attente') : []
-      const materiel = ((ma.data ?? []) as DemandeMateriel[]).filter((d) => d.statut === 'en_attente')
-      const total = conges.length + avances.length + materiel.length
+      const total = conges.length + avances.length
       if (!total) return { texte: 'Aucune demande en attente.', lignes: ['Les départs signalés par les superviseurs se tranchent dans Sortie > Demandes des superviseurs.'] }
       const choix = [
         ...conges.slice(0, 6).flatMap((d) => deuxBoutons(`congé de ${d.agent} du ${formatDateFr(d.date_debut)} au ${formatDateFr(d.date_fin)}`,
@@ -380,12 +343,9 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
         ...avances.slice(0, 6).flatMap((d) => deuxBoutons(`avance de ${formatDH(nombre(d.montant))} pour ${d.agent}`,
           async () => fait((await supabase.rpc('decider_demande_avance', { p_id: d.id, p_approuver: true, p_motif: null })).error, 'Avance acceptée.'),
           async () => fait((await supabase.rpc('decider_demande_avance', { p_id: d.id, p_approuver: false, p_motif: MOTIF_REFUS })).error, 'Avance refusée.'))),
-        ...materiel.slice(0, 6).flatMap((d) => deuxBoutons(`${d.quantite} × ${d.libelle} pour ${d.site}`,
-          async () => fait((await supabase.rpc('decider_demande_materiel', { p_id: d.id, p_statut: 'acceptee', p_motif: null })).error, 'Demande de matériel acceptée.'),
-          async () => fait((await supabase.rpc('decider_demande_materiel', { p_id: d.id, p_statut: 'refusee', p_motif: MOTIF_REFUS })).error, 'Demande de matériel refusée.'))),
       ]
-      return { texte: `${pl(total, 'demande')} en attente : ${conges.length} congé(s), ${avances.length} avance(s), ${materiel.length} matériel. Chaque bouton montre d’abord la carte à confirmer.`,
-        lignes: total > 18 ? ['Les 6 premières de chaque sorte sont ici ; les autres dans Demandes.'] : undefined,
+      return { texte: `${pl(total, 'demande')} en attente : ${conges.length} congé(s), ${avances.length} avance(s). Chaque bouton montre d’abord la carte à confirmer.`,
+        lignes: total > 12 ? ['Les 6 premières de chaque sorte sont ici ; les autres dans Demandes.'] : undefined,
         choix, montant: avances.length > 0, source: { libelle: 'Demandes', lien: 'demandes' } }
     }
 
@@ -935,16 +895,16 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
               return `Réponse envoyée à ${u.full_name || u.username}.`
             } } }
       }
-      const [{ data }, us, c, ma, so] = await Promise.all([
+      const [{ data }, us, c, so] = await Promise.all([
         supabase.from('assistant_partage').select('de_user, contenu, cree_le').eq('company_id', env.companyId).eq('genre', 'remplacant').is('lu_le', null).order('cree_le'),
         utilisateurs(),
-        supabase.rpc('demandes_conge_liste', { p_company: env.companyId }), supabase.rpc('demandes_materiel_liste', { p_company: env.companyId }),
+        supabase.rpc('demandes_conge_liste', { p_company: env.companyId }),
         supabase.rpc('demandes_sortie_en_attente', { p_company: env.companyId })])
       const r = (data ?? []) as { de_user: string; contenu: { site?: string; jour?: string; texte?: string }; cree_le: string }[]
       const nomU = (id: string) => us.find((u) => u.user_id === id)?.full_name || us.find((u) => u.user_id === id)?.username || '—'
       const sup = new Set(us.filter((u) => u.role === 'superviseur').map((u) => u.full_name || u.username))
       const enAttente = (l: { statut: string; demande_par: string }[] | null) => (l ?? []).filter((d) => d.statut === 'en_attente' && sup.has(d.demande_par)).length
-      const lignes = [`Congés : ${enAttente(c.data as DemandeConge[])} · matériel : ${enAttente(ma.data as DemandeMateriel[])} · départs : ${enAttente(so.data as { statut: string; demande_par: string }[])} demandés par des superviseurs (à trancher dans Demandes, Tenues et Sortie).`]
+      const lignes = [`Congés : ${enAttente(c.data as DemandeConge[])} · départs : ${enAttente(so.data as { statut: string; demande_par: string }[])} demandés par des superviseurs (à trancher dans Demandes et Sortie).`]
       if (!r.length) return { texte: 'Aucune demande de remplaçant en attente.', lignes }
       return { texte: `${pl(r.length, 'demande')} de remplaçant en attente. Répondez : « réponds à <nom> : … ».`,
         tableau: { colonnes: ['Superviseur', 'Site', 'Pour le', 'Demande', 'Reçue'], lignes: r.map((x) => [nomU(x.de_user), x.contenu.site ?? '', x.contenu.jour ? formatDateFr(x.contenu.jour) : '', x.contenu.texte ?? '', heure(x.cree_le)]), titre: 'Demandes des superviseurs' },
@@ -1094,10 +1054,10 @@ export async function demanderRemplacant(siteId: string, jour: string, texte: st
 
 /** 390 : ce qui reste ouvert (fiches à vérifier ou renvoyées, demandes, remplaçants). */
 export async function resteAFaire(companyId: string, jour: string): Promise<string[]> {
-  const [fs, c, av, ma, so, rp] = await Promise.all([
+  const [fs, c, av, so, rp] = await Promise.all([
     supabase.from('fiches_presence').select('statut').eq('company_id', companyId).in('statut', ['soumise', 'retournee']).gte('jour', decaler(jour, -7)),
     supabase.rpc('demandes_conge_liste', { p_company: companyId }), supabase.rpc('demandes_avance_liste', { p_company: companyId }),
-    supabase.rpc('demandes_materiel_liste', { p_company: companyId }), supabase.rpc('demandes_sortie_en_attente', { p_company: companyId }),
+    supabase.rpc('demandes_sortie_en_attente', { p_company: companyId }),
     supabase.from('assistant_partage').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('genre', 'remplacant').is('lu_le', null)])
   const f = (fs.data ?? []) as { statut: string }[]
   const n = (r: { data: unknown }) => ((r.data ?? []) as { statut: string }[]).filter((x) => x.statut === 'en_attente').length
@@ -1105,7 +1065,7 @@ export async function resteAFaire(companyId: string, jour: string): Promise<stri
     f.filter((x) => x.statut === 'soumise').length ? `${pl(f.filter((x) => x.statut === 'soumise').length, 'fiche')} de superviseur à vérifier (7 derniers jours)` : '',
     f.filter((x) => x.statut === 'retournee').length ? `${pl(f.filter((x) => x.statut === 'retournee').length, 'fiche renvoyée', 'fiches renvoyées')} pas encore revenue(s)` : '',
     n(c) ? `${pl(n(c), 'demande')} de congé en attente` : '', n(av) ? `${pl(n(av), 'demande')} d’avance en attente` : '',
-    n(ma) ? `${pl(n(ma), 'demande')} de matériel en attente` : '', n(so) ? `${pl(n(so), 'départ signalé', 'départs signalés')} à confirmer` : '',
+    n(so) ? `${pl(n(so), 'départ signalé', 'départs signalés')} à confirmer` : '',
     rp.count ? `${pl(rp.count, 'demande')} de remplaçant sans réponse` : '',
   ].filter(Boolean)
 }
