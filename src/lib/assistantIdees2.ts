@@ -253,6 +253,7 @@ export interface Plus2 extends Omit<Plus, 'genre'> {
   annee2?: number
   mois2?: number
   liste?: string[]
+  libelle?: string
 }
 
 /* ═══════ 127 — LA CALCULATRICE ═══════ */
@@ -686,17 +687,17 @@ export const ETAPE_SUIVANTE: Record<number, string> = {
 }
 /** Les réglages connus (160) : mots → écran. */
 export const REGLAGES: [string[], string, string][] = [
-  [['plafond', 'heures', 'heure sup', 'heures sup', 'majoration'], 'Plafond d’heures et majorations : Paramètres > Paramètres de paie (et l’heure par jour de chaque agent sur sa fiche).', 'parametres/paie'],
-  [['smig', 'taux', 'cnss', 'amo', 'ir', 'impot', 'bareme'], 'SMIG, taux CNSS, AMO et barème I.R. : Paramètres > Paramètres de paie.', 'parametres/paie'],
-  [['samedi'], 'Le samedi en heures : Paramètres > Paramètres de paie.', 'parametres/paie'],
-  [['interrupteur', 'option', 'assistant', 'masquer', 'corbeille', 'look'], 'Les options du logiciel : Paramètres > Paramètres de programme.', 'parametres/programme'],
-  [['taille du texte', 'texte', 'fond', 'densite', 'langue', 'arabe', 'menu', 'accueil'], 'Fond, taille du texte, langue et menu : Réglages (votre compte, en haut à droite).', 'reglages'],
-  [['mot de passe', 'password', 'compte', 'utilisateur', 'utilisateurs', 'permission', 'permissions', 'droits', 'role'], 'Comptes, rôles et permissions : Gestion > Utilisateurs.', 'admin/utilisateurs'],
-  [['societe', 'entreprise', 'ice', 'siege', 'rc', 'patente', 'logo'], 'Les infos de chaque société : Gestion > Entreprises.', 'admin/entreprises'],
+  [['plafond', 'heures', 'heure sup', 'heures sup', 'majoration'], 'Plafond d’heures et majorations : Paramètres > Paramètres de paie (et l’heure par jour de chaque agent sur sa fiche).', 'parametres?vue=paie'],
+  [['smig', 'taux', 'cnss', 'amo', 'ir', 'impot', 'bareme'], 'SMIG, taux CNSS, AMO et barème I.R. : Paramètres > Paramètres de paie.', 'parametres?vue=paie'],
+  [['samedi'], 'Le samedi en heures : Paramètres > Paramètres de paie.', 'parametres?vue=paie'],
+  [['interrupteur', 'option', 'assistant', 'masquer', 'corbeille', 'look'], 'Les options du logiciel : Paramètres > Paramètres de programme.', 'parametres?vue=programme'],
+  [['taille du texte', 'texte', 'fond', 'densite', 'langue', 'arabe', 'menu', 'accueil'], 'Fond, taille du texte, langue et menu : Réglages (votre compte, en haut à droite).', 'parametres?vue=reglages'],
+  [['mot de passe', 'password', 'compte', 'utilisateur', 'utilisateurs', 'permission', 'permissions', 'droits', 'role'], 'Comptes, rôles et permissions : Gestion > Utilisateurs.', 'gestion?vue=utilisateurs'],
+  [['societe', 'entreprise', 'ice', 'siege', 'rc', 'patente', 'logo'], 'Les infos de chaque société : Gestion > Entreprises.', 'gestion?vue=entreprises'],
   [['repos', 'automatisation', 'automatique'], 'Les jours de repos automatiques : Pointage > Automatisation.', 'pointage'],
-  [['ferie', 'feries'], 'Les jours fériés : Pointage > Jours fériés.', 'pointage'],
-  [['superviseur', 'heure limite', 'affectation'], 'Affectations et réglages des superviseurs : Superviseurs.', 'superviseurs'],
-  [['poste', 'postes', 'ordinateur', 'pc'], 'Les postes (PC) autorisés : Gestion > Connexions.', 'admin/connexions'],
+  [['ferie', 'feries'], 'Les jours fériés : Pointage > Jours fériés.', 'feries'],
+  [['superviseur', 'heure limite', 'affectation'], 'Affectations et réglages des superviseurs : Superviseurs.', 'espace-superviseur'],
+  [['poste', 'postes', 'ordinateur', 'pc'], 'Les postes (PC) autorisés : Gestion > Connexions.', 'gestion?vue=connexions'],
 ]
 export function trouverReglage(texte: string): [string, string] | null {
   const n = ` ${normaliser(texte)} `
@@ -881,7 +882,7 @@ export function comprendre2(texte: string, jour: string, actives: Set<number>, o
   // 135 / 318 / 240 : un numéro.
   if (a(318)) { const m = / matricule (?:n )?(\d{1,6}) /.exec(t); if (m) return P(318, { nombre: Number(m[1]) }) }
   if (a(240)) {
-    const d = / (contrat|recu|document|bulletin|reçu) (?:n|numero|no)? ?([a-z0-9][a-z0-9/\-]{1,20}) /.exec(t)
+    const d = / (contrat|recu|document|bulletin|reçu) (?:n|numero|no)? ?([a-z0-9][a-z0-9/-]{1,20}) /.exec(t)
     if (d && /\d/.test(d[2])) return P(240, { quoi: d[1], texte: d[2] })
   }
   if (a(135)) {

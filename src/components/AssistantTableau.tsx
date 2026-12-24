@@ -96,7 +96,7 @@ export function GraphiqueBarres({ barres }: { barres: Barre[] }) {
 }
 
 /** Le tableau en fichier Excel. La bibliothèque n'est chargée qu'au clic. */
-async function exporterExcel(t: Tableau) {
+export async function exporterExcel(t: Tableau) {
   const { default: writeXlsxFile } = await import('write-excel-file/browser')
   const titre = t.titre ?? 'Assistant'
   const rows: SheetData = [

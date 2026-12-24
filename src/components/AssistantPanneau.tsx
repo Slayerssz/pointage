@@ -22,6 +22,13 @@ import {
 import { PROCEDURES, trouverProcedure } from '../lib/assistantAide'
 import { GraphiqueBarres, TableauAssistant, type Barre, type Tableau } from './AssistantTableau'
 import AssistantVoix from './AssistantVoix'
+import { BarreProgres, EnregistreurVocal, Epingles, useIdees2 } from './AssistantPlus2'
+import {
+  COMMANDES, EXEMPLES_IDEES2, EXEMPLES_PAGES, SUGGESTIONS_ROLE, comprendre2, demandePrive, deuxMorceaux, ecritEnArabe, ideesActives2,
+  masquerPrive, pourWhatsApp, reecrire2, versArabe, type Plus2,
+} from '../lib/assistantIdees2'
+import { CALCUL_PAR_DEFAUT, nomsVariantes, traiterPlus2, type EnvPlus2, type ReponseP2 } from '../lib/assistantPlus2'
+import { expliquerErreur } from '../lib/assistantIdees2'
 import {
   EXEMPLES_IDEES, IDEES, appliquerSurnoms, casesDuTableau, comprendrePlus, datesLibres, ideesActives, languesMelangees, lireSurnom, lireUneCase, marquerSites,
   raccourcir, regleLisible, tombeLe, type Plus, type Regle,
@@ -73,7 +80,7 @@ type Action =
   | { genre: 'pointer'; agent: Agent; date: string; lettre: Lettre; avant?: string | null }
   | { genre: 'effacer'; agent: Agent; date: string; pointages: { id: string; type_garde: string | null }[] }
   | { genre: 'groupe'; agents: { id: string; nom_prenom: string }[]; date: string; lettre: Lettre; site: string }
-  | { genre: 'annuler'; libelle: string; cases: CaseAvant[] }
+  | { genre: 'annuler'; libelle: string; cases: CaseAvant[]; n?: number }
   /** Les 119 idées : une action décrite case par case (lib/assistantPlus.ts). */
   | ActionP
 
@@ -124,6 +131,19 @@ interface Message {
   signale?: boolean
   /** La réponse entière quand elle a été raccourcie (57). */
   complet?: { lignes?: string[]; tableau?: Tableau }
+  /* ── Les 210 idées ── */
+  progres?: { fait: number; total: number; libelle: string }
+  calcul?: string
+  voirCalcul?: boolean
+  rtl?: boolean
+  /** Les étapes cochées à la main (291). */
+  cochees?: number[]
+  /** 296 : l'enregistreur de note vocale. */
+  vocal?: { id: string; nom: string }
+  /** 235 : il faut taper « OUI ». */
+  oui?: boolean
+  /** 234 : l'action faite, annulable jusqu'à cette heure. */
+  annulableJusqua?: number
 }
 
 type Reponse = Omit<Message, 'id' | 'de' | 'quand'>
@@ -225,6 +245,9 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   const actives = useMemo(() => ideesActives(lesOptions), [lesOptions])
   const a = (n: number) => actives.has(n)
   const a_ = a
+  // Les 210 idées de la liste 2 (BLOC 131).
+  const actives2 = useMemo(() => ideesActives2(lesOptions), [lesOptions])
+  const b = (n: number) => actives2.has(n)
 
   const [ouvert, setOuvert] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
@@ -260,6 +283,18 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   const derniere = useRef<Intention | null>(null)
   /** La dernière action faite par l'assistant, et les cases d'avant. */
   const derniereAction = useRef<{ libelle: string; cases: CaseAvant[] } | null>(null)
+  /** 149 : les actions de l'assistant, de la plus ancienne à la dernière. */
+  const pileActions = useRef<{ libelle: string; cases: CaseAvant[] }[]>([])
+  const noterAction = (x: { libelle: string; cases: CaseAvant[] }) => { derniereAction.current = x; pileActions.current = [...pileActions.current, x].slice(-10) }
+  /** 190 : le dernier refus de la base ; 141 / 152 : le fichier attendu ; 212 : la dernière question à tableau. */
+  const dernierRefus = useRef<string | null>(null)
+  const fichierAttendu = useRef<NonNullable<ReponseP2['special']> | null>(null)
+  const derniereQuestionTableau = useRef<{ texte: string; id: string } | null>(null)
+  /** 204 : les actions confirmées sans connexion. */
+  const fileHL = useRef<Message[]>([])
+  const [bulle, setBulle] = useState<string | null>(null)
+  const [posFlottant, setPosFlottant] = useState({ x: Math.max(0, window.innerWidth - 330), y: 120 })
+  const [barreRapide, setBarreRapide] = useState(false)
   const sitesConnus = useRef<{ annexes: { id: string; name: string; site_principal_id: string | null }[];
                                principaux: { id: string; name: string }[] } | null>(null)
   /** Le grand dictionnaire (option « Comprendre toutes les façons d'écrire »), chargé à la première ouverture. */
@@ -381,14 +416,85 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   }, [messages, habitudes, rappels, favoris, prefs, charge, userId, companyId, cleMemoire])
 
   const ajouter = (de: Message['de'], r: Reponse) => {
+    if (de === 'assistant' && remplacerProchain.current) {
+      const cible = remplacerProchain.current
+      remplacerProchain.current = null
+      setMessages((l) => l.map((x) => (x.id === cible ? { ...x, ...r, quand: new Date().toISOString() } : x)))
+      return
+    }
     const id = nouvelId()
     setMessages((l) => [...l, { id, de, quand: new Date().toISOString(), ...r }])
     if (de === 'assistant' && opt.animation && !r.tableau && !r.action && !r.graphique
         && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setAnime(id)
     if (de === 'assistant' && !ouvertRef.current) setNonLus((n) => n + 1)
+    // 207 : une réponse courte, assistant fermé, s'affiche dans une bulle.
+    if (de === 'assistant' && !ouvertRef.current && b(207) && r.texte && r.texte.length <= 180 && !r.tableau && !r.action && !r.choix?.length) {
+      setBulle(r.texte); window.setTimeout(() => setBulle((x) => (x === r.texte ? null : x)), 9000)
+    }
   }
   const modifier = (id: string, r: Partial<Message>) =>
     setMessages((l) => l.map((x) => (x.id === id ? { ...x, ...r } : x)))
+
+  /* ═══════ LES 210 IDÉES : CE QUI ARRIVE TOUT SEUL (components/AssistantPlus2.tsx) ═══════ */
+  /** 212 : la prochaine réponse remplace ce message au lieu de s'ajouter. */
+  const remplacerProchain = useRef<string | null>(null)
+  const idees2 = useIdees2({
+    b, actives2, ouvert, charge, jour, cle: cleMemoire, prefs, majPrefs: (p) => setPrefs((x) => ({ ...x, ...p })),
+    ajouter: (de, r) => ajouter(de, r as Reponse), env2: () => env2(), admin: estAdministrateur(role),
+    agentOuvert: ctx.agent ? { id: ctx.agent.id, nom: ctx.agent.nom } : undefined,
+    premiereFois: charge && messages.length === 0 && Object.keys(habitudes).length === 0,
+    sitesNoms: async () => { const s = await chargerSites(); return [...s.principaux.map((x) => x.name), ...s.annexes.map((x) => x.name)] },
+    onSynchro: (tables) => {
+      const q = derniereQuestionTableau.current
+      const dernier = messages[messages.length - 1]
+      if (!q || !dernier?.tableau || dernier.question !== q.texte || !tables.some((t) => ['pointages', 'employees', 'remplacant_journees', 'conges'].includes(t))) return
+      remplacerProchain.current = dernier.id
+      void envoyerSilencieux(q.texte)
+    },
+  })
+  /* ── 204 : la connexion revient, les actions en attente sont proposées. ── */
+  useEffect(() => {
+    if (!b(204)) return
+    const revenu = () => {
+      const l = fileHL.current.splice(0)
+      if (l.length) ajouter('assistant', { texte: `La connexion est revenue : ${l.length} action(s) attendaient. Confirmez-les à nouveau :` })
+      for (const m of l) ajouter('assistant', { texte: m.texte, action: m.action, details: m.details, avertissements: m.avertissements, etat: 'attente' })
+    }
+    window.addEventListener('online', revenu)
+    return () => window.removeEventListener('online', revenu)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actives2])
+  /* ── 206 : Ctrl + Maj + Espace, la petite barre de question. ── */
+  useEffect(() => {
+    if (!b(206)) return
+    const touche = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && (e.code === 'Space' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); setBarreRapide((v) => !v) }
+    }
+    window.addEventListener('keydown', touche, true)
+    return () => window.removeEventListener('keydown', touche, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actives2])
+  /* ── 121 / 122 / 174 / 270 : les autres écrans demandent à l'assistant. ── */
+  useEffect(() => {
+    const demander = (ev: Event) => {
+      const d = (ev as CustomEvent<{ texte: string; plus2?: Plus2 }>).detail
+      if (!d) return
+      setOuvert(true)
+      if (d.plus2) { ajouter('moi', { texte: d.texte }); void repondrePlus2(d.plus2, d.texte) } else void envoyer(d.texte)
+    }
+    window.addEventListener('assistant:demander', demander)
+    if (b(270) && new URLSearchParams(location.search).get('assistant') === '1') setOuvert(true)
+    return () => window.removeEventListener('assistant:demander', demander)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actives2])
+  /* ── 163 : la fenêtre se rouvre comme on l'a laissée. ── */
+  useEffect(() => {
+    if (!b(163)) return
+    const g = lireLocal<boolean>(`${cleMemoire}:grand`)
+    if (g != null) setGrand(g)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actives2])
+  useEffect(() => { if (b(163)) ecrireLocal(`${cleMemoire}:grand`, grand) }, [grand]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── LES ALERTES DE LA CLOCHE, dites en messages. Une fois par jour
         chacune : celles déjà dites aujourd'hui ne reviennent pas. ── */
@@ -682,6 +788,13 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     const recus = (r.data ?? []) as unknown as Agent[]
     let trouves = classerAgents(nom, recus)
     if (trouves.length === 0 && recus.length > 0) trouves = recus
+    // 242 : Mohamed, Mohammed, Mohamad… le même nom.
+    if (trouves.length === 0 && b(242)) {
+      for (const v of nomsVariantes(nom)) {
+        const rv = await lire(clausesRecherche(v, true))
+        if (!rv.error && (rv.data ?? []).length) { trouves = classerAgents(v, rv.data as unknown as Agent[]); if (!trouves.length) trouves = rv.data as unknown as Agent[]; break }
+      }
+    }
     if (trouves.length === 0) {
       // Une faute de frappe : on compare à toute la liste de la société.
       const t = await lire(null)
@@ -1529,9 +1642,38 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     }
   }
 
+  function env2(): EnvPlus2 {
+    return {
+      ...env(), societes: idees2.societes, dernierRefus: dernierRefus.current, habitudes,
+      peutAgir: env().peutAgir || idees2.delegue,
+      echanges: messages.map(({ de, texte, quand }) => ({ de, texte, quand })),
+      derniereAction: derniereAction.current?.cases.map((c) => ({ employee_id: c.employee_id, nom: c.nom, date: c.date })) ?? null,
+    }
+  }
+
   /** Ce que toute réponse fait en sortant : la liste retenue (114), l'agent (115), la longueur (57), la question. */
   function finir(r: Reponse, question?: string): Reponse {
     const x: Reponse = { ...r, question, ...(r.action && !r.etat ? { etat: 'attente' as const } : {}) }
+    // 209 : téléphone et C.I.N. masqués, sauf si la question les demande.
+    if (b(209) && !demandePrive(question ?? '')) {
+      x.texte = masquerPrive(x.texte)
+      if (x.lignes) x.lignes = x.lignes.map(masquerPrive)
+      if (x.tableau) x.tableau = { ...x.tableau, lignes: x.tableau.lignes.map((l) => l.map((c) => (typeof c === 'string' ? masquerPrive(c) : c))) }
+    }
+    // 185 : une question en lettres arabes, les mots connus de la réponse en arabe.
+    if (b(185) && question && ecritEnArabe(question)) {
+      x.texte = versArabe(x.texte)
+      if (x.lignes) x.lignes = x.lignes.map(versArabe)
+      x.rtl = true
+    }
+    // 267 : rien trouvé — pourquoi, et une question plus large.
+    if (b(267) && question && !r.action && /^(Aucun|Aucune|Personne|Rien|Je ne trouve)/.test(r.texte) && !r.choix?.length) {
+      const large = question.replace(/\b(aujourd[’']?hui|hier|demain|ce mois|cette semaine)\b/gi, 'ce mois').replace(/\s+(à|a|sur|au)\s+[\p{L} ]+$/u, '')
+      x.lignes = [...(x.lignes ?? []), 'Rien ne correspond à ces conditions (période, site ou nom). Essayez plus large :']
+      x.choix = [{ libelle: large === question ? `${question} (ce mois)` : large, question: large === question ? `${question} ce mois` : large }]
+    }
+    // 211 : comment le chiffre a été compté.
+    if (b(211) && !x.calcul && (r.chiffre || r.tableau?.total)) x.calcul = CALCUL_PAR_DEFAUT
     if (r.groupe) dernierGroupe.current = r.groupe
     else if (r.tableau?.ids?.some(Boolean)) dernierGroupe.current = { ids: r.tableau.ids.filter(Boolean) as string[], libelle: 'cette liste' }
     if (r.agentLien) dernierAgent.current = r.agentLien
@@ -1620,6 +1762,97 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     }
   }
 
+  /** Les 210 idées : la réponse, puis ce que le panneau fait lui-même (special). */
+  async function repondrePlus2(i: Plus2, question: string) {
+    setOccupe(true)
+    try {
+      const r = await traiterPlus2(i, env2(), actives2)
+      const sp = r.special
+      if (sp?.genre === 'annuler') {
+        const pile = pileActions.current.slice(-Math.max(1, sp.n))
+        if (!pile.length) { ajouter('assistant', { texte: 'Rien à annuler : je n’ai rien changé depuis l’ouverture de cette page.' }); return }
+        const avant = new Map<string, CaseAvant>()
+        for (const x of [...pile].reverse()) for (const c of x.cases) avant.set(`${c.employee_id}|${c.date}`, c)
+        ajouter('assistant', { texte: `Annuler mes ${pile.length} dernière(s) action(s) ? À confirmer :`, action: { genre: 'annuler', libelle: pile.map((x) => x.libelle).join(' ; '), cases: [...avant.values()], n: pile.length }, etat: 'attente' })
+        return
+      }
+      if (sp?.genre === 'exporter') { await exporterConversation(); return }
+      if (sp?.genre === 'societe') { naviguer(`/c/${sp.id}`); ajouter('assistant', { texte: r.texte }); return }
+      if (sp?.genre === 'relancer') { ajouter('assistant', { texte: r.texte }); setOccupe(false); await envoyer(sp.question); return }
+      if (sp?.genre === 'fichier') fichierAttendu.current = sp
+      if (sp?.genre === 'excel') {
+        const { exporterExcel } = await import('./AssistantTableau')
+        await exporterExcel({ colonnes: sp.colonnes, lignes: sp.lignes, titre: sp.nom })
+      }
+      const x = finir({ ...(r as Reponse), progres: r.progres, calcul: r.calcul, rtl: r.rtl, ...(sp?.genre === 'vocal' ? { vocal: sp.agent } : {}) }, question)
+      if (x.tableau && question) derniereQuestionTableau.current = { texte: question, id: '' }
+      ajouter('assistant', x)
+    } catch (e) {
+      ajouter('assistant', { texte: `Je n’ai pas pu répondre : ${messageErreur(e as Error) || 'erreur inconnue'}.` })
+    } finally {
+      setOccupe(false)
+    }
+  }
+
+  /** 165 : la conversation du jour en PDF. */
+  async function exporterConversation() {
+    const [{ jsPDF }] = await Promise.all([import('jspdf')])
+    const doc = new jsPDF()
+    const auj = new Date().toISOString().slice(0, 10)
+    let y = 16
+    doc.setFontSize(13); doc.text(`Assistant Pointage — conversation du ${formatDateFr(jour)}`, 14, y); y += 8
+    doc.setFontSize(10)
+    for (const m of messages.filter((x) => x.quand.slice(0, 10) === auj && !x.montant)) {
+      const lignes = doc.splitTextToSize(`${m.de === 'moi' ? 'Moi' : 'Assistant'} (${new Date(m.quand).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}) : ${[m.texte, ...(m.lignes ?? [])].join(' — ')}`, 180) as string[]
+      for (const l of lignes) { if (y > 285) { doc.addPage(); y = 16 } doc.text(l, 14, y); y += 5 }
+      y += 2
+    }
+    doc.save(`assistant-${jour}.pdf`)
+    ajouter('assistant', { texte: 'La conversation du jour est téléchargée en PDF (sans les salaires).' })
+  }
+
+  /** 141 et 152 : le fichier attendu par l'assistant (liste du client, PDF à résumer). */
+  async function lireFichierAttendu(f: File): Promise<boolean> {
+    const sp = fichierAttendu.current
+    if (!sp || sp.genre !== 'fichier') return false
+    fichierAttendu.current = null
+    ajouter('moi', { texte: `📎 ${f.name}` })
+    setOccupe(true)
+    try {
+      let texte = ''
+      if (/pdf$/i.test(f.name) || f.type === 'application/pdf') {
+        const { lireParOcr } = await import('../lib/ocr')
+        texte = (await lireParOcr(f)).paragraphes.join('\n')
+      } else if (/\.(xlsx|csv)$/i.test(f.name)) {
+        const { lireTableur } = await import('../lib/lireTableur')
+        texte = (await lireTableur(f)).map((l) => l.join(' ')).join('\n')
+      } else texte = await f.text()
+      if (sp.quoi === 'pdf') {
+        const dates = [...texte.matchAll(/([^\n.]{0,60}?)\b(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2}\s+(?:janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre)\s+\d{4})\b/gi)]
+        ajouter('assistant', dates.length
+          ? { texte: `${dates.length} date(s) trouvée(s) dans « ${f.name} » :`, lignes: dates.slice(0, 20).map((d) => `${d[2]} — ${d[1].trim() || '…'}`) }
+          : { texte: `Aucune date trouvée dans « ${f.name} »${texte.trim() ? '' : ' (aucun texte lisible : un scan net marche mieux)'}.` })
+      } else {
+        const site = sp.site!
+        const noms = texte.split(/\n+/).map((l) => l.replace(/[\d;,|\t]+/g, ' ').trim()).filter((l) => /[A-Za-zÀ-ÿ]{3,}/.test(l) && l.split(/\s+/).length <= 6)
+        const { data } = await supabase.from('employees').select('id, nom_prenom').in('site_id', site.ids).is('date_sortie', null).is('archive_le', null)
+        const agents = (data ?? []) as { id: string; nom_prenom: string }[]
+        const { cleNom } = await import('../lib/assistantIdees2')
+        const cle = (x: string) => cleNom(x).split(' ').sort().join(' ')
+        const chezNous = new Set(agents.map((x) => cle(x.nom_prenom)))
+        const client = new Set(noms.map(cle))
+        const manquent = noms.filter((x) => !chezNous.has(cle(x)))
+        const enTrop = agents.filter((x) => !client.has(cle(x.nom_prenom)))
+        ajouter('assistant', { texte: `Liste du client (${noms.length} noms) comparée aux ${agents.length} agents de ${site.nom} :`,
+          lignes: [`Sur la liste du client mais pas affectés chez nous (${manquent.length}) : ${manquent.slice(0, 30).join(', ') || 'aucun'}`,
+                   `Affectés chez nous mais absents de la liste du client (${enTrop.length}) : ${enTrop.slice(0, 30).map((x) => x.nom_prenom).join(', ') || 'aucun'}`] })
+      }
+    } catch (e) {
+      ajouter('assistant', { texte: `Je n’ai pas pu lire ce fichier : ${messageErreur(e as Error) || 'erreur inconnue'}.` })
+    } finally { setOccupe(false) }
+    return true
+  }
+
   /** Un bouton qui fait un geste (idées) : la réponse s'ajoute à la conversation. */
   async function faireChoix(c: Choix) {
     ajouter('moi', { texte: c.libelle })
@@ -1635,6 +1868,7 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     if ((a(23) || a(116)) && prefs.surnoms) x = appliquerSurnoms(x, prefs.surnoms)
     if (a(20)) x = datesLibres(x, jour)
     if (a(78)) x = languesMelangees(x)
+    if (actives2.size) x = reecrire2(x, jour, actives2, ctx.agent?.nom ?? (a(115) ? dernierAgent.current?.nom : null))
     // « X c'est Y » se garde tel quel : pas de mot « site » ajouté dans un surnom.
     if (a(117) && !((a(23) || a(116)) && lireSurnom(x))) {
       try {
@@ -1658,6 +1892,32 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     // HABITUDES (option) : une phrase déjà apprise se comprend comme la question choisie alors.
     const appris = opt.habitudes ? aliasDe(habitudes, t) : null
     const phrase = await preparerPhrase(appris ?? t)
+    // LES 210 IDÉES d'abord : la FAQ de l'équipe (210), deux questions (181), puis leurs phrases.
+    if (actives2.size) {
+      const faq = idees2.reponseFaq(t)
+      if (faq) { ajouter('assistant', { texte: faq, source: { libelle: 'FAQ de l’équipe' } }); return }
+      const noms = await idees2.noms()
+      const p2 = comprendre2(phrase, jour, actives2, o, noms)
+      if (p2) {
+        setHabitudes((h) => ({ ...h, [`plus2:${p2.n}`]: (h[`plus2:${p2.n}`] ?? 0) + 1 }))
+        void repondrePlus2(p2, t)
+        return
+      }
+      const deux = b(181) ? deuxMorceaux(phrase) : null
+      if (deux) {
+        const compris = (x: string) => comprendre2(x, jour, actives2, o, noms) ?? comprendrePlus(x, jour, actives, o) ?? (['inconnu', 'incomplet'].includes(comprendre(x, jour, o).genre) ? null : comprendre(x, jour, o))
+        const [i1, i2] = deux.map(compris)
+        if (i1 && i2 && JSON.stringify(i1) !== JSON.stringify(i2)) {
+          for (const [k, i] of [[0, i1], [1, i2]] as const) {
+            ajouter('assistant', { texte: `${k + 1}. ${deux[k]}` })
+            if ('genre' in i && i.genre === 'plus2') await repondrePlus2(i as Plus2, deux[k])
+            else if ('genre' in i && i.genre === 'plus') await repondrePlus(i as Plus, deux[k])
+            else await repondre(i as Intention, undefined, deux[k])
+          }
+          return
+        }
+      }
+    }
     // LES 119 IDÉES d'abord : une phrase qu'elles ne connaissent pas suit les règles d'avant.
     const plus = actives.size ? comprendrePlus(phrase, jour, actives, o) : null
     if (plus) {
@@ -1741,12 +2001,13 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
           avant = a.cases.map((c) => ({ employee_id: c.employee_id, nom: c.nom, date: c.date, avant: vu.get(`${c.employee_id}|${c.date}`) ?? null }))
         }
         const texte = await a.executer()
-        if (avant.length && !/refus/i.test(texte)) derniereAction.current = { libelle: a.libelle, cases: avant }
+        if (avant.length && !/refus/i.test(texte)) noterAction({ libelle: a.libelle, cases: avant })
         journaliser(a.libelle)
         rafraichir()
         void qc.invalidateQueries()
-        modifier(m.id, { etat: /refus|Arrêt/.test(texte) ? 'annule' : 'fait' })
-        ajouter('assistant', { texte })
+        modifier(m.id, { etat: /refus|Arrêt/.test(texte) ? 'annule' : 'fait', ...(b(234) && avant.length && !/refus|Arrêt/.test(texte) ? { annulableJusqua: Date.now() + 30_000 } : {}) })
+        if (/refus|Arrêt/.test(texte)) dernierRefus.current = texte
+        ajouter('assistant', { texte, ...(b(190) && /refus|Arrêt/.test(texte) && expliquerErreur(texte) ? { lignes: [expliquerErreur(texte)!] } : {}) })
         return
       }
       if (a.genre === 'pointer') {
@@ -1755,17 +2016,17 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
           p_employee_id: a.agent.id, p_date: a.date, p_type: a.lettre,
         })
         if (error) throw error
-        if (avant.length) derniereAction.current = { libelle: `${a.agent.nom_prenom} en ${a.lettre} le ${jourLisible(a.date)}`, cases: avant }
+        if (avant.length) noterAction({ libelle: `${a.agent.nom_prenom} en ${a.lettre} le ${jourLisible(a.date)}`, cases: avant })
       } else if (a.genre === 'effacer') {
         for (const p of a.pointages) {
           const { error } = await supabase.rpc('supprimer_pointage', { p_pointage_id: p.id })
           if (error) throw error
         }
         if (opt.annuler) {
-          derniereAction.current = {
+          noterAction({
             libelle: `case de ${a.agent.nom_prenom} effacée le ${jourLisible(a.date)}`,
             cases: [{ employee_id: a.agent.id, nom: a.agent.nom_prenom, date: a.date, avant: a.pointages[0]?.type_garde ?? null }],
-          }
+          })
         }
       } else if (a.genre === 'groupe' || a.genre === 'annuler') {
         await confirmerPlusieurs(m, a)
@@ -1780,8 +2041,17 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         ? `C’est fait : ${a.agent.nom_prenom} est en ${a.lettre} (${LIBELLE_LETTRE[a.lettre]}) le ${jourLisible(a.date)}.`
         : `C’est fait : la case de ${a.agent.nom_prenom} du ${jourLisible(a.date)} est vide.` })
     } catch (e) {
+      const msg = messageErreur(e as Error) || 'erreur inconnue'
+      // 204 : sans connexion, l'action attend le retour du réseau.
+      if (b(204) && (!navigator.onLine || /fetch|network|Failed/i.test(msg))) {
+        fileHL.current.push(m)
+        modifier(m.id, { etat: 'attente' })
+        ajouter('assistant', { texte: 'Pas de connexion : l’action attend. Je vous la propose à nouveau dès que le réseau revient.' })
+        return
+      }
+      dernierRefus.current = msg
       modifier(m.id, { etat: 'annule' })
-      ajouter('assistant', { texte: `La base a refusé : ${messageErreur(e as Error) || 'erreur inconnue'}` })
+      ajouter('assistant', { texte: `La base a refusé : ${msg}`, ...(b(190) && expliquerErreur(msg) ? { lignes: [expliquerErreur(msg)!] } : {}) })
     }
   }
 
@@ -1811,9 +2081,13 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
     }
     modifier(m.id, { etat: faits > 0 ? 'fait' : 'annule' })
     if (a.genre === 'groupe' && avant.length && faits > 0) {
-      derniereAction.current = { libelle: `${a.site} en ${a.lettre} le ${jourLisible(a.date)}`, cases: avant.slice(0, faits) }
+      noterAction({ libelle: `${a.site} en ${a.lettre} le ${jourLisible(a.date)}`, cases: avant.slice(0, faits) })
     }
-    if (a.genre === 'annuler' && faits === cases.length) derniereAction.current = null
+    if (a.genre === 'annuler' && faits === cases.length) {
+      // 149 : « annule encore » défait l'action d'avant.
+      pileActions.current = pileActions.current.slice(0, -(a.n ?? 1))
+      derniereAction.current = b(149) ? pileActions.current[pileActions.current.length - 1] ?? null : null
+    }
     const quoi = a.genre === 'groupe' ? `${faits} case${faits > 1 ? 's' : ''} sur ${cases.length} en ${a.lettre}` : `${faits} case${faits > 1 ? 's' : ''} sur ${cases.length} remise${faits > 1 ? 's' : ''} comme avant`
     ajouter('assistant', { texte: refus ? `${quoi}. Arrêt au premier refus de la base — ${refus}` : `C’est fait : ${quoi}.` })
   }
@@ -1886,7 +2160,21 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   /** 27 : la fin de la question, parmi les exemples, les favoris et vos questions habituelles. */
   function completer(debut: string): string[] {
     const n = debut.trim().toLowerCase()
-    const exemples = [...favoris, ...questionsHabituelles(habitudes, 10), ...EXEMPLES_QUESTIONS, ...EXEMPLES_IDEES.filter((x) => actives.has(x[0])).map((x) => x[1])]
+    // 145 : « / » montre les commandes.
+    if (b(145) && n.startsWith('/')) return COMMANDES.filter(([k]) => k.startsWith(n)).map(([k, , lib]) => `${k} — ${lib}`)
+    const exemples = [...favoris, ...questionsHabituelles(habitudes, 10), ...EXEMPLES_QUESTIONS, ...EXEMPLES_IDEES.filter((x) => actives.has(x[0])).map((x) => x[1]),
+      ...EXEMPLES_IDEES2.filter((x) => actives2.has(x[0])).map((x) => x[1])]
+    // 268 : le dernier mot complété par un nom de site, de société ou d'agent récent.
+    if (b(268)) {
+      const mots = debut.trimEnd().split(/\s+/)
+      const dernier = (mots[mots.length - 1] ?? '').toLowerCase()
+      if (dernier.length >= 3) {
+        const noms = [...(sitesConnus.current?.annexes.map((x) => x.name) ?? []), ...(sitesConnus.current?.principaux.map((x) => x.name) ?? []),
+          ...idees2.societes.map((x) => x.name), ...(prefs.agentsRecents ?? []).map((x) => x.nom)]
+        const prop = [...new Set(noms)].filter((x) => x.toLowerCase().startsWith(dernier) && x.toLowerCase() !== dernier).slice(0, 4)
+        if (prop.length) return prop.map((x) => [...mots.slice(0, -1), x].join(' '))
+      }
+    }
     return [...new Set(exemples)].filter((q) => q.toLowerCase().includes(n) && q.toLowerCase() !== n).slice(0, 8)
   }
 
@@ -1920,10 +2208,60 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   })()
   // HABITUDES (option) : les questions que ce compte pose le plus, en premier.
   const habituelles = opt.habitudes ? questionsHabituelles(habitudes, 3) : []
-  const suggestions = [...habituelles, ...[...deLEcran, ...generales.filter((s) => !deLEcran.includes(s))]
+  // 189 : les exemples de l'écran ouvert ; 134 : ceux du rôle.
+  const deLaPage2 = b(189) && page ? (EXEMPLES_PAGES[page.segment === 'validation' ? 'pointage' : page.segment === 'espace-superviseur' ? 'superviseurs' : page.segment === 'gestion' ? 'gestion' : page.segment] ?? []) : []
+  const duRole = b(134) ? (SUGGESTIONS_ROLE[role] ?? []) : []
+  const suggestions = [...habituelles, ...[...deLaPage2, ...deLEcran, ...duRole, ...generales.filter((s) => !deLEcran.includes(s))]
     .filter((s) => !habituelles.some((h) => h.toLowerCase() === s.toLowerCase()))]
-    .slice(0, (deLEcran.length ? 6 : 5) + habituelles.length)
+    .filter((s, k, l) => l.indexOf(s) === k)
+    .slice(0, (deLEcran.length || deLaPage2.length ? 6 : 5) + habituelles.length)
   const ecran = decrireEcran()
+
+  /** 235 : une action dangereuse (50 cases ou plus, déplacement d'annexe). */
+  const dangereuse = (m: Message) => m.action?.genre === 'plus' && ((m.action.cases?.length ?? 0) >= 50 || /^Déplacer/.test(m.action.libelle) || (m.action.details?.length ?? 0) >= 50)
+
+  /** 178 : l'action sur une copie — les totaux du mois de chaque agent, avant et après. */
+  async function essayer(m: Message) {
+    const a0 = m.action
+    if (a0?.genre !== 'plus' || !a0.cases?.length) return
+    const ids = [...new Set(a0.cases.map((c) => c.employee_id))].slice(0, 300)
+    const dates = a0.cases.map((c) => c.date).sort()
+    const du = `${dates[0].slice(0, 7)}-01`, au = `${dates[dates.length - 1].slice(0, 7)}-31`
+    const { data } = await supabase.from('pointages').select('employee_id, pointed_on, type_garde').in('employee_id', ids).gte('pointed_on', du).lte('pointed_on', au.replace(/-31$/, `-${new Date(Date.UTC(Number(au.slice(0, 4)), Number(au.slice(5, 7)), 0)).getUTCDate()}`))
+    const avant = new Map<string, Map<string, string>>()
+    for (const p of (data ?? []) as { employee_id: string; pointed_on: string; type_garde: string | null }[]) { const x = avant.get(p.employee_id) ?? new Map<string, string>(); x.set(p.pointed_on, p.type_garde ?? ''); avant.set(p.employee_id, x) }
+    const lignes: (string | number)[][] = []
+    for (const id of ids) {
+      const x = new Map(avant.get(id) ?? [])
+      const t = (mm: Map<string, string>) => [...mm.values()].filter((l) => LETTRES_TRAVAIL.includes(l)).length
+      const ab = (mm: Map<string, string>) => [...mm.values()].filter((l) => l === 'AJ').length
+      const t0 = t(x), a0_ = ab(x)
+      for (const c of a0.cases.filter((y) => y.employee_id === id)) x.set(c.date, c.lettre)
+      lignes.push([a0.cases.find((y) => y.employee_id === id)!.nom, `${t0} → ${t(x)}`, `${a0_} → ${ab(x)}`])
+    }
+    ajouter('assistant', { texte: 'Essai sur une copie (rien n’est écrit) : jours travaillés et absences du mois, avant → après.', tableau: { colonnes: ['Agent', 'Travaillés', 'Absences'], lignes, titre: 'Essai' } })
+  }
+
+  /** 191 : la grosse action attend l'accord d'un autre administrateur. */
+  async function demanderAccord(m: Message) {
+    const a0 = m.action
+    if (a0?.genre !== 'plus' || !a0.cases?.length) return
+    const e = await partageEcrire(env(), 'accord', { libelle: a0.libelle, cases: a0.cases })
+    modifier(m.id, { etat: 'annule' })
+    ajouter('assistant', { texte: e ? `Pas envoyé : ${e.message}` : 'Demande d’accord envoyée : un autre administrateur la verra à l’ouverture de son assistant, et l’exécutera s’il est d’accord.' })
+  }
+
+  /** 290 : la réponse en image. */
+  async function enImage(id: string) {
+    const el = document.getElementById(`assistant-message-${id}`)
+    if (!el) return
+    const { default: html2canvas } = await import('html2canvas-pro')
+    const c = await html2canvas(el, { backgroundColor: '#ffffff', scale: 2 })
+    const lien = document.createElement('a')
+    lien.download = `assistant-${jour}.png`
+    lien.href = c.toDataURL('image/png')
+    lien.click()
+  }
 
   function soumettre(e: FormEvent) {
     e.preventDefault()
@@ -1961,16 +2299,45 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
         )}
       </button>
 
+      {!ouvert && bulle && (
+        <button type="button" data-testid="assistant-bulle" onClick={() => { setBulle(null); setOuvert(true) }}
+          className="fixed right-4 bottom-36 z-[55] max-w-xs rounded-2xl rounded-br-sm bg-white px-3 py-2 text-left text-sm text-slate-800 shadow-xl ring-1 ring-slate-200 md:bottom-20 print:hidden">
+          {bulle}
+        </button>
+      )}
+      {!ouvert && barreRapide && (
+        <form data-testid="assistant-barre-rapide" onSubmit={(e) => { e.preventDefault(); const t = saisie; setBarreRapide(false); void envoyer(t) }}
+          className="fixed bottom-24 left-1/2 z-[56] flex w-[min(560px,90vw)] -translate-x-1/2 gap-2 rounded-2xl bg-white p-2 shadow-2xl ring-1 ring-slate-300 print:hidden">
+          <input autoFocus value={saisie} onChange={(e) => setSaisie(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setBarreRapide(false) }}
+            placeholder="Question rapide à l’assistant…" className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none" />
+          <button type="submit" className="rounded-xl bg-emerald-600 px-3 text-sm font-medium text-white">Demander</button>
+        </form>
+      )}
+      {b(136) && (prefs.epingles?.length ?? 0) > 0 && page && ['accueil', 'tableau', 'dashboard'].includes(page.segment) && (
+        <Epingles epingles={prefs.epingles!} retirer={(k) => majPrefs({ epingles: prefs.epingles!.filter((_, i) => i !== k) })} />
+      )}
+
       {ouvert && (
         <div
           data-testid="assistant-panneau"
+          data-assistant-panneau=""
           role="dialog"
           aria-label="Assistant"
-          className={grand && a(28)
+          data-sombre={b(288) && prefs.sombre ? '' : undefined}
+          style={{ ...(b(269) && prefs.grandTexte ? { fontSize: '115%' } : {}), ...(b(289) && prefs.flottant ? { left: posFlottant.x, top: posFlottant.y, right: 'auto', bottom: 'auto', height: 360, width: 300 } : {}) }}
+          className={`assistant-panneau-2 ${grand && a(28)
             ? 'fixed inset-2 z-[55] flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:inset-y-4 md:right-4 md:left-auto md:w-[min(760px,60vw)] print:hidden'
-            : 'fixed right-4 bottom-36 z-[55] flex h-[min(600px,70vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:bottom-20 print:hidden'}
+            : 'fixed right-4 bottom-36 z-[55] flex h-[min(600px,70vh)] w-[min(400px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl md:bottom-20 print:hidden'}`}
         >
-          <div className="flex items-center justify-between border-b border-slate-100 bg-slate-900 px-4 py-3 text-white">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 text-white"
+            style={{ background: (b(162) && COULEURS[prefs.couleur ?? '']) || '#0f172a', cursor: b(289) && prefs.flottant ? 'move' : undefined }}
+            onMouseDown={(e) => {
+              if (!(b(289) && prefs.flottant) || (e.target as HTMLElement).closest('button')) return
+              const x0 = e.clientX - posFlottant.x, y0 = e.clientY - posFlottant.y
+              const bouge = (m: MouseEvent) => setPosFlottant({ x: Math.max(0, m.clientX - x0), y: Math.max(0, m.clientY - y0) })
+              const fin = () => { window.removeEventListener('mousemove', bouge); window.removeEventListener('mouseup', fin) }
+              window.addEventListener('mousemove', bouge); window.addEventListener('mouseup', fin)
+            }}>
             <div className="min-w-0">
               <p className="text-sm font-semibold">Assistant</p>
               <p className="text-[11px] text-slate-400">Ne connaît que Pointage · rien ne sort du serveur</p>
@@ -2010,13 +2377,28 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
             </div>
           )}
 
+          {b(319) && idees2.memos.length > 0 && (
+            <div data-testid="assistant-memos" className="space-y-0.5 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[12px] text-amber-900">
+              {idees2.memos.map((x, k) => <p key={k}>📌 {x.texte}</p>)}
+            </div>
+          )}
+
           <div ref={fil} className="flex-1 space-y-2 overflow-y-auto bg-slate-50 px-3 py-3"
-            onDragOver={(e) => { if (a(82) || a(81)) e.preventDefault() }}
+            onKeyDown={(e) => {
+              if (!b(205) || !['ArrowDown', 'ArrowUp'].includes(e.key)) return
+              const boutons = [...(fil.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])]
+              const k = boutons.indexOf(document.activeElement as HTMLButtonElement)
+              const suivant = boutons[e.key === 'ArrowDown' ? (k < 0 ? boutons.length - 1 : Math.min(boutons.length - 1, k + 1)) : Math.max(0, k - 1)]
+              if (suivant) { e.preventDefault(); suivant.focus() }
+            }}
+            tabIndex={b(205) ? -1 : undefined}
+            onDragOver={(e) => { if (a(82) || a(81) || fichierAttendu.current) e.preventDefault() }}
             onDrop={(e) => {
               const f = e.dataTransfer.files?.[0]
               if (!f) return
               e.preventDefault()
-              if (/^image\//.test(f.type) && a(81)) void lirePhoto(f)
+              if (fichierAttendu.current) void lireFichierAttendu(f)
+              else if (/^image\//.test(f.type) && a(81)) void lirePhoto(f)
               else if (a(82)) void lireFichierTableur(f)
             }}>
             {messages.length === 0 && (
@@ -2035,7 +2417,9 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                   </button>
                 )}
                 <div
-                  {...(m.montant ? { 'data-montant': '' } : {})}
+                  id={`assistant-message-${m.id}`}
+                  {...(m.montant || (b(146) && m.de === 'assistant' && /\d[\d\s.,]*\s?DH/.test([m.texte, ...(m.lignes ?? []), m.brouillon ?? ''].join(' '))) ? { 'data-montant': '' } : {})}
+                  dir={m.rtl ? 'rtl' : undefined}
                   className={`max-w-[90%] rounded-2xl px-3 py-2 text-sm ${
                     m.de === 'moi' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-800 shadow-sm'}`}
                 >
@@ -2065,23 +2449,30 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                     <TableauAssistant tableau={m.tableau} excel={opt.tableaux || a(83)} onAgent={ouvrirFiche} />
                   ))}
                   {m.graphique && <div className="max-w-md"><GraphiqueBarres barres={m.graphique} /></div>}
+                  {m.progres && <BarreProgres {...m.progres} />}
+                  {m.vocal && b(296) && <EnregistreurVocal agent={m.vocal} env={env2} fini={(t) => { modifier(m.id, { vocal: undefined }); ajouter('assistant', { texte: t }) }} />}
                   {m.chiffre && (
-                    <div data-testid="assistant-chiffre" className="mt-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-center">
+                    <div data-testid="assistant-chiffre" onClick={() => m.calcul && modifier(m.id, { voirCalcul: !m.voirCalcul })} className={`mt-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-center ${m.calcul ? 'cursor-pointer' : ''}`}>
                       <p className="text-3xl font-bold tabular-nums text-emerald-700">{m.chiffre.valeur}</p>
                       <p className="text-[12px] text-emerald-800">{m.chiffre.legende}</p>
                     </div>
                   )}
+                  {m.calcul && b(211) && (m.voirCalcul
+                    ? <p data-testid="assistant-calcul" className="mt-1 rounded-lg bg-slate-50 px-2 py-1 text-[11px] text-slate-500">Comment c’est compté : {m.calcul}</p>
+                    : !m.chiffre && <button type="button" onClick={() => modifier(m.id, { voirCalcul: true })} className="mt-1 text-[11px] text-slate-400 hover:text-emerald-700">Comment c’est compté ?</button>)}
                   {m.etapes && (
                     <ol data-testid="assistant-etapes" className="mt-2 space-y-1">
-                      {m.etapes.map((e, k) => (
+                      {m.etapes.map((e0, k) => { const e = b(291) && m.cochees?.includes(k) ? { ...e0, fait: true } : e0; return (
                         <li key={k} className="flex items-start gap-2 rounded-lg bg-slate-50 px-2 py-1.5 text-[13px]">
-                          <span className={`mt-0.5 flex h-4 w-4 flex-none items-center justify-center rounded-full text-[10px] font-bold ${e.fait ? 'bg-emerald-600 text-white' : e.fait === false ? 'bg-amber-400 text-white' : 'border border-slate-300 text-slate-400'}`}>
+                          <span role={b(291) ? 'checkbox' : undefined} aria-checked={b(291) ? Boolean(e.fait) : undefined}
+                            onClick={() => b(291) && modifier(m.id, { cochees: m.cochees?.includes(k) ? m.cochees.filter((x) => x !== k) : [...(m.cochees ?? []), k] })}
+                            className={`mt-0.5 flex h-4 w-4 flex-none items-center justify-center rounded-full text-[10px] font-bold ${b(291) ? 'cursor-pointer' : ''} ${e.fait ? 'bg-emerald-600 text-white' : e.fait === false ? 'bg-amber-400 text-white' : 'border border-slate-300 text-slate-400'}`}>
                             {e.fait ? '✓' : e.fait === false ? '!' : k + 1}
                           </span>
                           <span className="flex-1 text-slate-700">{e.texte}</span>
                           {e.lien && <button type="button" onClick={() => aller(e.lien!)} className="flex-none text-[12px] font-medium text-emerald-700 hover:underline">Ouvrir →</button>}
                         </li>
-                      ))}
+                      ) })}
                     </ol>
                   )}
                   {m.brouillon && (
@@ -2161,10 +2552,31 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                     </div>
                   )}
                   {m.action && <CarteAction m={m} onConfirmer={() => void confirmer(m)}
-                                             onAnnuler={() => modifier(m.id, { etat: 'annule' })} />}
+                                             onAnnuler={() => modifier(m.id, { etat: 'annule' })}
+                                             bloque={b(235) && dangereuse(m) && !m.oui} />}
+                  {m.action && m.etat === 'attente' && b(235) && dangereuse(m) && !m.oui && (
+                    <input data-testid="assistant-oui" placeholder="Tapez OUI pour confirmer" aria-label="Tapez OUI pour confirmer"
+                      onChange={(e) => { if (e.target.value.trim().toUpperCase() === 'OUI') modifier(m.id, { oui: true }) }}
+                      className="mt-1.5 w-full rounded-lg border border-red-300 px-2 py-1 text-[13px]" />
+                  )}
+                  {m.action?.genre === 'plus' && m.action.cases?.length && m.etat === 'attente' ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {b(178) && <button type="button" onClick={() => void essayer(m)} className="rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[12px] text-slate-700 hover:border-emerald-400">Essayer d’abord</button>}
+                      {b(191) && m.action.cases.length >= 50 && <button type="button" onClick={() => void demanderAccord(m)} className="rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[12px] text-slate-700 hover:border-emerald-400">Demander l’accord d’un autre admin</button>}
+                    </div>
+                  ) : null}
+                  {m.annulableJusqua && <Minuteur jusqua={m.annulableJusqua} annuler={() => { modifier(m.id, { annulableJusqua: undefined }); void envoyer('annule') }} />}
                   {m.de === 'assistant' && !m.action && (m.lignes || m.tableau || m.texte.length > 40) && (
                     <BarreReponse m={m} a={a} aller={aller} copier={copier} lire={lireAVoixHaute}
-                      avis={(v) => donnerAvis(m, v)} signaler={() => signaler(m)} partager={() => void partager(m)} />
+                      avis={(v) => donnerAvis(m, v)} signaler={() => signaler(m)} partager={() => void partager(m)}
+                      plus={[
+                        ...(b(136) ? [{ libelle: '📌', titre: 'Épingler sur l’accueil', faire: () => { majPrefs({ epingles: [{ texte: m.texte, lignes: m.lignes, chiffre: m.chiffre, tableau: m.tableau, quand: new Date().toISOString() }, ...(prefs.epingles ?? [])].slice(0, 5) }); ajouter('assistant', { texte: 'Épinglé sur l’accueil.' }) } }] : []),
+                        ...(b(263) ? [{ libelle: 'WhatsApp', titre: 'Copier pour WhatsApp', faire: () => void copier(pourWhatsApp(m)) }] : []),
+                        ...(b(290) ? [{ libelle: '🖼', titre: 'Enregistrer en image', faire: () => void enImage(m.id) }] : []),
+                      ]} />
+                  )}
+                  {b(266) && m.de === 'assistant' && (m.tableau || m.chiffre || m.lignes) && (
+                    <p className="mt-1 text-[10px] text-slate-400">données de {new Date(m.quand).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', 'h')}</p>
                   )}
                 </div>
               </div>
@@ -2189,10 +2601,10 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
               </button>
             ))}
           </div>
-          {a(27) && saisie.trim().length >= 2 && completer(saisie).length > 0 && (
+          {(a(27) || b(145) || b(268)) && (saisie.trim().length >= 2 || (b(145) && saisie.startsWith('/'))) && completer(saisie).length > 0 && (
             <div data-testid="assistant-complete" className="flex flex-col gap-0.5 border-t border-slate-100 px-3 pt-2">
               {completer(saisie).slice(0, 5).map((q) => (
-                <button key={q} type="button" onClick={() => { setSaisie(q.includes('…') ? q.replace(/\s*…\s*/, ' ').replace(/\s*\?\s*$/, '').trim() + ' ' : q); champ.current?.focus() }}
+                <button key={q} type="button" onClick={() => { setSaisie(q.startsWith('/') ? q.split(' — ')[0] : q.includes('…') ? q.replace(/\s*…\s*/, ' ').replace(/\s*\?\s*$/, '').trim() + ' ' : q); champ.current?.focus() }}
                   className="truncate rounded-lg px-2 py-1 text-left text-[13px] text-slate-600 hover:bg-emerald-50 hover:text-emerald-800">
                   ↳ {q}
                 </button>
@@ -2225,8 +2637,13 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
                   onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void lireFichierTableur(f) }} />
               </>
             )}
-            {opt.voix && <AssistantVoix onTexte={envoyer} desactive={occupe}
+            {(opt.voix || b(161)) && <AssistantVoix onTexte={envoyer} desactive={occupe} langue={b(241) && prefs.ton === 'darija' ? 'ar-MA' : 'fr-FR'}
               onRefus={(t) => ajouter('assistant', { texte: t })} />}
+            {(b(141) || b(152)) && fichierAttendu.current && (
+              <label title="Déposer le fichier demandé" className="flex cursor-pointer items-center rounded-xl border border-emerald-400 px-2 text-sm hover:bg-emerald-50">📄
+                <input type="file" accept=".pdf,.xlsx,.csv,.txt,application/pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void lireFichierAttendu(f) }} />
+              </label>
+            )}
             <button type="submit" disabled={occupe || !saisie.trim()}
               className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
               Envoyer
@@ -2257,8 +2674,8 @@ function TexteAnime({ texte }: { texte: string }) {
 }
 
 /** La carte d'une action : tout ce qui sera écrit, puis Confirmer / Annuler. */
-function CarteAction({ m, onConfirmer, onAnnuler }:
-  { m: Message; onConfirmer: () => void; onAnnuler: () => void }) {
+function CarteAction({ m, onConfirmer, onAnnuler, bloque }:
+  { m: Message; onConfirmer: () => void; onAnnuler: () => void; bloque?: boolean }) {
   const a = m.action!
   const lignes: [string, string][] = a.genre === 'plus' ? [
     ['Action', a.libelle],
@@ -2312,7 +2729,7 @@ function CarteAction({ m, onConfirmer, onAnnuler }:
       )}
       {m.etat === 'attente' || m.etat === 'envoi' ? (
         <div className="mt-2 flex gap-2">
-          <button type="button" onClick={onConfirmer} disabled={m.etat === 'envoi'}
+          <button type="button" onClick={onConfirmer} disabled={m.etat === 'envoi' || bloque}
             className="flex-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
             {m.etat === 'envoi' ? 'Envoi…' : 'Confirmer'}
           </button>
@@ -2329,7 +2746,8 @@ function CarteAction({ m, onConfirmer, onAnnuler }:
 }
 
 /** Les petits boutons sous une réponse, chacun sous son idée. */
-function BarreReponse({ m, a, aller, copier, lire, avis, signaler, partager }: {
+function BarreReponse({ m, a, aller, copier, lire, avis, signaler, partager, plus = [] }: {
+  plus?: { libelle: string; titre: string; faire: () => void }[]
   m: Message
   a: (n: number) => boolean
   aller: (route: string) => void
@@ -2345,8 +2763,8 @@ function BarreReponse({ m, a, aller, copier, lire, avis, signaler, partager }: {
     const w = window.open('', '_blank', 'width=900,height=700')
     if (!w) return
     const esc = (v: unknown) => String(v ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!))
-    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(m.tableau?.titre ?? 'Assistant')}</title>
-      <style>body{font:13px system-ui;margin:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5e1;padding:4px 6px;text-align:left}th{background:#f1f5f9}</style></head><body>
+    w.document.write(`<!doctype html><html lang="${m.rtl ? 'ar' : 'fr'}" dir="${m.rtl ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><title>${esc(m.tableau?.titre ?? 'Assistant')}</title>
+      <style>body{font:13px system-ui;margin:24px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5e1;padding:4px 6px;text-align:start}th{background:#f1f5f9}</style></head><body>
       <h2>${esc(m.texte)}</h2>${(m.lignes ?? []).map((l) => `<p>• ${esc(l)}</p>`).join('')}
       ${m.tableau ? `<table><tr>${m.tableau.colonnes.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${m.tableau.lignes.map((l) => `<tr>${l.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>` : ''}
       <p style="color:#64748b;margin-top:16px">Pointage — ${new Date().toLocaleString('fr-FR')}</p></body></html>`)
@@ -2376,6 +2794,23 @@ function BarreReponse({ m, a, aller, copier, lire, avis, signaler, partager }: {
     boutons.push(<button key="-" type="button" className={`${b} ${m.avis === 'moins' ? 'border-red-300 bg-red-50' : ''}`} title="Mauvaise réponse" onClick={() => avis('moins')}>👎</button>)
   }
   if (a(119)) boutons.push(<button key="r" type="button" className={b} disabled={m.signale} onClick={signaler}>{m.signale ? 'Signalée' : 'Signaler'}</button>)
+  plus.forEach((x, k) => boutons.push(<button key={`p${k}`} type="button" className={b} title={x.titre} onClick={x.faire}>{x.libelle}</button>))
   if (boutons.length === 0) return null
   return <div data-testid="assistant-barre" className="mt-1.5 flex flex-wrap gap-1">{boutons}</div>
+}
+
+/** 162 : les couleurs de l'en-tête de l'assistant. */
+const COULEURS: Record<string, string> = {
+  bleu: '#1e3a8a', vert: '#065f46', violet: '#4c1d95', orange: '#9a3412', rose: '#9d174d', gris: '#334155', noir: '#0a0a0a',
+}
+
+/** 234 : « Annuler (30 s) » après une action de l'assistant. */
+function Minuteur({ jusqua, annuler }: { jusqua: number; annuler: () => void }) {
+  const [reste, setReste] = useState(Math.ceil((jusqua - Date.now()) / 1000))
+  useEffect(() => {
+    const t = window.setInterval(() => setReste(Math.ceil((jusqua - Date.now()) / 1000)), 1000)
+    return () => window.clearInterval(t)
+  }, [jusqua])
+  if (reste <= 0) return null
+  return <button type="button" data-testid="assistant-minuteur" onClick={annuler} className="mt-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[12px] font-medium text-amber-800">Annuler ({reste} s)</button>
 }

@@ -52,7 +52,7 @@ export interface EnvPlus2 extends EnvPlus {
 const TRAVAIL = ['X', 'XX', 'RT', 'X05']
 const p2 = (n: number) => String(n).padStart(2, '0')
 const moisLisible = (a: number, m: number) => `${MOIS_FR[m - 1]} ${a}`
-const bornes = (a: number, m: number) => [`${a}-${p2(m)}-01`, `${a}-${p2(m)}-${p2(new Date(Date.UTC(a, m, 0)).getUTCDate())}`] as const
+const bornes = (a: number, m: number): [string, string] => [`${a}-${p2(m)}-01`, `${a}-${p2(m)}-${p2(new Date(Date.UTC(a, m, 0)).getUTCDate())}`]
 const pl = (n: number, un: string, plusieurs = `${un}s`) => `${n} ${n > 1 ? plusieurs : un}`
 const jourSemaine = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay()
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
@@ -221,11 +221,11 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
       const toutes = [...IDEES, ...IDEES2]
       const idee = toutes.find((x) => normaliser(`Assistant ${x.n} : ${x.libelle}`) === n || normaliser(x.libelle) === n)
         ?? toutes.find((x) => n.length >= 4 && normaliser(x.libelle).includes(n))
-      if (idee) return { texte: `« ${idee.libelle} » (Assistant ${idee.n}) : ${idee.aide}`, source: { libelle: 'Paramètres de programme', lien: 'parametres/programme' } }
+      if (idee) return { texte: `« ${idee.libelle} » (Assistant ${idee.n}) : ${idee.aide}`, source: { libelle: 'Paramètres de programme', lien: 'parametres?vue=programme' } }
       const { data } = await supabase.rpc('parametres_programme_connus')
       const opts = ((data ?? []) as { cle: string; libelle: string; aide: string | null }[])
       const o = opts.find((x) => normaliser(x.libelle) === n) ?? opts.find((x) => n.length >= 4 && normaliser(x.libelle).includes(n))
-      if (o) return { texte: `« ${o.libelle} » : ${o.aide ?? 'pas d’explication enregistrée.'}`, source: { libelle: 'Paramètres de programme', lien: 'parametres/programme' } }
+      if (o) return { texte: `« ${o.libelle} » : ${o.aide ?? 'pas d’explication enregistrée.'}`, source: { libelle: 'Paramètres de programme', lien: 'parametres?vue=programme' } }
       const g = expliquerRH(sujet)
       if (g) return { texte: g }
       const reg = trouverReglage(sujet)
@@ -471,7 +471,7 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
 
     /* ── 153. Un rappel accroché à une fiche ── */
     case 153: return unAgent(env, i.agent, async (ag) => {
-      const err = await partageEcrire(env, 'rappel', { texte: i.texte, employee_id: ag.id, nom: ag.nom_prenom, fiche: true }, env.userId, i.date)
+      const err = await partageEcrire(env, 'rappel', { texte: i.texte, employee_id: ag.id, nom: ag.nom_prenom, fiche: true }, null, i.date)
       if (err) return { texte: `Je n’ai pas pu noter le rappel : ${err.message}` }
       env.ajouterRappel(i.texte ?? '', i.date ?? env.jour)
       return { texte: `C’est noté pour le ${formatDateFr(i.date ?? env.jour)} : ${i.texte}. Le rappel paraît aussi sur la fiche de ${ag.nom_prenom}.`, agentLien: { id: ag.id, nom: ag.nom_prenom } }
@@ -581,7 +581,7 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
       const { data } = await supabase.rpc('parametres_programme_connus')
       const n = normaliser(i.texte ?? '').split(' ').filter((m) => m.length > 3 && !['change', 'changer', 'modifie', 'modifier', 'trouve', 'regle'].includes(m))
       const o = ((data ?? []) as { libelle: string; aide: string | null }[]).filter((x) => n.some((m) => normaliser(x.libelle).includes(m))).slice(0, 5)
-      if (o.length) return { texte: 'Dans Paramètres > Paramètres de programme :', lignes: o.map((x) => x.libelle), choix: [{ libelle: 'Ouvrir', lien: 'parametres/programme' }] }
+      if (o.length) return { texte: 'Dans Paramètres > Paramètres de programme :', lignes: o.map((x) => x.libelle), choix: [{ libelle: 'Ouvrir', lien: 'parametres?vue=programme' }] }
       return { texte: 'Je ne trouve pas ce réglage. Les réglages sont dans Paramètres (paie et programme), Réglages (votre compte) et Gestion (utilisateurs, sociétés).' }
     }
 
@@ -634,8 +634,8 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
       const { data: sp } = await supabase.from('sites').select('id, site_principal_id').in('id', s.ids)
       const princ = new Set(((sp ?? []) as { site_principal_id: string | null }[]).map((x) => x.site_principal_id).filter(Boolean))
       const l = (await superviseursDuJour(env, i.date ?? env.jour)).filter((x) => (x.site_id && s.ids.includes(x.site_id)) || (x.site_principal_id && princ.has(x.site_principal_id)))
-      if (!l.length) return { texte: `Personne ne supervise ${s.nom} le ${formatDateFr(i.date ?? env.jour)} : le bureau pointe ce site.`, source: { libelle: 'Superviseurs', lien: 'superviseurs' } }
-      return { texte: `${s.nom}, le ${formatDateFr(i.date ?? env.jour)} : ${[...new Set(l.map((x) => x.nom))].join(', ')}.`, source: { libelle: 'Superviseurs', lien: 'superviseurs' } }
+      if (!l.length) return { texte: `Personne ne supervise ${s.nom} le ${formatDateFr(i.date ?? env.jour)} : le bureau pointe ce site.`, source: { libelle: 'Superviseurs', lien: 'espace-superviseur' } }
+      return { texte: `${s.nom}, le ${formatDateFr(i.date ?? env.jour)} : ${[...new Set(l.map((x) => x.nom))].join(', ')}.`, source: { libelle: 'Superviseurs', lien: 'espace-superviseur' } }
     }
     case 169: {
       if (i.quoi === 'agent') return unAgent(env, i.agent, async (ag) => {
@@ -1106,7 +1106,7 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
 
     /* ── 220 / 237. Aide sur le compte, installation ── */
     case 220: return { texte: 'Changer votre mot de passe :', etapes: [
-      { texte: 'Cliquez sur votre nom en haut à droite, puis « Réglages ».', lien: 'reglages' },
+      { texte: 'Cliquez sur votre nom en haut à droite, puis « Réglages ».', lien: 'parametres?vue=reglages' },
       { texte: 'Section « Mon compte » : tapez l’ancien mot de passe, puis le nouveau deux fois.' },
       { texte: 'Enregistrez. Vous resterez connecté sur ce poste.' },
       { texte: 'Mot de passe oublié : un administrateur le remet à zéro dans Gestion > Utilisateurs.' },
@@ -1283,14 +1283,14 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
         const { data } = await supabase.from('employees').select('id, nom_prenom, cin, matricule, company_id, site_id, date_sortie, site:sites(name)').eq('company_id', env.companyId).eq('matricule', i.nombre ?? Number(i.texte)).limit(3)
         const l = (data ?? []) as unknown as AgentP[]
         if (!l.length) return { texte: `Aucun agent avec le matricule ${i.nombre ?? i.texte}.` }
-        return { texte: `Matricule ${i.nombre ?? i.texte} : ${l[0].nom_prenom}${l[0].site ? ` (${l[0].site.name})` : ''}${l[0].date_sortie ? ', sorti' : ''}.`, agentLien: { id: l[0].id, nom: l[0].nom_prenom }, choix: [{ libelle: 'Ouvrir sa fiche', lien: `employes?fiche=${l[0].id}` }] }
+        return { texte: `Matricule ${i.nombre ?? i.texte} : ${l[0].nom_prenom}${l[0].site ? ` (${l[0].site.name})` : ''}${l[0].date_sortie ? ', sorti' : ''}.`, agentLien: { id: l[0].id, nom: l[0].nom_prenom }, choix: [{ libelle: 'Ouvrir sa fiche', lien: `employes?agent=${l[0].id}` }] }
       }
       if (/contrat/.test(i.quoi ?? '')) {
         const { data } = await supabase.from('contrats').select('employee_id, numero, date_debut, date_fin').eq('company_id', env.companyId).ilike('numero', `%${i.texte}%`).limit(5)
         const l = (data ?? []) as { employee_id: string; numero: string; date_debut: string; date_fin: string | null }[]
         if (!l.length) return { texte: `Aucun contrat numéro « ${i.texte} ».` }
         const noms = await nomsAgents(l.map((x) => x.employee_id))
-        return { texte: `Contrat ${l[0].numero} : ${noms.get(l[0].employee_id)?.nom ?? ''}, du ${formatDateFr(l[0].date_debut)}${l[0].date_fin ? ` au ${formatDateFr(l[0].date_fin)}` : ''}.`, agentLien: { id: l[0].employee_id, nom: noms.get(l[0].employee_id)?.nom ?? '' }, choix: [{ libelle: 'Ouvrir sa fiche', lien: `employes?fiche=${l[0].employee_id}` }] }
+        return { texte: `Contrat ${l[0].numero} : ${noms.get(l[0].employee_id)?.nom ?? ''}, du ${formatDateFr(l[0].date_debut)}${l[0].date_fin ? ` au ${formatDateFr(l[0].date_fin)}` : ''}.`, agentLien: { id: l[0].employee_id, nom: noms.get(l[0].employee_id)?.nom ?? '' }, choix: [{ libelle: 'Ouvrir sa fiche', lien: `employes?agent=${l[0].employee_id}` }] }
       }
       return { texte: `Les ${i.quoi}s imprimés n’ont pas de numéro enregistré dans Pointage : cherchez par le nom de l’agent, ou par « matricule … » ou « contrat … ».` }
     }
@@ -1536,10 +1536,10 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
         const n = normaliser(i.agent ?? '')
         const x = n ? l.find((y) => normaliser(y.nom).includes(n)) : l[1] ?? l[0]
         if (!x) return { texte: `« ${i.agent} » n’est pas parmi les agents consultés récemment.` }
-        env.aller(`employes?fiche=${x.id}`)
+        env.aller(`employes?agent=${x.id}`)
         return { texte: `J’ouvre la fiche de ${x.nom}.`, agentLien: x }
       }
-      return { texte: 'Agents consultés récemment :', choix: l.slice(0, 8).map((x) => ({ libelle: x.nom, lien: `employes?fiche=${x.id}` })) }
+      return { texte: 'Agents consultés récemment :', choix: l.slice(0, 8).map((x) => ({ libelle: x.nom, lien: `employes?agent=${x.id}` })) }
     }
 
     /* ── 272. Fiches incomplètes ── */
@@ -1552,7 +1552,7 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
       const l = ((fp ?? []) as { site_id: string; statut: string; fiches_presence_lignes: { id: string }[] }[])
         .map((f) => ({ f, s: tab.get(f.site_id) })).filter((x) => x.s && x.f.fiches_presence_lignes.length < x.s.agents)
       if (!l.length) return { texte: 'Aucune fiche du jour incomplète : chaque fiche reçue a autant de lignes que d’agents sur le site.' }
-      return { texte: `${pl(l.length, 'fiche incomplète', 'fiches incomplètes')} aujourd’hui :`, tableau: { colonnes: ['Site', 'Superviseur', 'Lignes', 'Agents', 'Manquent'], lignes: l.map((x) => [x.s!.nom, x.s!.superviseur_nom ?? '', x.f.fiches_presence_lignes.length, x.s!.agents, x.s!.agents - x.f.fiches_presence_lignes.length]), titre: 'Fiches incomplètes' }, source: { libelle: 'Fiches des superviseurs', lien: 'superviseurs' } }
+      return { texte: `${pl(l.length, 'fiche incomplète', 'fiches incomplètes')} aujourd’hui :`, tableau: { colonnes: ['Site', 'Superviseur', 'Lignes', 'Agents', 'Manquent'], lignes: l.map((x) => [x.s!.nom, x.s!.superviseur_nom ?? '', x.f.fiches_presence_lignes.length, x.s!.agents, x.s!.agents - x.f.fiches_presence_lignes.length]), titre: 'Fiches incomplètes' }, source: { libelle: 'Fiches des superviseurs', lien: 'espace-superviseur' } }
     }
 
     /* ── 275. Agents disponibles ── */
@@ -1674,7 +1674,7 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
       }
       if (!l.length) return { texte: i.n === 294 ? 'Tous les comptes se sont connectés ces 30 derniers jours.' : 'Aucun compte à désactiver.' }
       return { texte: i.n === 294 ? `${pl(l.length, 'compte')} sans connexion depuis 30 jours :` : `${pl(l.length, 'compte')} à regarder (personne partie, ou pas de connexion depuis 60 jours) :`,
-        tableau: { colonnes: ['Compte', 'Rôle', 'Dernière activité'], lignes: l.map((u) => [u.full_name || u.username, u.role, derniere.get(u.user_id) ? heure(derniere.get(u.user_id)!) : 'plus de 90 jours']), titre: 'Comptes' }, source: { libelle: 'Utilisateurs', lien: 'admin/utilisateurs' } }
+        tableau: { colonnes: ['Compte', 'Rôle', 'Dernière activité'], lignes: l.map((u) => [u.full_name || u.username, u.role, derniere.get(u.user_id) ? heure(derniere.get(u.user_id)!) : 'plus de 90 jours']), titre: 'Comptes' }, source: { libelle: 'Utilisateurs', lien: 'gestion?vue=utilisateurs' } }
     }
 
     /* ── 296. La note vocale : le panneau enregistre ── */
@@ -1792,7 +1792,7 @@ async function traiter(i: Plus2, env: EnvPlus2, actives: Set<number>): Promise<R
         { texte: `Noter la date de fin du marché dans Sites (fiche du site).`, lien: 'sites' },
         { texte: `Déplacer les ${fi.length} agents : « Déplace tous les agents de l’annexe ${s.nom} vers … », ou sortir ceux qui partent.`, fait: fi.length === 0 },
         { texte: 'Vérifier que le pointage du mois est complet jusqu’au dernier jour.' },
-        { texte: 'Retirer l’affectation du superviseur (Superviseurs).', lien: 'superviseurs' },
+        { texte: 'Retirer l’affectation du superviseur (Superviseurs).', lien: 'espace-superviseur' },
         { texte: 'Supprimer l’annexe vide (elle reste 30 jours dans la corbeille) : « Annexes vides ».' },
       ], groupe: { ids: fi.map((f) => f.id), libelle: `les agents de ${s.nom}` } }
     }

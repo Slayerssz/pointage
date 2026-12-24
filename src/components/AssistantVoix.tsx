@@ -40,8 +40,10 @@ function constructeur(): ConstructeurReconnaissance | null {
   return C
 }
 
-export default function AssistantVoix({ onTexte, desactive, onRefus }: {
+export default function AssistantVoix({ onTexte, desactive, onRefus, langue = 'fr-FR' }: {
   onTexte: (t: string) => void; desactive?: boolean; onRefus?: (t: string) => void
+  /** IDÉE 241 : « ar-MA » pour la darija, seulement si l'appareil la reconnaît lui-même. */
+  langue?: string
 }) {
   const [ecoute, setEcoute] = useState(false)
   const reco = useRef<Reconnaissance | null>(null)
@@ -58,13 +60,13 @@ export default function AssistantVoix({ onTexte, desactive, onRefus }: {
     const C = constructeur()
     if (!C) return
     let etat = 'unavailable'
-    try { etat = await C.available!({ langs: ['fr-FR'], processLocally: true }) } catch { /* indisponible */ }
+    try { etat = await C.available!({ langs: [langue], processLocally: true }) } catch { /* indisponible */ }
     if (etat !== 'available') {
       onRefus?.('La dictée n’est pas disponible sur cet ordinateur : il ne sait pas reconnaître la voix sans l’envoyer à un service extérieur.')
       return
     }
     const r = new C()
-    r.lang = 'fr-FR'
+    r.lang = langue
     r.processLocally = true
     r.interimResults = false
     r.maxAlternatives = 1
