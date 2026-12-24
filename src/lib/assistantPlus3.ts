@@ -26,6 +26,9 @@ import {
 import { COLONNES_FICHE, fiches, infosSites, listeAgents, type EnvPlus2, type Fiche, type ReponseP2 } from './assistantPlus2'
 import { cinRangee, nomNettoye, refusCin, refusCnss, refusRib, refusTelephone, telephoneEspace } from './verifications'
 
+/** Une lecture refusée ou en erreur ne doit pas passer pour « aucun ». */
+const lu = <T extends { error: unknown }>(r: T): T => { if (r.error) throw r.error; return r }
+
 export type ReponseP3 = Omit<ReponseP2, 'special'> & {
   special?: ReponseP2['special'] | { genre: 'suite'; prefixe: string }
 }
@@ -87,7 +90,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
   switch (i.n) {
     /* ── 331. Pointé sur deux sites le même jour (fiches des superviseurs) ── */
     case 331: {
-      const { data: fs } = await supabase.from('fiches_presence').select('id, site_id, jour').eq('company_id', env.companyId).gte('jour', du).lte('jour', finEcoulee)
+      const { data: fs } = lu(await supabase.from('fiches_presence').select('id, site_id, jour').eq('company_id', env.companyId).gte('jour', du).lte('jour', finEcoulee))
       const f = (fs ?? []) as { id: string; site_id: string; jour: string }[]
       const parFiche = new Map(f.map((x) => [x.id, x]))
       const lignes = await parPaquets<{ fiche_id: string; employee_id: string | null; remplace_par_employee: string | null }>(f.map((x) => x.id),
@@ -189,7 +192,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
 
     /* ── 337. Remplaçant sur deux sites le même jour ── */
     case 337: {
-      const { data } = await supabase.from('remplacant_journees').select('remplacant_id, site_id, date_jour').eq('company_id', env.companyId).gte('date_jour', du).lte('date_jour', au)
+      const { data } = lu(await supabase.from('remplacant_journees').select('remplacant_id, site_id, date_jour').eq('company_id', env.companyId).gte('date_jour', du).lte('date_jour', au))
       const par = new Map<string, Set<string>>()
       for (const x of (data ?? []) as { remplacant_id: string; site_id: string | null; date_jour: string }[]) {
         const k = `${x.remplacant_id}|${x.date_jour}`
@@ -208,7 +211,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
     /* ── 338. Avance plus grande que le net ── */
     case 338: {
       if (!salaires) return pasSalaires
-      const { data } = await supabase.rpc('demandes_avance_liste', { p_company: env.companyId })
+      const { data } = lu(await supabase.rpc('demandes_avance_liste', { p_company: env.companyId }))
       const att = ((data ?? []) as DemandeAvance[]).filter((d) => d.statut === 'en_attente')
       if (!att.length) return { texte: 'Aucune demande d’avance en attente.' }
       const [ce, avant] = await Promise.all([lignesPaie(env, annee, mois), lignesPaie(env, mois === 1 ? annee - 1 : annee, mois === 1 ? 12 : mois - 1)])
@@ -281,7 +284,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
 
     /* ── 343. Payés sans bulletin ── */
     case 343: {
-      const { data: per } = await supabase.from('periodes_paie').select('id').eq('company_id', env.companyId).eq('annee', annee).eq('mois', mois).maybeSingle()
+      const { data: per } = lu(await supabase.from('periodes_paie').select('id').eq('company_id', env.companyId).eq('annee', annee).eq('mois', mois).maybeSingle())
       if (!per) return { texte: `${moisLisible(annee, mois)} n’est pas encore ouvert dans La Paie.` }
       const pid = (per as { id: string }).id
       const [pa, bu, lp] = await Promise.all([
@@ -388,7 +391,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
 
     /* ── 350. L'avis sur une demande de congé ── */
     case 350: return unAgent(env, i.agent, async (ag) => {
-      const { data } = await supabase.rpc('demandes_conge_liste', { p_company: env.companyId })
+      const { data } = lu(await supabase.rpc('demandes_conge_liste', { p_company: env.companyId }))
       const d = ((data ?? []) as DemandeConge[]).find((x) => x.employee_id === ag.id && x.statut === 'en_attente')
       if (!d) return { texte: `${ag.nom_prenom} n’a pas de demande de congé en attente.`, agentLien: { id: ag.id, nom: ag.nom_prenom } }
       const [{ data: sol }, pts] = await Promise.all([
@@ -416,7 +419,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
       const s = await leSite(env, i.site)
       if (typeof s === 'string') return { texte: s }
       const jour = i.date ?? env.jour
-      const { data: fs } = await supabase.from('fiches_presence').select('id, site_id, statut').in('site_id', s.ids).eq('jour', jour)
+      const { data: fs } = lu(await supabase.from('fiches_presence').select('id, site_id, statut').in('site_id', s.ids).eq('jour', jour))
       const f = ((fs ?? []) as { id: string; site_id: string; statut: string }[]).find((x) => ['soumise', 'verifiee'].includes(x.statut))
       if (!f) return { texte: `Aucune fiche envoyée à ${s.nom} le ${jourLisible(jour)} : rien à renvoyer.` }
       const [{ data: ls }, ags] = await Promise.all([
@@ -437,7 +440,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
 
     /* ── 352. Fiches renvoyées pas corrigées ── */
     case 352: {
-      const { data } = await supabase.from('fiches_presence').select('site_id, jour, motif_retour, soumise_par').eq('company_id', env.companyId).eq('statut', 'retournee').order('jour')
+      const { data } = lu(await supabase.from('fiches_presence').select('site_id, jour, motif_retour, soumise_par').eq('company_id', env.companyId).eq('statut', 'retournee').order('jour'))
       const l = (data ?? []) as { site_id: string; jour: string; motif_retour: string | null; soumise_par: string | null }[]
       if (!l.length) return { texte: 'Aucune fiche renvoyée en attente de correction.' }
       const [ss, us] = await Promise.all([sitesDeLaSociete(env), utilisateurs()])
@@ -450,7 +453,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
 
     /* ── 353. Heure d'envoi par superviseur ── */
     case 353: {
-      const { data } = await supabase.from('fiches_presence').select('jour, soumise_par, soumise_le').eq('company_id', env.companyId).gte('jour', decaler(env.jour, -30)).not('soumise_le', 'is', null)
+      const { data } = lu(await supabase.from('fiches_presence').select('jour, soumise_par, soumise_le').eq('company_id', env.companyId).gte('jour', decaler(env.jour, -30)).not('soumise_le', 'is', null))
       const l = (data ?? []) as { jour: string; soumise_par: string | null; soumise_le: string }[]
       if (!l.length) return { texte: 'Aucune fiche envoyée ces 30 derniers jours.' }
       const par = new Map<string, number[]>()
@@ -469,7 +472,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
     /* ── 354. Pointages loin du site ── */
     case 354: {
       const d1 = i.du ?? decaler(env.jour, -6), d2 = i.au ?? env.jour
-      const { data } = await supabase.from('positions_pointage').select('site_id, jour, user_id, distance_m, loin').eq('company_id', env.companyId).gte('jour', d1).lte('jour', d2)
+      const { data } = lu(await supabase.from('positions_pointage').select('site_id, jour, user_id, distance_m, loin').eq('company_id', env.companyId).gte('jour', d1).lte('jour', d2))
       const l = (data ?? []) as { site_id: string; jour: string; user_id: string | null; distance_m: number | null; loin: boolean }[]
       if (!l.length) return { texte: `Aucune position enregistrée du ${formatDateFr(d1)} au ${formatDateFr(d2)}.`, lignes: ['La position n’est notée que si l’option « position au pointage » est allumée pour les superviseurs.'] }
       const loin = l.filter((x) => x.loin)
@@ -482,7 +485,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
 
     /* ── 355. Fiches arrivées en retard ── */
     case 355: {
-      const { data } = await supabase.from('fiches_presence').select('site_id, jour, soumise_le').eq('company_id', env.companyId).gte('jour', decaler(env.jour, -7)).not('soumise_le', 'is', null)
+      const { data } = lu(await supabase.from('fiches_presence').select('site_id, jour, soumise_le').eq('company_id', env.companyId).gte('jour', decaler(env.jour, -7)).not('soumise_le', 'is', null))
       const l = ((data ?? []) as { site_id: string; jour: string; soumise_le: string }[]).filter((x) => jourCasa(x.soumise_le) > x.jour)
       const note = 'Pointage ne note pas si la fiche était hors ligne : je montre celles envoyées après la fin de leur journée.'
       if (!l.length) return { texte: 'Aucune fiche des 7 derniers jours n’est arrivée après la fin de sa journée.', lignes: [note] }
@@ -498,7 +501,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
       if (typeof s === 'string') return { texte: s }
       const ags = await fiches(env, { sites: s.ids })
       if (!ags.length) return { texte: `Aucun agent à ${s.nom}.` }
-      const { data } = await supabase.from('automatisations_agents').select('employee_id, actif, automatisation:automatisations(nom, jours_repos, lettre_travail, lettre_repos, actif)').in('employee_id', ags.map((x) => x.id))
+      const { data } = lu(await supabase.from('automatisations_agents').select('employee_id, actif, automatisation:automatisations(nom, jours_repos, lettre_travail, lettre_repos, actif)').in('employee_id', ags.map((x) => x.id)))
       const auto = new Map(((data ?? []) as unknown as { employee_id: string; actif: boolean; automatisation: { jours_repos: number[]; lettre_travail: string; lettre_repos: string; actif: boolean } | null }[])
         .filter((x) => x.actif && x.automatisation?.actif).map((x) => [x.employee_id, x.automatisation!]))
       const jours: string[] = []
@@ -531,7 +534,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
     case 358: {
       if (!env.peutAgir) return lectureSeule
       return unAgent(env, i.agent, async (ag) => {
-        const { data } = await supabase.from('automatisations_agents').select('actif, automatisation:automatisations(nom)').eq('employee_id', ag.id).maybeSingle()
+        const { data } = lu(await supabase.from('automatisations_agents').select('actif, automatisation:automatisations(nom)').eq('employee_id', ag.id).maybeSingle())
         const x = data as unknown as { actif: boolean; automatisation: { nom: string } | null } | null
         if (!x?.actif) return { texte: `${ag.nom_prenom} n’a pas d’automatisation en marche.`, agentLien: { id: ag.id, nom: ag.nom_prenom } }
         return { texte: `Arrêter l’automatisation « ${x.automatisation?.nom ?? ''} » de ${ag.nom_prenom} ? Les cases déjà posées restent ; les jours suivants se poseront à la main.`,
@@ -593,7 +596,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
         if (c === 'cin') v = cinRangee(v)
         if (c === 'rib') v = v.replace(/\D/g, '')
         if (c === 'ville' || c === 'banque') v = v.toUpperCase()
-        const { data } = await supabase.from('employees').select(c).eq('id', ag.id).maybeSingle()
+        const { data } = lu(await supabase.from('employees').select(c).eq('id', ag.id).maybeSingle())
         const avant = (data as Record<string, string | null> | null)?.[c] ?? null
         return { texte: `${LIBELLES_CHAMPS[c]} de ${ag.nom_prenom} :`,
           action: { genre: 'plus', libelle: `Enregistrer le ${LIBELLES_CHAMPS[c]} de ${ag.nom_prenom}`, details: [`${LIBELLES_CHAMPS[c]} : ${avant ?? 'vide'} → ${v}`],
@@ -656,7 +659,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
       if (!us.length) return { texte: `Je ne trouve pas de superviseur « ${i.texte} ».` }
       const u = us[0]
       const d1 = i.du ?? decaler(env.jour, -6), d2 = i.au && i.au < env.jour ? i.au : env.jour
-      const { data: aff } = await supabase.from('superviseur_sites').select('site_id, jusqu_au').eq('superviseur', u.user_id).eq('company_id', env.companyId)
+      const { data: aff } = lu(await supabase.from('superviseur_sites').select('site_id, jusqu_au').eq('superviseur', u.user_id).eq('company_id', env.companyId))
       const sites = [...new Set(((aff ?? []) as { site_id: string | null; jusqu_au: string | null }[]).filter((x) => x.site_id && (!x.jusqu_au || x.jusqu_au >= d1)).map((x) => x.site_id!))]
       if (!sites.length) return { texte: `${u.full_name || u.username} n’a pas de site dans cette société.` }
       const [{ data: fs }, pts, ss] = await Promise.all([
@@ -700,7 +703,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
     /* ── 370 / 371. La clôture de chaque société ── */
     case 370: case 371: {
       const soc = env.societes.length ? env.societes : [{ id: env.companyId, name: 'cette société' }]
-      const { data: per } = await supabase.from('periodes_paie').select('id, company_id, statut, pointage_valide_le, paie_validee_le').in('company_id', soc.map((s) => s.id)).eq('annee', annee).eq('mois', mois)
+      const { data: per } = lu(await supabase.from('periodes_paie').select('id, company_id, statut, pointage_valide_le, paie_validee_le').in('company_id', soc.map((s) => s.id)).eq('annee', annee).eq('mois', mois))
       const ps = (per ?? []) as { id: string; company_id: string; pointage_valide_le: string | null; paie_validee_le: string | null }[]
       const [{ data: vp }, lignes] = await Promise.all([
         ps.length ? supabase.from('validations_paiement').select('periode_id, statut').in('periode_id', ps.map((p) => p.id)) : Promise.resolve({ data: [] }),
@@ -743,7 +746,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
     case 373: {
       const soc = env.societes.length ? env.societes : [{ id: env.companyId, name: 'cette société' }]
       const [a0, m0] = env.jour.split('-').map(Number)
-      const { data: per } = await supabase.from('periodes_paie').select('id, company_id, annee, mois, statut').in('company_id', soc.map((s) => s.id)).order('annee').order('mois')
+      const { data: per } = lu(await supabase.from('periodes_paie').select('id, company_id, annee, mois, statut').in('company_id', soc.map((s) => s.id)).order('annee').order('mois'))
       const ps = ((per ?? []) as { id: string; company_id: string; annee: number; mois: number; statut: string }[]).filter((p) => p.annee * 12 + p.mois < a0 * 12 + m0)
       const { data: vp } = ps.length ? await supabase.from('validations_paiement').select('periode_id, statut').in('periode_id', ps.map((p) => p.id)) : { data: [] }
       const fermes = new Set(((vp ?? []) as { periode_id: string; statut: string }[]).filter((x) => x.statut === 'validee').map((x) => x.periode_id))
@@ -799,7 +802,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
     case 377: {
       if (!salaires) return pasSalaires
       return unAgent(env, i.agent, async (ag) => {
-        const { data } = await supabase.from('bulletins_emis').select('jours, salaire_brut, avance, net_a_payer, cree_le').eq('employee_id', ag.id).eq('annee', annee).eq('mois', mois).maybeSingle()
+        const { data } = lu(await supabase.from('bulletins_emis').select('jours, salaire_brut, avance, net_a_payer, cree_le').eq('employee_id', ag.id).eq('annee', annee).eq('mois', mois).maybeSingle())
         const b = data as { jours: number; salaire_brut: number; avance: number; net_a_payer: number; cree_le: string } | null
         const lien = `bulletins?q=${encodeURIComponent(ag.nom_prenom)}`
         if (!b) {
@@ -866,7 +869,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
     /* ── 381 / 382. Les dettes ouvertes, et celles qui partent ── */
     case 381: case 382: {
       if (!salaires) return pasSalaires
-      const { data } = await supabase.from('dettes').select('employee_id, libelle, montant_total, montant_rembourse, date_creation').eq('company_id', env.companyId).eq('soldee', false)
+      const { data } = lu(await supabase.from('dettes').select('employee_id, libelle, montant_total, montant_rembourse, date_creation').eq('company_id', env.companyId).eq('soldee', false))
       const d = (data ?? []) as { employee_id: string; libelle: string; montant_total: number; montant_rembourse: number; date_creation: string }[]
       const par = new Map<string, { reste: number; depuis: string; libelles: string[] }>()
       for (const x of d) {
@@ -921,7 +924,7 @@ export async function traiterPlus3(i: Plus3, env: EnvPlus2): Promise<ReponseP3> 
         const us = await unUtilisateur(i.pour)
         if (!us.length) return { texte: `Je ne trouve personne « ${i.pour} ».` }
         const u = us[0]
-        const { data } = await supabase.from('assistant_partage').select('id').eq('company_id', env.companyId).eq('genre', 'remplacant').eq('de_user', u.user_id).is('lu_le', null)
+        const { data } = lu(await supabase.from('assistant_partage').select('id').eq('company_id', env.companyId).eq('genre', 'remplacant').eq('de_user', u.user_id).is('lu_le', null))
         const ouvertes = ((data ?? []) as { id: string }[]).map((x) => x.id)
         return { texte: `Répondre à ${u.full_name || u.username} ? Il le lira sur son téléphone${ouvertes.length ? ` ; ses ${pl(ouvertes.length, 'demande')} de remplaçant passeront en « traitée »` : ''}.`,
           action: { genre: 'plus', libelle: `Répondre à ${u.full_name || u.username}`, details: [`« ${i.texte} »`],
@@ -1074,10 +1077,10 @@ export async function carteCertificat(env: EnvPlus, sp: { agent?: { id: string; 
 
 /** 383 : les agents sans lettre ou absents aujourd'hui, sur les sites du superviseur connecté. */
 export async function manquesSuperviseur(jour: string, companyId?: string): Promise<{ site: string; noms: string[] }[]> {
-  const { data } = await supabase.rpc('superviseur_mes_sites', { p_company: companyId ?? null })
+  const { data } = lu(await supabase.rpc('superviseur_mes_sites', { p_company: companyId ?? null }))
   const sites = (data ?? []) as { site_id: string; annexe: string }[]
   return Promise.all(sites.map(async (s) => {
-    const { data: l } = await supabase.rpc('fiche_du_jour', { p_site: s.site_id, p_jour: jour })
+    const { data: l } = lu(await supabase.rpc('fiche_du_jour', { p_site: s.site_id, p_jour: jour }))
     const lignes = (l ?? []) as { nom_prenom: string; type_garde: string | null; est_remplacant: boolean }[]
     return { site: s.annexe, noms: lignes.filter((x) => !x.est_remplacant && (!x.type_garde || x.type_garde === 'AJ')).map((x) => `${x.nom_prenom}${x.type_garde === 'AJ' ? ' (absent)' : ''}`) }
   }))

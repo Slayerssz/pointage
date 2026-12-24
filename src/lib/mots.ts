@@ -342,6 +342,20 @@ const MOTS: Record<string, [string, string]> = {
   mdpDifferents: ['Les deux mots de passe ne sont pas identiques.', 'كلمتا المرور غير متطابقتين.'],
   rappelLe: ['Rappel le', 'تذكير في'],
   meRappeler: ['Me la rappeler le (facultatif)', 'ذكّرني بها في (اختياري)'],
+  // ── L'assistant du superviseur (Assistant 383 / 384) ──
+  asstQuiManque: ['Qui manque à mon site ?', 'من الغائب في موقعي؟'],
+  asstDemander: ['Demander', 'اسأل'],
+  asstPersonne: ['personne ne manque', 'لا أحد غائب'],
+  asstAucunSite: ['Aucun site à votre nom aujourd’hui.', 'لا يوجد موقع باسمك اليوم.'],
+  asstDemandePour: ['Demande pour le', 'طلب ليوم'],
+  asstChoisirSite: ['Choisissez le site, puis « Envoyer au bureau ».', 'اختر الموقع، ثم «إرسال إلى المكتب».'],
+  asstJeComprends: ['Je comprends : « qui manque à mon site ? »', 'أفهم: «من الغائب في موقعي؟»'],
+  asstEtRemplacant: [' et « il me faut un remplaçant pour … demain »', ' و«أحتاج معوِّضًا لـ… غدًا»'],
+  asstPasEnvoye: ['Pas envoyé :', 'لم يُرسَل:'],
+  asstEnvoyee: ['Demande envoyée au bureau. La réponse s’affichera ici.', 'تم إرسال الطلب إلى المكتب. سيظهر الجواب هنا.'],
+  asstLeBureau: ['Le bureau :', 'المكتب:'],
+  asstVu: ['Vu', 'تمت القراءة'],
+  asstEnvoyerBureau: ['Envoyer au bureau', 'إرسال إلى المكتب'],
 }
 
 /** Le mot, dans la langue demandée. */

@@ -252,7 +252,7 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
       {agir.error && (
         <div className="mb-3"><ErrorNote>{messageErreur(agir.error as Error)}</ErrorNote></div>
       )}
-      {optConformes && vue === 'file' && conformes.length > 0 && (
+      {optConformes && vue !== 'manquantes' && conformes.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
           <span className="min-w-0 flex-1 text-sm text-emerald-900">
             {conformes.length} fiche(s) n’ont rien à corriger : complètes et remplies sur place.
