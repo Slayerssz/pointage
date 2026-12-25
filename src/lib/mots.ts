@@ -356,6 +356,36 @@ const MOTS: Record<string, [string, string]> = {
   asstLeBureau: ['Le bureau :', 'المكتب:'],
   asstVu: ['Vu', 'تمت القراءة'],
   asstEnvoyerBureau: ['Envoyer au bureau', 'إرسال إلى المكتب'],
+  // ── La cinquième liste (BLOC 134) ──
+  feriesAVenir: ['Prochains jours fériés', 'العطل الرسمية المقبلة'],
+  aucunFerie: ['Aucun jour férié prévu pour l’instant.', 'لا توجد عطلة رسمية مبرمجة حاليًا.'],
+  resteAvantLimite: ['Temps restant pour envoyer la fiche', 'الوقت المتبقي لإرسال الورقة'],
+  limitePassee: ['Heure limite passée', 'تجاوزت الساعة القصوى'],
+  avant: ['avant', 'قبل'],
+  heuresCourt: ['h', 'س'],
+  minutesCourt: ['min', 'د'],
+  proposerCandidat: ['Proposer un candidat', 'اقتراح مرشح'],
+  mesCandidats: ['Mes candidats', 'مرشحيّ'],
+  nomCandidat: ['Nom et prénom du candidat', 'الاسم الكامل للمرشح'],
+  telephoneCandidat: ['Téléphone', 'الهاتف'],
+  cinCandidat: ['C.I.N.', 'رقم البطاقة الوطنية'],
+  candidatEnvoye: ['Candidat envoyé. Le bureau vous répondra ici.', 'تم إرسال المرشح. سيجيبك المكتب هنا.'],
+  confierSites: ['Confier mes sites pendant un congé', 'إسناد مواقعي خلال العطلة'],
+  confierAide: ['Pendant ces jours, votre collègue pointe vos sites à votre place.',
+                'خلال هذه الأيام، يسجّل زميلك الحضور في مواقعك بدلًا منك.'],
+  choisirCollegue: ['Choisir un collègue…', 'اختر زميلًا…'],
+  aucunCollegue: ['Aucun collègue des mêmes sociétés.', 'لا يوجد زميل من نفس الشركات.'],
+  confier: ['Confier', 'إسناد'],
+  sitesConfiesA: ['Sites confiés à', 'المواقع مسندة إلى'],
+  sitesRecusDe: ['Sites reçus de', 'مواقع مستلمة من'],
+  chercherRemplacant: ['Nom ou téléphone…', 'الاسم أو الهاتف…'],
+  confirmerArrivee: ['Remplaçant arrivé', 'وصل النائب'],
+  arriveA: ['Arrivé à', 'وصل على الساعة'],
+  pieceJointe: ['Pièce jointe (photo ou PDF)', 'مرفق (صورة أو PDF)'],
+  ouvrirPiece: ['Ouvrir la pièce jointe', 'فتح المرفق'],
+  choisirFichier: ['Choisir un fichier', 'اختيار ملف'],
+  compteBloque: ['Ce compte est bloqué : demandez à l’administrateur de le débloquer.',
+                 'هذا الحساب محظور: اطلب من المدير فتحه.'],
 }
 
 /** Le mot, dans la langue demandée. */
@@ -481,6 +511,18 @@ const REFUS: [string, string][] = [
   ['Dites ce dont vous avez besoin.', 'حدِّد ما تحتاجه.'],
   // BLOC 104
   ['Position illisible.', 'الموقع غير مقروء.'],
+  // BLOC 134
+  ['Écrivez le nom du candidat.', 'اكتب اسم المرشح.'],
+  ['Photo refusée.', 'الصورة مرفوضة.'],
+  ['Action réservée à l’administrateur.', 'إجراء مخصص للمدير.'],
+  ['Seul un superviseur confie ses sites.', 'المشرف وحده يسند مواقعه.'],
+  ['La date de début est déjà passée.', 'تاريخ البداية قد مضى.'],
+  ['Soixante jours au plus.', 'ستون يومًا على الأكثر.'],
+  ['Choisissez un collègue superviseur.', 'اختر زميلًا مشرفًا.'],
+  ['Ce collègue n’a pas accès à toutes vos sociétés.', 'هذا الزميل لا يملك الولوج إلى كل شركاتك.'],
+  ['Vos sites sont déjà confiés sur ces dates.', 'مواقعك مسندة مسبقًا في هذه التواريخ.'],
+  ['Aucun remplaçant n’est posé pour cet agent ce jour-là.', 'لا يوجد نائب مسجل لهذا العون في ذلك اليوم.'],
+  ['Réglages illisibles.', 'إعدادات غير مقروءة.'],
 ]
 
 /** Les refus de la base, pour l'essai : on vérifie qu'aucun ne manque. */

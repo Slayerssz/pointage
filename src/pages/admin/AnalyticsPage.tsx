@@ -38,6 +38,9 @@ export default function AnalyticsPage() {
   const [choix, setChoix] = useState<Choix | null>(null)
   const choisir = (type: Choix['type']) =>
     interactif ? (label: string) => setChoix({ type, label }) : undefined
+  // LA CINQUIÈME LISTE (BLOC 134) — chacune éteinte, rien ne change.
+  const optParSuperviseur = useOption('opt_agents_par_superviseur')
+  const optPyramide = useOption('opt_pyramide_ages')
 
   const { data: allCompanies } = useQuery({
     queryKey: ['companies-all'],
@@ -156,6 +159,11 @@ export default function AnalyticsPage() {
               />
             </Section>
           </div>
+
+          {optParSuperviseur && <AgentsParSuperviseur scope={scope} />}
+          {optPyramide && (
+            <PyramideAges scope={scope} jour={data.date} societes={allCompanies ?? []} />
+          )}
         </div>
       )}
 
@@ -406,6 +414,100 @@ function WeekBars({
         <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-amber-400" /> En attente</span>
         <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-red-400" /> Refusés</span>
       </div>
+    </div>
+  )
+}
+
+/** AGENTS PAR SUPERVISEUR (option, liste 5) : les agents en poste sur ses sites. */
+function AgentsParSuperviseur({ scope }: { scope: string }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['agents-par-superviseur', scope],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('agents_par_superviseur', { p_company: scope === 'all' ? null : scope })
+      if (error) throw error
+      return (data ?? []) as { superviseur: string; nom: string; agents: number; sites: number }[]
+    },
+  })
+  return (
+    <div data-testid="agents-par-superviseur">
+      <Section title="Agents par superviseur">
+        {isLoading && <Spinner label="Calcul…" />}
+        {error && <ErrorNote>Erreur : {(error as Error).message}</ErrorNote>}
+        {data && (
+          <BarList
+            items={data.map((r) => ({ label: `${r.nom} (${r.sites} site${r.sites > 1 ? 's' : ''})`, n: r.agents }))}
+            emptyLabel="Aucun superviseur avec des sites"
+          />
+        )}
+      </Section>
+    </div>
+  )
+}
+
+const TRANCHES_AGE = ['65+', '55-64', '45-54', '35-44', '25-34', '18-24'] as const
+
+/**
+ * PYRAMIDE DES ÂGES PAR SOCIÉTÉ (option, liste 5). Les agents en poste,
+ * par tranche d'âge — les plus âgés en haut, comme une pyramide.
+ */
+function PyramideAges({ scope, jour, societes }: {
+  scope: string; jour: string; societes: { id: string; name: string }[]
+}) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['pyramide-ages', scope],
+    queryFn: () => lireTout<{ id: string; company_id: string; date_naissance: string | null }>((de, a) => {
+      let r = supabase.from('employees').select('id, company_id, date_naissance')
+        .eq('actif', true).is('date_sortie', null).is('archive_le', null)
+      if (scope !== 'all') r = r.eq('company_id', scope)
+      return r.order('id').range(de, a)
+    }),
+  })
+  const tranche = (n: string) => {
+    const a = age(n, jour)
+    if (a >= 65) return '65+'
+    if (a >= 55) return '55-64'
+    if (a >= 45) return '45-54'
+    if (a >= 35) return '35-44'
+    if (a >= 25) return '25-34'
+    return '18-24'
+  }
+  const parSociete = new Map<string, Record<string, number>>()
+  for (const e of data ?? []) {
+    if (!e.date_naissance) continue
+    const m = parSociete.get(e.company_id) ?? Object.fromEntries(TRANCHES_AGE.map((t) => [t, 0]))
+    m[tranche(e.date_naissance)]++
+    parSociete.set(e.company_id, m)
+  }
+  const lignes = [...parSociete.entries()]
+    .map(([id, m]) => ({ nom: societes.find((c) => c.id === id)?.name ?? '—', m }))
+    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+  const max = Math.max(1, ...lignes.flatMap((l) => Object.values(l.m)))
+  return (
+    <div data-testid="pyramide-ages">
+      <Section title="Pyramide des âges par société (en poste)">
+        {isLoading && <Spinner label="Lecture des agents…" />}
+        {error && <ErrorNote>Erreur : {(error as Error).message}</ErrorNote>}
+        {data && lignes.length === 0 && <EmptyState>Aucune date de naissance renseignée</EmptyState>}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {lignes.map((l) => (
+            <div key={l.nom} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <p className="mb-2 truncate text-sm font-semibold text-slate-800" title={l.nom}>{l.nom}</p>
+              <div className="space-y-1">
+                {TRANCHES_AGE.map((t) => (
+                  <div key={t} className="flex items-center gap-2">
+                    <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-slate-500">{t}</span>
+                    <div className="flex h-4 flex-1 justify-center rounded bg-slate-50">
+                      <div className="h-full rounded bg-emerald-500"
+                        style={{ width: `${(l.m[t] / max) * 100}%`, minWidth: l.m[t] > 0 ? '0.4rem' : 0 }} />
+                    </div>
+                    <span className="w-8 shrink-0 text-xs font-medium tabular-nums text-slate-700">{l.m[t]}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Section>
     </div>
   )
 }

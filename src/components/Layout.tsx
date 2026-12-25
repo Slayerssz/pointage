@@ -1,5 +1,6 @@
 import { Fragment, Suspense, useEffect, useState } from 'react'
 import Cloche from './Cloche'
+import ReglagesSuivent from './ReglagesSuivent'
 import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useFichesSoumises } from '../lib/sonFiche'
@@ -685,6 +686,7 @@ export default function Layout() {
       </main>
       {replie && nomsMenu && <BulleMenu bulle={bulle} />}
       <Assistant companyId={companyId} />
+      <ReglagesSuivent />
       <VisiteGuidee actif={visiteGuidee} userId={profile?.user_id} />
     </div>
   )

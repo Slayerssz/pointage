@@ -5,6 +5,8 @@ import { useFermerSurEchap } from '../lib/impression'
 import { todayIso } from '../lib/dates'
 import { DateInputFr, ErrorNote } from './ui'
 import type { Employee } from '../lib/types'
+import { useOption } from '../lib/options'
+import MotifSortie from './MotifSortie'
 
 /**
  * SORTIR QUELQU'UN, TOUT DE SUITE.
@@ -35,6 +37,8 @@ export default function SortieRapide({
   const qc = useQueryClient()
   const [date, setDate] = useState(todayIso())
   const [motif, setMotif] = useState('')
+  // MOTIF DE SORTIE (option, liste 5) : choisi dans une liste.
+  const optMotif = useOption('opt_motif_sortie')
 
   const sortir = useMutation({
     mutationFn: async () => {
@@ -81,6 +85,7 @@ export default function SortieRapide({
           <span className="mb-1 block text-sm font-medium text-slate-700">
             Motif <span className="font-normal text-slate-400">(facultatif)</span>
           </span>
+          {optMotif ? <MotifSortie value={motif} onChange={setMotif} /> : (
           <input
             type="text"
             value={motif}
@@ -88,6 +93,7 @@ export default function SortieRapide({
             placeholder="ex. Démission"
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
+          )}
         </label>
 
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">

@@ -1,10 +1,13 @@
 import { useMots } from '../../lib/langue'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMesPermissions } from '../../lib/superviseur'
+import { useMesPermissions, useMesSites } from '../../lib/superviseur'
 import { supabase } from '../../lib/supabase'
 import { messageErreur } from '../../lib/erreurBase'
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { refusTraduit } from '../../lib/mots'
+import { photoReduite } from '../../lib/demandesRh'
+import { dataUrlEnBlob, deposerPiece } from '../../lib/piecesNotes'
 import { useOption } from '../../lib/options'
 import { useAuth } from '../../contexts/AuthContext'
 import { confirmer } from '../../components/Confirmation'
@@ -169,6 +172,8 @@ export default function MesDemandes() {
     localStorage.setItem(`reponses-vues:${profile?.user_id ?? ''}`, JSON.stringify(Object.fromEntries(
       congesAvances.data.filter((d) => d.statut !== 'en_attente').map((d) => [d.id, d.statut]))))
   }, [optReponse, congesAvances.data, profile?.user_id])
+  // CANDIDAT ENVOYÉ PAR LE SUPERVISEUR (option, liste 5).
+  const optCandidat = useOption('opt_candidat_superviseur')
   const peutDemander = Boolean(permissions?.demander_conge || permissions?.demander_avance
     || permissions?.demander_materiel)
 
@@ -193,6 +198,8 @@ export default function MesDemandes() {
           )}
         </div>
       )}
+
+      {optCandidat && <Candidats />}
 
       {erreur && (
         <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -338,6 +345,114 @@ export default function MesDemandes() {
             ))}
           </ul>
         </section>
+      )}
+    </div>
+  )
+}
+
+/**
+ * PROPOSER UNE RECRUE (option, liste 5). Le superviseur envoie un nom, un
+ * téléphone, une C.I.N. et une photo ; le bureau décide. Rien n'est créé
+ * tant que le bureau n'a pas rempli la fiche lui-même.
+ */
+function Candidats() {
+  const t = useMots()
+  const qc = useQueryClient()
+  const { profile } = useAuth()
+  const sites = useMesSites()
+  const [ouvert, setOuvert] = useState(false)
+  const [envoye, setEnvoye] = useState(false)
+  const [photo, setPhoto] = useState<string | null>(null)
+  const camera = useRef<HTMLInputElement>(null)
+  const mes = useQuery({
+    queryKey: ['mes-candidats'],
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('mes_candidats')
+      if (error) return []
+      return (data ?? []) as { id: string; nom_prenom: string; site: string | null; statut: string
+        motif_refus: string | null; propose_le: string }[]
+    },
+  })
+  const proposer = useMutation({
+    mutationFn: async (f: FormData) => {
+      const chemin = photo && profile
+        ? await deposerPiece(profile.user_id, 'candidats', dataUrlEnBlob(photo), 'photo.jpg') : null
+      const { error } = await supabase.rpc('proposer_candidat', {
+        p_site: String(f.get('site') ?? ''), p_nom: String(f.get('nom') ?? ''),
+        p_telephone: String(f.get('telephone') ?? ''), p_cin: String(f.get('cin') ?? ''),
+        p_note: String(f.get('note') ?? ''), p_photo: chemin,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      setEnvoye(true); setOuvert(false); setPhoto(null)
+      qc.invalidateQueries({ queryKey: ['mes-candidats'] })
+    },
+  })
+  const champ = 'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm'
+  return (
+    <div data-testid="candidats" className="mt-4">
+      {!ouvert && (
+        <button type="button" onClick={() => { setOuvert(true); setEnvoye(false) }}
+          className="block w-full rounded-xl border border-emerald-600 bg-white px-4 py-3 text-center text-base font-semibold text-emerald-700">
+          {t('proposerCandidat')}
+        </button>
+      )}
+      {envoye && <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{t('candidatEnvoye')}</p>}
+      {ouvert && (
+        <form className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4"
+          onSubmit={(e) => { e.preventDefault(); proposer.mutate(new FormData(e.currentTarget)) }}>
+          <p className="text-sm font-semibold text-slate-900">{t('proposerCandidat')}</p>
+          <select name="site" required className={champ} defaultValue={(sites.data ?? []).length === 1 ? sites.data![0].site_id : ''}>
+            <option value="">{t('choisirSite')}</option>
+            {(sites.data ?? []).map((s) => <option key={s.site_id} value={s.site_id}>{s.annexe}</option>)}
+          </select>
+          <input name="nom" required placeholder={t('nomCandidat')} className={champ} />
+          <input name="telephone" inputMode="tel" placeholder={t('telephoneCandidat')} className={champ} />
+          <input name="cin" placeholder={t('cinCandidat')} className={champ} />
+          <input name="note" placeholder={t('remarqueFacultative')} className={champ} />
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => camera.current?.click()}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-700">
+              {t('prendrePhoto')}
+            </button>
+            {photo && (<>
+              <img src={photo} alt="" className="h-14 w-14 rounded-lg object-cover" />
+              <button type="button" onClick={() => setPhoto(null)} className="text-xs text-red-700 underline">{t('retirerPhoto')}</button>
+            </>)}
+            <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden"
+              onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setPhoto(await photoReduite(f)) }} />
+          </div>
+          {proposer.error && (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{refusTraduit((proposer.error as Error).message, t.langue)}</p>
+          )}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setOuvert(false)}
+              className="min-h-11 flex-1 rounded-xl border border-slate-300 text-sm font-medium text-slate-700">{t('annuler')}</button>
+            <button type="submit" disabled={proposer.isPending}
+              className="min-h-11 flex-1 rounded-xl bg-emerald-600 text-sm font-semibold text-white disabled:opacity-50">{t('envoyer')}</button>
+          </div>
+        </form>
+      )}
+      {(mes.data ?? []).length > 0 && (
+        <div className="mt-3">
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('mesCandidats')}</p>
+          <ul className="space-y-2">
+            {(mes.data ?? []).map((c) => (
+              <li key={c.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-slate-900">{c.nom_prenom}</span>
+                    <span className="block text-xs text-slate-500">{c.site ?? ''} · {jour(c.propose_le)}</span>
+                  </span>
+                  <Etat statut={c.statut} />
+                </div>
+                <Reponse statut={c.statut} motif={c.motif_refus} />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   )

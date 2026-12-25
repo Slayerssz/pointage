@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useOption } from '../../lib/options'
+import MotifSortie from '../../components/MotifSortie'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
@@ -576,7 +578,10 @@ function FormulaireSortie({
     date_sortie: sortie?.date_sortie ?? dateProposee ?? todayIso(),
     montant: sortie?.montant != null ? String(sortie.montant) : '',
     mode: sortie?.mode_reglement ?? employee.mode_reglement ?? 'Virement',
+    motif: sortie?.motif ?? '',
   })
+  // MOTIF DE SORTIE (option, liste 5) : choisi dans une liste, gardé avec la sortie.
+  const optMotif = useOption('opt_motif_sortie')
   const [docLibre, setDocLibre] = useState<Record<string, string>>(() => ({
     ...((sortie?.champs_document ?? {}) as Record<string, string>),
   }))
@@ -610,7 +615,7 @@ function FormulaireSortie({
     dateSortie: f.date_sortie,
     montant: lireNombre(f.montant) ?? 0,
     mode: f.mode,
-    motif: '',
+    motif: optMotif ? f.motif : '',
     champs: docLibre,
   }
 
@@ -707,6 +712,12 @@ function FormulaireSortie({
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
         </label>
+        {optMotif && (
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">Motif de sortie</span>
+            <MotifSortie value={f.motif} onChange={(v) => setF((p) => ({ ...p, motif: v }))} />
+          </label>
+        )}
         <label className="block">
           <span className="mb-1 block text-sm font-medium text-slate-700">Payé en</span>
           <select

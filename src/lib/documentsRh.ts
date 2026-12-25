@@ -1476,7 +1476,106 @@ export const DOCUMENTS_RH: DocumentRh[] = [
       }
     },
   },
+
+  // ──────────────────────────────────────────────────────────────────
+  //  BLOC 134 — la lettre de transfert (option « Lettre de transfert »)
+  // ──────────────────────────────────────────────────────────────────
+  {
+    cle: 'lettre_transfert',
+    libelle: 'Lettre de transfert',
+    aQuoi: 'Remise à l’agent quand il change de site ou de société : où il va, et à partir de quand.',
+    langue: 'fr',
+    dossier: 'Affectations',
+    modele: () => {
+      return {
+        titre: 'LETTRE DE TRANSFERT',
+        langue: 'fr',
+        champs: [
+          NOM, CIN, FONCTION,
+          { id: 'ancien_lieu', label: 'Site ou société actuels', type: 'texte' },
+          { id: 'nouveau_lieu', label: 'Nouveau site ou nouvelle société', type: 'texte' },
+          { id: 'date_effet', label: 'À compter du', type: 'date' },
+          FAIT_A, FAIT_LE,
+        ],
+        gauche: 'Signature de l’agent',
+        droite: 'La Direction',
+        blocs: [
+          { type: 'para', texte: 'Monsieur / Madame {{nom}}' },
+          { type: 'para', texte: 'C.I.N. n° {{cin}}' },
+          { type: 'espace' },
+          { type: 'section', texte: 'Objet : transfert d’affectation' },
+          { type: 'espace' },
+          { type: 'para', texte: 'Madame, Monsieur,' },
+          {
+            type: 'para',
+            texte: 'Nous vous informons qu’à compter du {{date_effet}}, vous êtes transféré(e) de {{ancien_lieu}} à {{nouveau_lieu}}, où vous exercerez en qualité de {{fonction}}.',
+          },
+          {
+            type: 'para',
+            texte: 'Vos horaires et vos consignes vous seront communiqués par votre responsable à votre arrivée. Votre ancienneté et votre historique restent acquis.',
+          },
+          { type: 'para', texte: 'Nous vous prions de bien vouloir signer le présent document pour en accuser réception.' },
+          { type: 'espace' },
+          { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+        ],
+      }
+    },
+  },
+
+  // ──────────────────────────────────────────────────────────────────
+  //  BLOC 134 — la lettre au client (option « Lettre au client »)
+  // ──────────────────────────────────────────────────────────────────
+  {
+    cle: 'lettre_client',
+    libelle: 'Lettre au client — changement d’agent',
+    aQuoi: 'Prévient un client qu’un agent est remplacé ou change sur son site.',
+    langue: 'fr',
+    dossier: 'Affectations',
+    modele: (societe) => {
+      const m = mentions(societe)
+      return {
+        titre: 'CHANGEMENT D’AGENT SUR VOTRE SITE',
+        langue: 'fr',
+        champs: [
+          { id: 'client', label: 'Client', type: 'texte' },
+          { id: 'site', label: 'Site', type: 'texte' },
+          { id: 'ancien_agent', label: 'Agent remplacé', type: 'texte' },
+          { ...NOM, label: 'Agent affecté' },
+          CIN,
+          { id: 'date_effet', label: 'À compter du', type: 'date' },
+          { id: 'motif', label: 'Motif', type: 'texte', aide: 'Remplacement pendant un congé, changement d’agent…' },
+          FAIT_A, FAIT_LE,
+        ],
+        gauche: '',
+        droite: 'La Direction',
+        blocs: [
+          { type: 'para', texte: 'À l’attention de {{client}}' },
+          { type: 'espace' },
+          { type: 'section', texte: 'Objet : changement d’agent sur le site {{site}}' },
+          { type: 'espace' },
+          { type: 'para', texte: 'Madame, Monsieur,' },
+          {
+            type: 'para',
+            texte: 'Nous avons l’honneur de vous informer qu’à compter du {{date_effet}}, {{ancien_agent}} sera remplacé(e) sur le site {{site}} par {{nom}}, titulaire de la C.I.N. n° {{cin}}. Motif : {{motif}}.',
+          },
+          {
+            type: 'para',
+            texte: `Ce changement n’affecte en rien la qualité du service. ${m.raison} reste à votre disposition pour toute précision.`,
+          },
+          { type: 'para', texte: 'Veuillez agréer, Madame, Monsieur, l’expression de nos salutations distinguées.' },
+          { type: 'espace' },
+          { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+        ],
+      }
+    },
+  },
 ]
+
+/** BLOC 134 — les modèles qui n'existent que si leur interrupteur est allumé. */
+export const DOCUMENTS_RH_OPTIONNELS: Record<string, 'opt_lettre_transfert' | 'opt_lettre_client'> = {
+  lettre_transfert: 'opt_lettre_transfert',
+  lettre_client: 'opt_lettre_client',
+}
 
 /** Le modèle d'une clé. Inconnue : null. */
 export function documentRhDe(cle: string): DocumentRh | null {

@@ -1,5 +1,5 @@
 import { useMots } from '../lib/langue'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
@@ -9,6 +9,9 @@ import { formatDateFr } from '../lib/dates'
 import { EmptyState, ErrorNote, Spinner } from '../components/ui'
 import { TYPES_NOTE, typeNoteDe } from '../lib/typesNote'
 import { useOption } from '../lib/options'
+import { estSuperviseur } from '../lib/superviseur'
+import { photoReduite } from '../lib/demandesRh'
+import { dataUrlEnBlob, deposerPiece, ouvrirPiece } from '../lib/piecesNotes'
 
 /**
  * LES NOTES.
@@ -101,6 +104,24 @@ export default function NotesPage() {
     },
   })
   const rappelDe = (id: string) => (optRappel ? rappels.data?.get(id) : undefined) ?? null
+
+  /* PIÈCE JOINTE (option, liste 5) et PHOTO DU TÉLÉPHONE (option, liste 5) :
+     les pièces se lisent à part, pour ne pas toucher à la lecture des notes. */
+  const optPiece = useOption('opt_piece_jointe_note')
+  const optPhotoTel = useOption('opt_photo_note_telephone') && estSuperviseur(profile?.role)
+  const avecPieces = optPiece || optPhotoTel
+  const idsNotes = (notes.data ?? []).map((n) => n.id)
+  const pieces = useQuery({
+    queryKey: ['pieces-notes', idsNotes.join(',')],
+    enabled: avecPieces && idsNotes.length > 0,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('pieces_des_notes', { p_ids: idsNotes })
+      if (error) return new Map<string, { piece_chemin: string; piece_nom: string | null }>()
+      return new Map(((data ?? []) as { id: string; piece_chemin: string; piece_nom: string | null }[])
+        .map((p) => [p.id, p]))
+    },
+  })
 
   const supprimer = useMutation({
     mutationFn: async (id: string) => {
@@ -275,6 +296,15 @@ export default function NotesPage() {
               </button>
             )}
 
+            {avecPieces && pieces.data?.get(n.id) && (
+              <button type="button" data-testid="piece-note"
+                onClick={() => void ouvrirPiece(pieces.data!.get(n.id)!.piece_chemin).catch(() => { /* lien expiré */ })}
+                className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100">
+                <span aria-hidden>📎</span>
+                <span className="truncate">{pieces.data.get(n.id)!.piece_nom ?? mots('ouvrirPiece')}</span>
+              </button>
+            )}
+
             <div className="mt-2 flex gap-2">
               {n.est_la_mienne && (
                 <button
@@ -300,11 +330,14 @@ export default function NotesPage() {
           note={enEdition === 'nouvelle' ? null : enEdition}
           companyId={companyId}
           rappel={optRappel ? (enEdition === 'nouvelle' ? '' : (rappelDe(enEdition.id) ?? '')) : null}
+          piece={{ fichier: optPiece, photo: optPhotoTel,
+                   actuelle: enEdition === 'nouvelle' ? null : (pieces.data?.get(enEdition.id)?.piece_nom ?? null) }}
           onClose={() => setEnEdition(null)}
           onEnregistre={() => {
             qc.invalidateQueries({ queryKey: ['notes'] })
             qc.invalidateQueries({ queryKey: ['auteurs-notes'] })
             qc.invalidateQueries({ queryKey: ['mes-rappels-notes'] })
+            qc.invalidateQueries({ queryKey: ['pieces-notes'] })
             setEnEdition(null)
           }}
         />
@@ -332,12 +365,14 @@ function Legalisation({ faite, quoi }: { faite: boolean; quoi: string }) {
 }
 
 function FormulaireNote({
-  note, companyId, rappel, onClose, onEnregistre,
+  note, companyId, rappel, piece, onClose, onEnregistre,
 }: {
   note: Note | null
   companyId: string | undefined
   /** La date de rappel (option) ; null quand l'option est éteinte. */
   rappel: string | null
+  /** Pièce jointe (options, liste 5) : un fichier, une photo du téléphone, celle déjà posée. */
+  piece: { fichier: boolean; photo: boolean; actuelle: string | null }
   onClose: () => void
   onEnregistre: () => void
 }) {
@@ -358,6 +393,12 @@ function FormulaireNote({
   const [demissionLeg, setDemissionLeg] = useState(note?.demission_legalisee ?? false)
   const [dateEffet, setDateEffet] = useState(note?.date_effet ?? '')
   const [rappelLe, setRappelLe] = useState(rappel ?? '')
+  const { profile } = useAuth()
+  const [fichier, setFichier] = useState<{ blob: Blob; nom: string } | null>(null)
+  const [retirerPiece, setRetirerPiece] = useState(false)
+  const camera = useRef<HTMLInputElement>(null)
+  const fichierRef = useRef<HTMLInputElement>(null)
+  const peutJoindre = (piece.fichier || piece.photo) && (!note || note.est_la_mienne)
 
   const t = typeNoteDe(type)
 
@@ -427,6 +468,12 @@ function FormulaireNote({
       if (rappel !== null && rappelLe !== rappel && idNote) {
         const { error: e2 } = await supabase.rpc('poser_rappel_note', { p_id: idNote, p_jour: rappelLe || null })
         if (e2) throw e2
+      }
+      if (peutJoindre && idNote && profile && (fichier || retirerPiece)) {
+        const chemin = fichier ? await deposerPiece(profile.user_id, 'notes', fichier.blob, fichier.nom) : null
+        const { error: e3 } = await supabase.rpc('poser_piece_note', {
+          p_id: idNote, p_chemin: chemin, p_nom: fichier?.nom ?? null })
+        if (e3) throw e3
       }
     },
     onSuccess: onEnregistre,
@@ -558,6 +605,41 @@ function FormulaireNote({
                    data-testid="rappel-note"
                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           </>
+        )}
+
+        {peutJoindre && (
+          <div className="mt-3" data-testid="piece-jointe-note">
+            <p className="mb-1 text-sm font-medium text-slate-700">{mots('pieceJointe')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              {piece.photo && (
+                <button type="button" onClick={() => camera.current?.click()}
+                  className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700">
+                  {mots('prendrePhoto')}
+                </button>
+              )}
+              {piece.fichier && (<>
+                <button type="button" onClick={() => fichierRef.current?.click()}
+                  className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700">
+                  {mots('choisirFichier')}
+                </button>
+                <input ref={fichierRef} type="file" accept="image/*,application/pdf" className="hidden"
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) { setFichier({ blob: f, nom: f.name }); setRetirerPiece(false) } }} />
+              </>)}
+              <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0]; e.target.value = ''
+                  if (f) { setFichier({ blob: dataUrlEnBlob(await photoReduite(f)), nom: 'photo.jpg' }); setRetirerPiece(false) }
+                }} />
+            </div>
+            {(fichier || (piece.actuelle && !retirerPiece)) && (
+              <p className="mt-1.5 flex items-center gap-2 text-xs text-slate-600">
+                <span aria-hidden>📎</span>
+                <span className="min-w-0 truncate">{fichier?.nom ?? piece.actuelle}</span>
+                <button type="button" onClick={() => { setFichier(null); setRetirerPiece(Boolean(piece.actuelle)) }}
+                  className="font-medium text-red-700 underline">{mots('retirer')}</button>
+              </p>
+            )}
+          </div>
         )}
 
         {enregistrer.error && (

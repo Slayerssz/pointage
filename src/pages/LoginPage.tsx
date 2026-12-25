@@ -28,6 +28,15 @@ export default function LoginPage() {
       return !error && data === true
     },
   })
+  const blocageOuvert = useQuery({
+    queryKey: ['blocage-essais-ouvert'],
+    enabled: supabaseConfigured,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('option_allumee', { p_cle: 'opt_blocage_essais' })
+      return !error && data === true
+    },
+  })
   const [oubli, setOubli] = useState<'ferme' | 'ouvert' | 'envoye'>('ferme')
   const [oubliErreur, setOubliErreur] = useState<string | null>(null)
   const demanderNouveau = async () => {
@@ -52,10 +61,19 @@ export default function LoginPage() {
     // une panne d'écriture ne doit jamais barrer la porte à quelqu'un
     // qui a donné le bon mot de passe.
     if (!error) void inscrireConnexion()
+    /* COMPTE BLOQUÉ APRÈS 5 ESSAIS (option, liste 5) : la base compte les
+       mauvais mots de passe (rien si l'option est éteinte) et remet le
+       compteur à zéro à la bonne connexion. Rien ne barre la porte ici. */
+    if (!error) void supabase.rpc('essai_reussi').then(() => { /* rien */ })
+    else if (error.message === 'Invalid login credentials') {
+      void supabase.rpc('compter_essai_rate', { p_identifiant: username }).then(() => { /* rien */ })
+    }
     if (error) {
+      const bloque = /banned/i.test(error.message) && blocageOuvert.data
       setError(
         error.message === 'Invalid login credentials'
           ? t('identifiantsFaux')
+          : bloque ? t('compteBloque')
           : `${t('erreurConnexion')} : ${error.message}`,
       )
     }

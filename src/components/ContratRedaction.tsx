@@ -2,7 +2,7 @@ import { telechargerDocx } from '../lib/ecrireDocx'
 import { useEffect, useRef, useState } from 'react'
 import { formatDateFr } from '../lib/dates'
 import { modeleContrat, type ChampContrat, type ModeleContrat } from '../lib/contratsModeles'
-import { useFermerSurEchap, useImpression, useModeImpression } from '../lib/impression'
+import { enregistrerPdf, useFermerSurEchap, useImpression, useModeImpression } from '../lib/impression'
 import BarreImpression from './BarreImpression'
 import PortailImpression from './PortailImpression'
 import ContratDocument from './ContratDocument'
@@ -63,9 +63,12 @@ export function RedactionDocument({
   onEnregistrerModele,
   onClose,
   onImprime,
+  pdfDirect = false,
 }: {
   /** IDÉE 157 de l'assistant : l'aperçu d'impression s'ouvre (le document est imprimé). */
   onImprime?: () => void
+  /** DOCUMENT RH EN PDF (option, liste 5) : un bouton enregistre le PDF au nom de l'agent. */
+  pdfDirect?: boolean
   modele: ModeleContrat | null
   employee: Employee
   entreprise: string
@@ -193,6 +196,7 @@ export function RedactionDocument({
   const versionFiche = useInfosSocietes()
   const [imprime, setImprime] = useState(false)
   const imprimeNote = useRef(false)
+  const [enPdf, setEnPdf] = useState(false)
   // Le champ où l'on tape : sa place s'éclaire sur la page.
   const [actif, setActif] = useState<string | null>(null)
 
@@ -264,8 +268,11 @@ export function RedactionDocument({
         modele={modele}
         valeurs={valeurs}
         titre={`${intitule} — ${employee.nom_prenom}`}
-        nomFichier={`${prefixeFichier}_${employee.nom_prenom.replace(/\s+/g, '_')}`}
-        onClose={() => setImprime(false)}
+        nomFichier={enPdf
+          ? `${employee.nom_prenom} - ${intitule}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
+          : `${prefixeFichier}_${employee.nom_prenom.replace(/\s+/g, '_')}`}
+        pdfAuto={enPdf}
+        onClose={() => { setImprime(false); setEnPdf(false) }}
       />
     )
   }
@@ -306,6 +313,16 @@ export function RedactionDocument({
           >
             .docx
           </button>
+          {pdfDirect && (
+            <button
+              data-testid="document-rh-pdf"
+              onClick={() => { setEnPdf(true); setImprime(true) }}
+              title={`Enregistre « ${employee.nom_prenom} - ${intitule}.pdf », prêt à envoyer à l’agent.`}
+              className="rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
+            >
+              PDF
+            </button>
+          )}
           <button
             onClick={() => setImprime(true)}
             className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
@@ -522,16 +539,25 @@ function Apercu({ children }: { children: React.ReactNode }) {
 
 /** La vue d'impression : la page seule, portée dans le corps du document. */
 function DocumentImpression({
-  modele, valeurs, titre, nomFichier, onClose,
+  modele, valeurs, titre, nomFichier, onClose, pdfAuto = false,
 }: {
   modele: ModeleContrat
   valeurs: Record<string, string>
   titre: string
   nomFichier: string
   onClose: () => void
+  /** Enregistre le PDF dès que la page est prête, puis revient (option, liste 5). */
+  pdfAuto?: boolean
 }) {
   useModeImpression()
   const { pret, imprimer } = useImpression(0)
+  const [pdfErreur, setPdfErreur] = useState<string | null>(null)
+  const pdfFait = useRef(false)
+  useEffect(() => {
+    if (!pdfAuto || !pret || pdfFait.current) return
+    pdfFait.current = true
+    enregistrerPdf(nomFichier).then(onClose, (e: unknown) => setPdfErreur(e instanceof Error ? e.message : String(e)))
+  }, [pdfAuto, pret, nomFichier, onClose])
 
   return (
     <PortailImpression>
@@ -547,6 +573,7 @@ function DocumentImpression({
           nomFichier={nomFichier}
           onClose={onClose}
         />
+        {pdfErreur && <p className="mx-auto mt-3 max-w-xl rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 print:hidden">{pdfErreur}</p>}
         <div className="document-imprimable mx-auto my-6 w-fit shadow-xl print:my-0 print:w-auto print:shadow-none">
           <ContratDocument modele={modele} valeurs={valeurs} />
         </div>

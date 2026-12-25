@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOption } from '../../lib/options'
+import { ArriveesRemplacants, CarteFichesDuJour } from '../../components/EspaceSuperviseurPlus'
 import { supabase } from '../../lib/supabase'
 import { formatDateFr } from '../../lib/dates'
 import { messageErreur } from '../../lib/erreurBase'
@@ -160,6 +161,9 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
      chaque agent pointé, et pas remplie loin du site. Chacune passe par
      la même validation qu'un clic sur « Valider la fiche ». */
   const optConformes = useOption('opt_valider_conformes')
+  // LA CINQUIÈME LISTE (BLOC 134) — chacune éteinte, rien ne change.
+  const optCarte = useOption('opt_carte_fiches_jour')
+  const optArrivees = useOption('opt_arrivee_remplacant')
   const conformes = (fiches.data ?? []).filter((f) => f.statut === 'soumise'
     && f.agents > 0 && f.pointes >= f.agents
     && !positions.data?.get(`${f.site_id}|${String(f.jour).slice(0, 10)}`)?.loin)
@@ -189,6 +193,8 @@ export default function FichesSuperviseursPage({ dansSection }: { dansSection?: 
         </p>
       </div>
       )}
+      {optCarte && companyId && leJour && !parMois && <CarteFichesDuJour companyId={companyId} jour={leJour} />}
+      {optArrivees && companyId && leJour && !parMois && <ArriveesRemplacants companyId={companyId} jour={leJour} />}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {optionMois && vue !== 'manquantes' && (
           <div className="flex overflow-hidden rounded-lg border border-slate-300">

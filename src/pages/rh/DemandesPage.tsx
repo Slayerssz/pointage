@@ -12,6 +12,8 @@ import {
   LIBELLE_STATUT_DEMANDE, TEINTE_STATUT_DEMANDE,
   type DemandeAvance, type DemandeConge,
 } from '../../lib/demandesRh'
+import { useOption } from '../../lib/options'
+import CandidatsBureau from '../../components/CandidatsBureau'
 
 /**
  * LES DEMANDES — congés et avances.
@@ -50,6 +52,8 @@ export default function DemandesPage() {
   const qc = useQueryClient()
   const [refusDe, setRefusDe] = useState<string | null>(null)
   const [nouvelle, setNouvelle] = useState(false)
+  // CANDIDAT ENVOYÉ PAR LE SUPERVISEUR (option, liste 5).
+  const optCandidat = useOption('opt_candidat_superviseur')
 
   const conges = useQuery({
     queryKey: ['demandes-conge', companyId],
@@ -136,6 +140,8 @@ export default function DemandesPage() {
           {nouvelle ? 'Fermer' : 'Nouvelle demande'}
         </button>
       </div>
+
+      {optCandidat && companyId && <CandidatsBureau companyId={companyId} />}
 
       <div className="mb-4 flex gap-2">
         {carte('conges', 'Congés', nbConges)}

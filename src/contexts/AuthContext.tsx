@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import { EVENEMENT_SESSION_PERDUE, supabase } from '../lib/supabase'
 import { descriptionNavigateur, empreintePoste } from '../lib/poste'
 import type { Profile } from '../lib/types'
+import { useOption } from '../lib/options'
 
 /** Ce que la base répond quand le poste s'annonce. */
 export interface EtatPoste {
@@ -154,6 +155,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
     return () => { annule = true }
   }, [compteId])
+
+  /* DÉCONNEXION À DISTANCE (option, liste 5) : le poste demande à la base,
+     à l'ouverture puis chaque minute et au retour sur la fenêtre, si
+     l'administrateur a fermé sa session. Si oui, il se déconnecte. */
+  const optDeconnexion = useOption('opt_deconnexion_distance')
+  useEffect(() => {
+    if (!compteId || !optDeconnexion) return
+    let fini = false
+    const verifier = () => {
+      void supabase.rpc('poste_a_deconnecter', { p_empreinte: empreintePoste() })
+        .then(({ data }) => { if (!fini && data === true) void supabase.auth.signOut() })
+    }
+    verifier()
+    const id = window.setInterval(verifier, 60_000)
+    window.addEventListener('focus', verifier)
+    return () => { fini = true; window.clearInterval(id); window.removeEventListener('focus', verifier) }
+  }, [compteId, optDeconnexion])
 
   useEffect(() => {
     if (!compteId) {

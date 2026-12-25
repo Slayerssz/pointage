@@ -6,6 +6,8 @@ import { useAuth } from '../../contexts/AuthContext'
 import { formatDateFr } from '../../lib/dates'
 import { Chip, EmptyState, ErrorNote, Spinner } from '../../components/ui'
 import { messageErreur } from '../../lib/erreurBase'
+import { useOption } from '../../lib/options'
+import { confirmer } from '../../components/Confirmation'
 
 /**
  * LA LISTE DES RÔLES VIENT DE LA BASE, et non plus de cet écran.
@@ -84,6 +86,33 @@ export default function UsersPage() {
   const actifs = data?.filter((u) => u.actif) ?? []
   const inactifs = data?.filter((u) => !u.actif) ?? []
 
+  /* LA CINQUIÈME LISTE (BLOC 134) : comptes bloqués après 5 essais, et
+     comptes temporaires. Lus à part, chacun derrière son interrupteur. */
+  const optBlocage = useOption('opt_blocage_essais')
+  const optTemporaire = useOption('opt_compte_temporaire')
+  const bloques = useQuery({
+    queryKey: ['comptes-bloques'],
+    enabled: optBlocage,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('comptes_bloques')
+      if (error) return new Map<string, string>()
+      return new Map(((data ?? []) as { user_id: string; bloque_le: string }[]).map((b) => [b.user_id, b.bloque_le]))
+    },
+  })
+  const temporaires = useQuery({
+    queryKey: ['comptes-temporaires'],
+    enabled: optTemporaire,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('comptes_temporaires_liste')
+      if (error) return new Map<string, string>()
+      return new Map(((data ?? []) as { user_id: string; expire_le: string }[]).map((t) => [t.user_id, t.expire_le]))
+    },
+  })
+  const optDesactiver = useOption('opt_desactiver_compte')
+  const etats = { bloques: optBlocage ? bloques.data : undefined, temporaires: optTemporaire ? temporaires.data : undefined }
+
   return (
     <div className="mx-auto max-w-3xl">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -107,20 +136,23 @@ export default function UsersPage() {
       {error && <ErrorNote>Erreur : {error.message}</ErrorNote>}
       {data && data.length === 0 && <EmptyState>Aucun utilisateur.</EmptyState>}
 
-      {actifs.length > 0 && <ListeComptes users={actifs} onEdit={setEditing} />}
+      {actifs.length > 0 && <ListeComptes users={actifs} onEdit={setEditing} etats={etats} />}
 
       {inactifs.length > 0 && (
         <>
           <p className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-slate-400">
             Comptes désactivés
           </p>
-          <ListeComptes users={inactifs} onEdit={setEditing} />
+          <ListeComptes users={inactifs} onEdit={setEditing} etats={etats} />
         </>
       )}
 
       {(adding || editing) && (
         <UserFormModal
           user={editing}
+          bloqueLe={editing ? (etats.bloques?.get(editing.user_id) ?? null) : null}
+          temporaire={optTemporaire ? (editing ? (temporaires.data?.get(editing.user_id) ?? '') : null) : null}
+          optDesactiver={optDesactiver}
           onClose={() => {
             setAdding(false)
             setEditing(null)
@@ -131,13 +163,18 @@ export default function UsersPage() {
   )
 }
 
+interface EtatsComptes { bloques?: Map<string, string>; temporaires?: Map<string, string> }
+
 function ListeComptes({
   users,
   onEdit,
+  etats,
 }: {
   users: AdminUser[]
   onEdit: (u: AdminUser) => void
+  etats: EtatsComptes
 }) {
+  const aujourdhui = new Date().toISOString().slice(0, 10)
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <ul className="divide-y divide-slate-100">
@@ -151,6 +188,13 @@ function ListeComptes({
                 <span className={u.actif ? '' : 'text-slate-500 line-through'}>{u.username}</span>
                 <Chip tone={ROLE_TONE[u.role]}>{ROLE_LABEL[u.role]}</Chip>
                 {!u.actif && <Chip tone="red">Désactivé</Chip>}
+                {etats.bloques?.has(u.user_id) && <Chip tone="red">Bloqué (5 essais)</Chip>}
+                {etats.temporaires?.has(u.user_id) && (
+                  <Chip tone="amber">
+                    {etats.temporaires.get(u.user_id)! < aujourdhui ? 'Fermé le' : 'Temporaire, jusqu’au'}{' '}
+                    {formatDateFr(etats.temporaires.get(u.user_id)!)}
+                  </Chip>
+                )}
               </p>
               <p className="truncate text-xs text-slate-500">
                 {u.full_name || '—'} · créé le {formatDateFr(u.created_at.slice(0, 10))}
@@ -170,7 +214,15 @@ function ListeComptes({
   )
 }
 
-function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () => void }) {
+function UserFormModal({ user, onClose, bloqueLe = null, temporaire = null, optDesactiver = false }: {
+  user: AdminUser | null; onClose: () => void
+  /** Bloqué après 5 essais (option) : depuis quand. */
+  bloqueLe?: string | null
+  /** Compte temporaire (option) : la date, '' sans date ; null quand l'option est éteinte. */
+  temporaire?: string | null
+  /** Désactiver un compte (option) : confirmation et sessions fermées. */
+  optDesactiver?: boolean
+}) {
   const queryClient = useQueryClient()
   const { profile } = useAuth()
   // Seuls le propriétaire et le développeur nomment à leur niveau.
@@ -267,6 +319,34 @@ function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () 
     },
   })
 
+  const [finTemporaire, setFinTemporaire] = useState(temporaire ?? '')
+  const debloquer = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('debloquer_compte', { p_user: user!.user_id })
+      if (error) throw error
+    },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['comptes-bloques'] }); onClose() },
+  })
+  const poserTemporaire = useMutation({
+    mutationFn: async (jusquau: string | null) => {
+      const { error } = await supabase.rpc('admin_compte_temporaire', { p_user: user!.user_id, p_jusqu_au: jusquau })
+      if (error) throw error
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['comptes-temporaires'] }),
+  })
+  /* DÉSACTIVER (option) : on demande, l'historique reste, et les sessions
+     ouvertes du compte se ferment aussitôt. */
+  const desactiver = async () => {
+    if (!optDesactiver) { activer.mutate(false); return }
+    const oui = await confirmer(
+      `Désactiver « ${user!.username} » ? Le compte ne pourra plus se connecter et ses sessions ouvertes se ferment tout de suite. Ses pointages, notes et tout son historique restent ; vous pourrez le réactiver.`,
+      { titre: 'Désactiver un compte', ok: 'Désactiver', danger: true })
+    if (!oui) return
+    activer.mutate(false, {
+      onSuccess: () => { void supabase.rpc('admin_fermer_sessions', { p_user: user!.user_id }) },
+    })
+  }
+
   const supprimer = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.rpc('admin_supprimer_utilisateur', {
@@ -281,6 +361,7 @@ function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () 
   })
 
   const erreur = save.error ?? reinitialiser.error ?? activer.error ?? supprimer.error
+    ?? debloquer.error ?? poserTemporaire.error
 
   // Écran affiché après la création : le mot de passe n'est visible qu'ici.
   if (creeAvec) {
@@ -461,6 +542,50 @@ function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () 
             )}
           </div>
 
+          {bloqueLe && (
+            <div data-testid="compte-bloque" className="rounded-xl border border-red-200 bg-red-50 p-3">
+              <p className="text-sm font-medium text-red-800">
+                Bloqué après 5 mauvais mots de passe, le {formatDateFr(bloqueLe.slice(0, 10))}.
+              </p>
+              <p className="mt-0.5 text-xs text-red-700">
+                Si ce n’est pas la personne elle-même qui s’est trompée, changez aussi son mot de passe.
+              </p>
+              <button onClick={() => debloquer.mutate()} disabled={debloquer.isPending}
+                className="mt-2 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
+                Débloquer le compte
+              </button>
+            </div>
+          )}
+
+          {temporaire !== null && !soiMeme && (
+            <div data-testid="compte-temporaire">
+              <p className="mb-1 text-sm font-medium text-slate-700">Compte temporaire</p>
+              <p className="mb-2 text-xs text-slate-500">
+                Le compte se ferme tout seul après ce jour, à minuit. Pratique pour un stagiaire.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <input type="date" value={finTemporaire} onChange={(e) => setFinTemporaire(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                <button onClick={() => poserTemporaire.mutate(finTemporaire || null)}
+                  disabled={poserTemporaire.isPending || finTemporaire === (temporaire ?? '')}
+                  className="rounded-lg bg-slate-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">
+                  {finTemporaire ? 'Fermer à cette date' : 'Sans date de fin'}
+                </button>
+                {temporaire && (
+                  <button onClick={() => { setFinTemporaire(''); poserTemporaire.mutate(null) }}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-600">
+                    Retirer la date
+                  </button>
+                )}
+              </div>
+              {poserTemporaire.isSuccess && (
+                <p className="mt-2 text-xs text-emerald-700">
+                  {poserTemporaire.variables ? `Le compte se fermera après le ${formatDateFr(poserTemporaire.variables)}.` : 'Le compte n’a plus de date de fin.'}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Un compte n'ouvre que les sociétés qu'on lui confie. Sauf
               l'administrateur, qui tient le groupe entier. */}
           {user.role !== 'admin' && <AccesSocietes userId={user.user_id} />}
@@ -469,7 +594,7 @@ function UserFormModal({ user, onClose }: { user: AdminUser | null; onClose: () 
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
               {user.actif ? (
                 <button
-                  onClick={() => activer.mutate(false)}
+                  onClick={() => void desactiver()}
                   disabled={activer.isPending}
                   className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-50"
                 >

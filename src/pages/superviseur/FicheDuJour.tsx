@@ -7,7 +7,7 @@ import { supabase } from '../../lib/supabase'
 import { formatDateFr } from '../../lib/dates'
 import { messageErreur } from '../../lib/erreurBase'
 import {
-  COULEUR_STATUT, useAujourdhui, useMesPermissions,
+  COULEUR_STATUT, heureEnvoi, useAujourdhui, useMesPermissions,
   type StatutFiche,
 } from '../../lib/superviseur'
 import { ErrorNote, Spinner } from '../../components/ui'
@@ -110,6 +110,11 @@ export default function FicheDuJour() {
   const optRecherche = useOption('opt_recherche_fiche_jour')
   const optBrouillon = useOption('opt_brouillon_telephone')
   const optDernierSite = useOption('opt_dernier_site')
+  // LA CINQUIÈME LISTE (BLOC 134) — chacune éteinte, rien ne change.
+  const optFrequents = useOption('opt_remplacants_frequents')
+  const optChercheRemp = useOption('opt_recherche_remplacant')
+  const optArrivee = useOption('opt_arrivee_remplacant')
+  const [chercheRemp, setChercheRemp] = useState('')
   const { data: jourServeur, error: erreurJour } = useAujourdhui()
   /* SANS RÉSEAU, LE JOUR SE CALCULE SUR LE TÉLÉPHONE — à l'heure de
      Casablanca, comme le serveur l'aurait dit. */
@@ -388,6 +393,48 @@ export default function FicheDuJour() {
       return (data ?? []) as { id: string; nom_prenom: string }[]
     },
   })
+  /* LES PLUS APPELÉS EN TÊTE, ET LA RECHERCHE PAR NOM OU TÉLÉPHONE
+     (options, liste 5) : leurs téléphones et leurs appels des six mois. */
+  const appels = useQuery({
+    queryKey: ['remplacants-appels'],
+    enabled: remplaceDe !== null && (optFrequents || optChercheRemp),
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('remplacants_appels')
+      if (error) return new Map<string, { telephone: string | null; appels: number }>()
+      return new Map(((data ?? []) as { id: string; telephone: string | null; appels: number }[])
+        .map((r) => [r.id, r]))
+    },
+  })
+  const chiffres = (v: string) => v.replace(/\D/g, '')
+  const jokersVus = (jokers.data ?? [])
+    .filter((j) => {
+      const q = chercheRemp.trim().toLowerCase()
+      if (!optChercheRemp || !q) return true
+      const tel = appels.data?.get(j.id)?.telephone ?? ''
+      return j.nom_prenom.toLowerCase().includes(q) || (chiffres(q) !== '' && chiffres(tel).includes(chiffres(q)))
+    })
+    .sort((a, b) => !optFrequents ? 0 : (appels.data?.get(b.id)?.appels ?? 0) - (appels.data?.get(a.id)?.appels ?? 0))
+  /* ARRIVÉE DU REMPLAÇANT (option, liste 5) : l'heure confirmée par ligne. */
+  const arrivees = useQuery({
+    queryKey: ['arrivees-remplacants', siteId, jour],
+    enabled: optArrivee && Boolean(siteId && jour),
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('arrivees_remplacants_jour', {
+        p_company: null, p_site: siteId, p_jour: jour })
+      if (error) return new Map<string, string>()
+      return new Map(((data ?? []) as { employee_id: string; arrive_le: string }[]).map((a) => [a.employee_id, a.arrive_le]))
+    },
+  })
+  const confirmerArrivee = useMutation({
+    mutationFn: async (employee: string) => {
+      const { error } = await supabase.rpc('confirmer_arrivee_remplacant', {
+        p_site: siteId, p_jour: jour, p_employee: employee })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['arrivees-remplacants', siteId, jour] }),
+  })
 
   /* DIRE QUI TIENT LE POSTE. Le remplacement s'inscrit sur la ligne de
      l'agent absent — c'est elle que la vérification relit pour poser le
@@ -626,6 +673,20 @@ export default function FicheDuJour() {
                     Remplacé par {l.remplace_par}
                   </span>
                 )}
+                {optArrivee && l.remplace_par && (arrivees.data?.get(l.employee_id) ? (
+                  <span data-testid="arrivee-remplacant" className="mt-1 block text-xs font-semibold text-emerald-700">
+                    ✓ {t('arriveA')} {heureEnvoi(arrivees.data.get(l.employee_id)!)}
+                  </span>
+                ) : (
+                  <button type="button" data-testid="confirmer-arrivee" disabled={confirmerArrivee.isPending}
+                    onClick={() => confirmerArrivee.mutate(l.employee_id)}
+                    className="mt-1.5 min-h-9 rounded-lg border border-emerald-500 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800">
+                    {t('confirmerArrivee')}
+                  </button>
+                ))}
+                {optArrivee && confirmerArrivee.error && confirmerArrivee.variables === l.employee_id && (
+                  <span className="mt-1 block text-xs text-red-700">{refusTraduit((confirmerArrivee.error as Error).message, t.langue)}</span>
+                )}
                 {l.remarque && (
                   <span className="mt-1 block text-xs text-slate-600">« {l.remarque} »</span>
                 )}
@@ -796,6 +857,11 @@ export default function FicheDuJour() {
                 {remplacer.error && (
                   <ErrorNote>{messageErreur(remplacer.error as Error)}</ErrorNote>
                 )}
+                {optChercheRemp && (
+                  <input type="search" value={chercheRemp} onChange={(e) => setChercheRemp(e.target.value)}
+                    placeholder={t('chercherRemplacant')} data-testid="chercher-remplacant"
+                    className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm" />
+                )}
                 <select
                   defaultValue=""
                   onChange={(e) => {
@@ -810,8 +876,10 @@ export default function FicheDuJour() {
                 >
                   <option value="">{t('choisirRemplacant')}</option>
                   {l.remplace_par && <option value="aucun">{t('personneRetirer')}</option>}
-                  {(jokers.data ?? []).map((j) => (
-                    <option key={j.id} value={j.id}>{j.nom_prenom}</option>
+                  {jokersVus.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.nom_prenom}{optChercheRemp && appels.data?.get(j.id)?.telephone ? ` · ${appels.data.get(j.id)!.telephone}` : ''}
+                    </option>
                   ))}
                 </select>
                 <button

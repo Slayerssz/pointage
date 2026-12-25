@@ -7,6 +7,8 @@ import { estSuperviseur } from '../../lib/superviseur'
 import GardeFou from '../../components/GardeFou'
 import { useChoisirLangue, useMots } from '../../lib/langue'
 import { useOption } from '../../lib/options'
+import { supabase } from '../../lib/supabase'
+import { empreintePoste } from '../../lib/poste'
 
 /**
  * L'ESPACE SUPERVISEUR — FAIT POUR UN TÉLÉPHONE.
@@ -72,6 +74,15 @@ export default function EspaceSuperviseur() {
   useEffect(() => {
     if (session && profile && !estSuperviseur(profile.role)) naviguer('/', { replace: true })
   }, [session, profile, naviguer])
+
+  /* TÉLÉPHONES DES SUPERVISEURS (option, liste 5) : le téléphone dit sa
+     version, une fois par ouverture, pour la liste de l'administrateur. */
+  const optTelephones = useOption('opt_telephones_superviseurs')
+  useEffect(() => {
+    if (!optTelephones || !profile || !estSuperviseur(profile.role)) return
+    void supabase.rpc('noter_version_poste', { p_empreinte: empreintePoste(), p_version: __VERSION_APP__ })
+      .then(() => { /* rien */ })
+  }, [optTelephones, profile])
 
   if (!profile) return null
   if (!estSuperviseur(profile.role)) {

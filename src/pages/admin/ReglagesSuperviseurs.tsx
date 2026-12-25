@@ -1,3 +1,5 @@
+import { useOption } from '../../lib/options'
+import { TelephonesSuperviseurs } from '../../components/EspaceSuperviseurPlus'
 import { useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
@@ -49,6 +51,8 @@ function heure(iso: string | null): string {
 }
 
 export default function ReglagesSuperviseurs() {
+  // TÉLÉPHONES DES SUPERVISEURS (option, liste 5).
+  const optTelephones = useOption('opt_telephones_superviseurs')
   const { companyId } = useParams()
   const qc = useQueryClient()
   const { data: jour } = useAujourdhui()
@@ -220,6 +224,8 @@ export default function ReglagesSuperviseurs() {
           </div>
         )}
       </section>
+
+      {optTelephones && <TelephonesSuperviseurs />}
     </div>
   )
 }

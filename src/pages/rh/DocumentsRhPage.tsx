@@ -6,7 +6,8 @@ import { useSociete } from '../../lib/queries'
 import { useInfosSocietes } from '../../lib/infosSocietes'
 import { lireTout } from '../../lib/pagination'
 import { formatDateFr } from '../../lib/dates'
-import { DOCUMENTS_RH, type DocumentRh } from '../../lib/documentsRh'
+import { DOCUMENTS_RH, DOCUMENTS_RH_OPTIONNELS, type DocumentRh } from '../../lib/documentsRh'
+import { useSites } from '../../lib/queries'
 import ImporterDocument from '../../components/ImporterDocument'
 import EditeurDocument, { type ADEditer } from '../../components/EditeurDocument'
 import type { ModeleContrat } from '../../lib/contratsModeles'
@@ -75,6 +76,32 @@ export default function DocumentsRhPage() {
   }, [optDernier, doc])
   const [importer, setImporter] = useState(false)
   const [aEditer, setAEditer] = useState<ADEditer | null>(null)
+  /* LA CINQUIÈME LISTE (BLOC 134) — chacune éteinte, rien ne change. */
+  const optLettreTransfert = useOption('opt_lettre_transfert')
+  const optLettreClient = useOption('opt_lettre_client')
+  const optPdf = useOption('opt_document_rh_pdf')
+  const optDupliquer = useOption('opt_dupliquer_modele_rh')
+  const optionsDocs: Record<string, boolean> = { opt_lettre_transfert: optLettreTransfert, opt_lettre_client: optLettreClient }
+  const { data: sitesSociete } = useSites(companyId)
+  /* DUPLIQUER UN MODÈLE (option) : une copie importée, que l'éditeur ouvre
+     aussitôt ; l'original ne bouge pas. */
+  const dupliquer = useMutation({
+    mutationFn: async (d: { libelleAffiche: string; aQuoi: string; dossierAffiche: string; langue: 'fr' | 'ar'
+                            modele: (societe: string) => ModeleContrat }) => {
+      const modele = d.modele(company?.name ?? '')
+      const libelle = `${d.libelleAffiche} (copie)`
+      const { data, error } = await supabase.rpc('importer_document', {
+        p_libelle: libelle, p_modele: modele, p_a_quoi: d.aQuoi, p_dossier: d.dossierAffiche,
+        p_langue: d.langue, p_societe: companyId ?? null, p_fichier: null,
+      })
+      if (error) throw error
+      return { id: typeof data === 'string' ? data : undefined, libelle, aQuoi: d.aQuoi, dossier: d.dossierAffiche, modele }
+    },
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['documents-importes'] })
+      if (r.id) setAEditer({ id: r.id, libelle: r.libelle, aQuoi: r.aQuoi, dossier: r.dossier, modele: r.modele })
+    },
+  })
 
   /**
    * RETIRER UN DOCUMENT — SANS RIEN SUPPRIMER.
@@ -209,7 +236,8 @@ export default function DocumentsRhPage() {
        deux documents du même nom dans la liste, et l'on imprime un
        jour l'ancien en croyant prendre le neuf. */
     const recouverts = new Set((importes.data ?? []).map((d) => d.cle))
-    return [...DOCUMENTS_RH.filter((d) => !recouverts.has(d.cle)),
+    return [...DOCUMENTS_RH.filter((d) => !recouverts.has(d.cle))
+              .filter((d) => !DOCUMENTS_RH_OPTIONNELS[d.cle] || optionsDocs[DOCUMENTS_RH_OPTIONNELS[d.cle]]),
             ...(importes.data ?? [])].map((d) => {
     const r = rangement.data?.[d.cle]
     return {
@@ -223,7 +251,8 @@ export default function DocumentsRhPage() {
       masque: r?.masque ?? false,
     }
   })
-  }, [rangement.data, importes.data])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangement.data, importes.data, optLettreTransfert, optLettreClient])
 
   /* OUVERT DEPUIS UN AUTRE ÉCRAN — « ?doc=…&agent=… ». Le suivi des
      congés et les demandes envoient ici l'engagement ou la
@@ -255,6 +284,12 @@ export default function DocumentsRhPage() {
     () => (docCourant ? docCourant.modele(company?.name ?? '') : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [docCourant, company?.name, versionFiche])
+
+  /* Le site de l'agent, pour les deux lettres de la liste 5. */
+  const lieuAgent = useMemo(() => {
+    const nom = (sitesSociete ?? []).find((x) => x.id === choisi?.site_id)?.name ?? ''
+    return { site: nom, ancien_lieu: [nom, company?.name].filter(Boolean).join(' — ') }
+  }, [sitesSociete, choisi?.site_id, company?.name])
 
   /** Le dernier utilisé d'abord, puis les favoris, puis l'ordre habituel. */
   const rangPerso = (cle: string) =>
@@ -540,6 +575,16 @@ export default function DocumentsRhPage() {
                     </svg>
                     Établir
                   </button>
+                  {estAdmin && optDupliquer && (
+                    <button type="button" onClick={() => dupliquer.mutate(d)} disabled={dupliquer.isPending}
+                      title="Dupliquer ce modèle pour en faire une variante" aria-label={`Dupliquer ${d.libelleAffiche}`}
+                      data-testid="dupliquer-modele"
+                      className="grid h-8 w-8 place-items-center rounded-full border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-50">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                        <path d="M8 8h11v11H8zM5 16V5h11" />
+                      </svg>
+                    </button>
+                  )}
                   {estAdmin && (<>
                   <button
                     onClick={() => setAEditer({
@@ -666,6 +711,10 @@ export default function DocumentsRhPage() {
         </div>
       )}
 
+      {dupliquer.error && (
+        <div className="mb-3"><ErrorNote>{messageErreur(dupliquer.error as Error)}</ErrorNote></div>
+      )}
+
       {aEditer && (
         <EditeurDocument
           doc={aEditer}
@@ -763,6 +812,8 @@ export default function DocumentsRhPage() {
           /* Les documents RH sont demandés préremplis, l'arabe compris :
              le nom, le C.I.N. et le domicile viennent du dossier. */
           preremplirEnArabe
+          pdfDirect={optPdf}
+          valeursInitiales={DOCUMENTS_RH_OPTIONNELS[docCourant.cle] ? lieuAgent : undefined}
           onImprime={noterImpressions && companyId ? () => {
             void supabase.from('assistant_partage').insert({ company_id: companyId, genre: 'impression',
               contenu: { quoi: 'document_rh', employee_id: choisi.id, nom: choisi.nom_prenom, modele: docCourant.libelle } })

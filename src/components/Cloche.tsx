@@ -29,12 +29,18 @@ export interface Alerte {
 
 /* LA QUATRIÈME LISTE (BLOC 132) : deux genres de plus, lus à part, pour
    ne pas toucher à la tournée de la base ni à ce que l'assistant lit. */
-type AlerteCloche = Omit<Alerte, 'genre'> & { genre: Alerte['genre'] | 'mot_de_passe' | 'rappel_note' }
+type AlerteCloche = Omit<Alerte, 'genre'> & { genre: Alerte['genre'] | 'mot_de_passe' | 'rappel_note'
+  // LA CINQUIÈME LISTE (BLOC 134), lus à part de la même façon.
+  | 'cnss' | 'compte_bloque' | 'superviseur_silencieux' | 'candidat' }
 const cleLue = (a: AlerteCloche) => `${a.genre}|${a.ref_id ?? a.titre}|${a.quand ?? ''}`
 
 const GROUPES: { genre: AlerteCloche['genre']; titre: string }[] = [
   { genre: 'mot_de_passe', titre: 'Mots de passe oubliés' },
   { genre: 'rappel_note', titre: 'Rappels de vos notes' },
+  { genre: 'cnss', titre: 'Déclaration C.N.S.S.' },
+  { genre: 'compte_bloque', titre: 'Comptes bloqués' },
+  { genre: 'superviseur_silencieux', titre: 'Superviseurs silencieux' },
+  { genre: 'candidat', titre: 'Candidats proposés' },
   { genre: 'site_sans_pointage', titre: 'Sites sans pointage' },
   { genre: 'cin', titre: 'C.I.N. qui expirent' },
   { genre: 'contrat', titre: 'Contrats qui finissent' },
@@ -74,9 +80,17 @@ export default function Cloche({ companyId, sombre = true }:
   const optMdp = useOption('opt_mot_de_passe_oublie') && estAdministrateur(profile?.role)
   const optRappel = useOption('opt_rappel_note')
   const optLu = useOption('opt_tout_lu')
+  const admin = estAdministrateur(profile?.role)
+  const role = String(profile?.role ?? '')
+  const optCnss = useOption('opt_rappel_cnss') && (admin || role === 'paie' || role === 'validator')
+  const optBloque = useOption('opt_blocage_essais') && admin
+  const optSilencieux = useOption('opt_superviseur_silencieux') && admin
+  const optCandidat = useOption('opt_candidat_superviseur') && (admin || role === 'validator' || role === 'rh')
+    && Boolean(companyId)
+  const extrasOuverts = optMdp || optRappel || optCnss || optBloque || optSilencieux || optCandidat
   const extras = useQuery({
-    queryKey: ['cloche-extras', optMdp, optRappel],
-    enabled: optMdp || optRappel,
+    queryKey: ['cloche-extras', optMdp, optRappel, optCnss, optBloque, optSilencieux, optCandidat, companyId],
+    enabled: extrasOuverts,
     refetchInterval: 10 * 60_000,
     staleTime: 5 * 60_000,
     queryFn: async (): Promise<AlerteCloche[]> => {
@@ -87,6 +101,46 @@ export default function Cloche({ companyId, sombre = true }:
           liste.push({ genre: 'mot_de_passe', titre: d.nom ?? d.identifiant,
             detail: `Identifiant « ${d.identifiant} » : donnez-lui un nouveau mot de passe`,
             lien: 'gestion?vue=utilisateurs', ref_id: d.id, quand: d.demande_le })
+        }
+      }
+      /* RAPPEL C.N.S.S. (option, liste 5) : du 5 au 10 du mois. */
+      if (optCnss) {
+        const { data: jour } = await supabase.rpc('jour_de_casablanca')
+        const j = Number(String(jour ?? '').slice(8, 10))
+        if (j >= 5 && j <= 10) {
+          liste.push({ genre: 'cnss', titre: 'Déclaration C.N.S.S. avant le 10',
+            detail: j === 10 ? 'C’est aujourd’hui le dernier jour.' : `Il reste ${10 - j} jour(s).`,
+            lien: 'paie', ref_id: `cnss-${String(jour).slice(0, 7)}`, quand: String(jour).slice(0, 7) })
+        }
+      }
+      /* COMPTES BLOQUÉS APRÈS 5 ESSAIS (option, liste 5). */
+      if (optBloque) {
+        const { data } = await supabase.rpc('comptes_bloques')
+        for (const b of (data ?? []) as { user_id: string; username: string; nom: string; bloque_le: string }[]) {
+          liste.push({ genre: 'compte_bloque', titre: b.nom,
+            detail: `Identifiant « ${b.username} » : 5 mauvais mots de passe. Débloquez-le dans Utilisateurs.`,
+            lien: 'gestion?vue=utilisateurs', ref_id: b.user_id, quand: b.bloque_le })
+        }
+      }
+      /* SUPERVISEUR SILENCIEUX (option, liste 5) : rien depuis 2 jours. */
+      if (optSilencieux) {
+        const { data } = await supabase.rpc('superviseurs_silencieux')
+        for (const x of (data ?? []) as { superviseur: string; nom: string; derniere_fiche: string | null }[]) {
+          liste.push({ genre: 'superviseur_silencieux', titre: x.nom,
+            detail: x.derniere_fiche ? `Aucune fiche depuis le ${formatDateFr(x.derniere_fiche.slice(0, 10))}`
+              : 'Aucune fiche envoyée depuis 2 jours',
+            lien: 'espace-superviseur?vue=fiches', ref_id: x.superviseur, quand: x.derniere_fiche })
+        }
+      }
+      /* CANDIDATS PROPOSÉS PAR LES SUPERVISEURS (option, liste 5). */
+      if (optCandidat) {
+        const { data } = await supabase.rpc('candidats_societe', { p_company: companyId })
+        for (const c of (data ?? []) as { id: string; nom_prenom: string; site: string | null; propose_par_nom: string | null
+          statut: string; propose_le: string }[]) {
+          if (c.statut !== 'en_attente') continue
+          liste.push({ genre: 'candidat', titre: c.nom_prenom,
+            detail: `Proposé par ${c.propose_par_nom ?? 'un superviseur'}${c.site ? ` pour ${c.site}` : ''}`,
+            lien: 'demandes', ref_id: c.id, quand: c.propose_le })
         }
       }
       if (optRappel) {
@@ -134,7 +188,7 @@ export default function Cloche({ companyId, sombre = true }:
       <button
         onClick={() => {
           setOuvert((v) => !v)
-          if (!ouvert) { void alertes.refetch(); if (optMdp || optRappel) void extras.refetch() }
+          if (!ouvert) { void alertes.refetch(); if (extrasOuverts) void extras.refetch() }
         }}
         title="Alertes"
         aria-label={`Alertes : ${liste.length}`}
@@ -210,7 +264,7 @@ export default function Cloche({ companyId, sombre = true }:
                         </span>
                       </button>
                       {/* IDÉE 174 de l'assistant : l'alerte expliquée, avec la correction. */}
-                      {versAssistant && a.genre !== 'mot_de_passe' && a.genre !== 'rappel_note' && (
+                      {versAssistant && GENRES_BASE.includes(a.genre) && (
                         <button type="button" data-testid="cloche-demander" title="Demander à l’assistant"
                           onClick={() => { setOuvert(false); window.dispatchEvent(new CustomEvent('assistant:demander', { detail: { texte: questionAlerte(a as Alerte) } })) }}
                           className="mr-2 flex-none rounded-full border border-emerald-300 px-2 py-0.5 text-[11px] text-emerald-700 hover:bg-emerald-50">
@@ -231,6 +285,9 @@ export default function Cloche({ companyId, sombre = true }:
     </div>
   )
 }
+
+/** Les genres de la tournée de la base : seuls ceux-là se demandent à l'assistant. */
+const GENRES_BASE: AlerteCloche['genre'][] = ['site_sans_pointage', 'cin', 'contrat', 'demande', 'fin_marche']
 
 /** IDÉE 174 : la question posée à l'assistant pour une alerte de la cloche. */
 function questionAlerte(a: Alerte): string {

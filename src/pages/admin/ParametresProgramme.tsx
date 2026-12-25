@@ -92,6 +92,9 @@ export default function ParametresProgramme() {
   const liste4 = ORDRE_LISTE_4
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
+  const liste5 = ORDRE_LISTE_5
+    .map((cle) => toutes.find((r) => r.cle === cle))
+    .filter((r): r is Reglage => Boolean(r))
   const assistant = [
     ...ORDRE_ASSISTANT.map((cle) => toutes.find((r) => r.cle === cle)).filter((r): r is Reglage => Boolean(r)),
     // BLOC 130 — les 119 idées : « Assistant N : … », dans l'ordre de la liste.
@@ -324,6 +327,21 @@ export default function ParametresProgramme() {
         </div>
       )}
 
+      {/* ── LA CINQUIÈME LISTE (BLOC 134) ── */}
+      {liste5.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-base font-semibold text-slate-900">Nouvelles options (24 décembre 2026, liste 5)</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            La cinquième liste d’idées. Chacune s’éteint ici si elle gêne : l’écran redevient
+            celui d’avant. Aucune ne change le pointage ni la paie.
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            {`${liste5.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${liste5.length}.`}
+          </p>
+          {listeOptions(liste5)}
+        </div>
+      )}
+
       {assistant.length > 0 && (
         <div className="mt-8">
           <h2 className="text-base font-semibold text-slate-900">L’assistant (23 décembre 2026)</h2>
@@ -350,30 +368,38 @@ const CATEGORIES: [string, string[]][] = [
     'opt_menu_categories', 'opt_parametres_categories', 'opt_nouveautes', 'opt_visite_guidee',
     'opt_arabe_complet', 'opt_fete_cloture', 'opt_aujourdhui', 'opt_ligne_colonne', 'opt_compteur',
     'opt_graphiques_interactifs', 'opt_confirmations_style', 'opt_categorie_tout', 'opt_mois_en_cours',
-    'opt_changer_mot_de_passe', 'opt_mot_de_passe_oublie']],
+    'opt_changer_mot_de_passe', 'opt_mot_de_passe_oublie', 'opt_reglages_utilisateur']],
   ['Pointage', ['opt_impression_periode', 'opt_pointage_position', 'opt_position_distance',
     'opt_remplacement_absent', 'opt_pointage_hors_ligne', 'opt_annuler_pointage',
     'opt_calendrier_mois', 'opt_zoom_grille', 'opt_selection_cases', 'opt_fiches_sup_mois',
-    'opt_valider_conformes']],
+    'opt_valider_conformes', 'opt_carte_fiches_jour', 'opt_arrivee_remplacant']],
   ['Téléphone du superviseur', ['opt_non_pointes_haut', 'opt_contraste_soleil', 'opt_recap_envoi',
     'opt_vibration_envoi', 'opt_recherche_fiche_jour', 'opt_brouillon_telephone', 'opt_dernier_site',
     'opt_reponse_visible', 'opt_heure_envoi', 'opt_fiche_renvoyee_haut', 'opt_sites_faits_vert',
-    'opt_tirer_actualiser', 'opt_annuler_demande', 'opt_langue_geste']],
+    'opt_tirer_actualiser', 'opt_annuler_demande', 'opt_langue_geste', 'opt_candidat_superviseur',
+    'opt_sites_confies', 'opt_feries_a_venir', 'opt_compte_a_rebours', 'opt_photo_note_telephone']],
   ['Sites et annexes', ['opt_fin_marche', 'opt_sites_favoris', 'opt_deplacer_sites', 'opt_annexe_tous']],
+  ['Documents RH', ['opt_lettre_client', 'opt_lettre_transfert', 'opt_document_rh_pdf',
+    'opt_dupliquer_modele_rh']],
+  ['Comptes et postes', ['opt_deconnexion_distance', 'opt_blocage_essais', 'opt_desactiver_compte',
+    'opt_compte_temporaire', 'opt_telephones_superviseurs']],
   ['Paie', ['opt_resume_cloture', 'opt_sauvegarde_mois', 'opt_ecarts_paie', 'opt_masquer_montants',
     'opt_paie_photos', 'opt_paie_colonnes', 'opt_ligne_paie_surlignee']],
   ['Employés et remplaçants', ['opt_cin_validite', 'opt_fiche_historique', 'opt_brouillon_fiche',
     'opt_son_fiche', 'opt_photos_listes', 'opt_photo_deposer', 'opt_alerte_quitter',
     'opt_rapport_a_corriger', 'opt_liste_cin', 'opt_colonnes_largeur', 'opt_colonnes_choix',
     'opt_remplacants_photos', 'opt_agent_suivant', 'opt_clic_droit_agent', 'opt_etiquette_nouveau',
-    'opt_modeles_rh_favoris', 'opt_dernier_document_rh']],
+    'opt_modeles_rh_favoris', 'opt_dernier_document_rh', 'opt_transfert_societes', 'opt_remplacants_frequents',
+    'opt_recherche_remplacant', 'opt_sans_contrat_en_cours', 'opt_motif_sortie']],
   ['Saisie et vérifications', ['opt_rib_verifie', 'opt_telephone_verifie', 'opt_cnss_verifie',
     'opt_cin_format', 'opt_noms_nettoyes', 'opt_dates_rapides', 'opt_entree_suivant',
     'opt_telephone_espace', 'opt_carte_survol', 'opt_champ_manquant']],
   ['Recherche et raccourcis', ['opt_recherche_rapide', 'opt_recherche_tolerante',
     'opt_filtres_memorises', 'opt_ctrl_s', 'opt_echap_ferme', 'opt_f5_donnees']],
   ['Alertes, journal et données', ['opt_alertes', 'opt_journal_admin', 'opt_corbeille',
-    'opt_synchro_instantanee', 'opt_notification_fiche', 'opt_rappel_note', 'opt_tout_lu']],
+    'opt_synchro_instantanee', 'opt_notification_fiche', 'opt_rappel_note', 'opt_tout_lu',
+    'opt_rappel_cnss', 'opt_superviseur_silencieux', 'opt_piece_jointe_note', 'opt_agents_par_superviseur',
+    'opt_pyramide_ages']],
   ['Assistant', ['opt_assistant', 'opt_assistant_tous']],
   ['Autres', []],
 ]
@@ -440,6 +466,17 @@ const ORDRE_LISTE_4 = [
   'opt_heure_envoi', 'opt_fiche_renvoyee_haut', 'opt_sites_faits_vert', 'opt_tirer_actualiser',
   'opt_annuler_demande', 'opt_langue_geste', 'opt_valider_conformes', 'opt_changer_mot_de_passe',
   'opt_rappel_note', 'opt_tout_lu',
+]
+
+/** BLOC 134 — la cinquième liste, dans l'ordre de la liste d'AYOUB. */
+const ORDRE_LISTE_5 = [
+  'opt_transfert_societes', 'opt_candidat_superviseur', 'opt_deconnexion_distance', 'opt_lettre_client',
+  'opt_rappel_cnss', 'opt_remplacants_frequents', 'opt_document_rh_pdf', 'opt_recherche_remplacant',
+  'opt_blocage_essais', 'opt_desactiver_compte', 'opt_lettre_transfert', 'opt_sans_contrat_en_cours',
+  'opt_dupliquer_modele_rh', 'opt_piece_jointe_note', 'opt_compte_temporaire', 'opt_sites_confies',
+  'opt_feries_a_venir', 'opt_compte_a_rebours', 'opt_superviseur_silencieux', 'opt_reglages_utilisateur',
+  'opt_motif_sortie', 'opt_agents_par_superviseur', 'opt_arrivee_remplacant', 'opt_carte_fiches_jour',
+  'opt_pyramide_ages', 'opt_telephones_superviseurs', 'opt_photo_note_telephone',
 ]
 
 /** BLOC 122 — les 22 idées de l'assistant, dans l'ordre de la liste d'AYOUB. */

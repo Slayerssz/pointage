@@ -14,7 +14,7 @@ import { AgentsAutomatises, Automatisations } from './AutomatisationPointage'
 import ParametresProgramme from './ParametresProgramme'
 import ReglagesPage from '../ReglagesPage'
 import { useOption } from '../../lib/options'
-import { demanderConfirmation } from '../../components/Confirmation'
+import { confirmer, demanderConfirmation } from '../../components/Confirmation'
 
 /**
  * LES PARAMÈTRES.
@@ -261,6 +261,17 @@ function Permissions() {
 function Postes() {
   const qc = useQueryClient()
   const optConfirmations = useOption('opt_confirmations_style')
+  // DÉCONNEXION À DISTANCE (option, liste 5).
+  const optDeconnexion = useOption('opt_deconnexion_distance')
+  const [deconnecte, setDeconnecte] = useState<string | null>(null)
+  const deconnecter = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('admin_deconnecter_poste', { p_poste: id })
+      if (error) throw error
+      return id
+    },
+    onSuccess: (id) => setDeconnecte(id),
+  })
 
   const mode = useQuery({
     queryKey: ['mode-postes'],
@@ -346,8 +357,8 @@ function Postes() {
       </div>
 
       {postes.isLoading && <Spinner label="Chargement…" />}
-      {(decider.error || supprimer.error) && (
-        <ErrorNote>{((decider.error ?? supprimer.error) as Error).message}</ErrorNote>
+      {(decider.error || supprimer.error || deconnecter.error) && (
+        <ErrorNote>{((decider.error ?? supprimer.error ?? deconnecter.error) as Error).message}</ErrorNote>
       )}
       {!postes.isLoading && (postes.data ?? []).length === 0 && (
         <EmptyState>Aucun poste enregistré pour le moment.</EmptyState>
@@ -372,6 +383,23 @@ function Postes() {
                   {formatDateFr(p.derniere_fois.slice(0, 10))}
                 </span>
               </span>
+              {optDeconnexion && (deconnecte === p.id ? (
+                <span className="shrink-0 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">
+                  Session fermée
+                </span>
+              ) : (
+                <button
+                  data-testid="deconnecter-poste"
+                  onClick={() => {
+                    void confirmer(`Fermer la session de ${p.compte ?? 'ce compte'} sur ce poste ? S’il est ouvert, il se déconnecte dans la minute ; sinon à sa prochaine ouverture. Les autres postes de ce compte devront aussi se reconnecter.`,
+                      { titre: 'Déconnexion à distance', ok: 'Déconnecter', danger: true })
+                      .then((oui) => { if (oui) deconnecter.mutate(p.id) })
+                  }}
+                  className="shrink-0 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                >
+                  Déconnecter
+                </button>
+              ))}
               <button
                 onClick={() => decider.mutate({ id: p.id, autorise: !p.autorise })}
                 className={`shrink-0 rounded-lg border px-2.5 py-1 text-xs font-medium ${

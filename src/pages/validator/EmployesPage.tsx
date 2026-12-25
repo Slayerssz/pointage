@@ -42,6 +42,9 @@ import ChoixFiche from '../../components/ChoixFiche'
 import DemanderDateSortie from '../../components/DemanderDateSortie'
 import type { Piece } from '../../lib/pieces'
 import ApercuEmploye from '../../components/ApercuEmploye'
+import TransfertSociete from '../../components/TransfertSociete'
+import { lireTout } from '../../lib/pagination'
+import type { Candidat } from '../../components/CandidatsBureau'
 import FlechesAgent from '../../components/FlechesAgent'
 import ListeSimplifieeDialogue from '../../components/ListeSimplifieeDialogue'
 import ChoixImpression from '../../components/ChoixImpression'
@@ -170,6 +173,21 @@ export default function EmployesPage() {
     void supabase.from('employees').select('*').eq('id', agentDemande).maybeSingle()
       .then(({ data }) => { if (data) setApercu(data as Employee) })
   }, [agentDemande, setParams])
+  /* UN CANDIDAT ACCEPTÉ (option, liste 5) — « ?candidat=… » ouvre « Ajouter
+     un employé » rempli de ce que le superviseur a envoyé. Rien n'est créé
+     tant que la fiche n'est pas enregistrée. */
+  const candidatDemande = params.get('candidat')
+  const [prerempli, setPrerempli] = useState<Prerempli | null>(null)
+  useEffect(() => {
+    if (!candidatDemande || !companyId) return
+    setParams((p) => { const n = new URLSearchParams(p); n.delete('candidat'); return n }, { replace: true })
+    void supabase.rpc('candidats_societe', { p_company: companyId }).then(({ data }) => {
+      const c = ((data ?? []) as Candidat[]).find((x) => x.id === candidatDemande)
+      if (!c) return
+      setPrerempli({ nom_prenom: c.nom_prenom, cin: c.cin ?? '', telephone: c.telephone ?? '', site_id: c.site_id ?? '' })
+      setAdding(true)
+    })
+  }, [candidatDemande, companyId, setParams])
   const [liste, setListe] = useState<Employee[] | null>(null)
   // La sélection chargée, en attente du choix « complète ou simplifiée ».
   const [aImprimer, setAImprimer] = useState<Employee[] | null>(null)
@@ -326,6 +344,24 @@ export default function EmployesPage() {
     const c = contrats?.get(emp.id)
     if (contratFilter === 'sans') return !c
     return c?.statut === contratFilter
+  })
+
+  /* AGENTS SANS CONTRAT EN COURS (option, liste 5) : en poste, et aucun
+     contrat signé en cours (ni « bientôt fini »). */
+  const optSansContrat = useOption('opt_sans_contrat_en_cours')
+  const sansContrat = useQuery({
+    queryKey: ['sans-contrat-en-cours', companyId, contrats?.size ?? -1],
+    enabled: optSansContrat && Boolean(companyId) && Boolean(contrats),
+    queryFn: async () => {
+      const lus = await lireTout<{ id: string; nom_prenom: string }>((de, a) => supabase
+        .from('employees').select('id, nom_prenom')
+        .eq('company_id', companyId!).eq('actif', true).is('date_sortie', null).is('archive_le', null)
+        .order('nom_prenom').order('id').range(de, a))
+      return lus.filter((e) => {
+        const st = contrats?.get(e.id)?.statut
+        return st !== 'actif' && st !== 'bientot'
+      })
+    },
   })
 
   /* LA QUATRIÈME LISTE (BLOC 132) — chacune éteinte, rien ne change. */
@@ -517,6 +553,28 @@ export default function EmployesPage() {
           </button>
         </div>
       </div>
+
+      {/* AGENTS SANS CONTRAT EN COURS (option, liste 5) : mis en avant. */}
+      {optSansContrat && (sansContrat.data ?? []).length > 0 && (
+        <div data-testid="sans-contrat-en-cours" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <p className="text-sm font-semibold text-amber-900">
+            {sansContrat.data!.length} agent(s) en poste sans contrat en cours
+          </p>
+          <p className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-sm">
+            {sansContrat.data!.slice(0, 12).map((e) => (
+              <button key={e.id} type="button"
+                onClick={() => void supabase.from('employees').select('*').eq('id', e.id).maybeSingle()
+                  .then(({ data }) => { if (data) setApercu(data as Employee) })}
+                className="rounded-md bg-white px-2 py-0.5 text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100">
+                {e.nom_prenom}
+              </button>
+            ))}
+            {sansContrat.data!.length > 12 && (
+              <span className="px-1 py-0.5 text-amber-800">… et {sansContrat.data!.length - 12} autre(s)</span>
+            )}
+          </p>
+        </div>
+      )}
 
       {/* Le mois commande la colonne « Jours » : il reste sous les yeux,
           jamais rangé derrière un bouton. */}
@@ -1035,12 +1093,14 @@ export default function EmployesPage() {
           onPrecedent={aller(editing, -1, setEditing)}
           onSuivant={aller(editing, 1, setEditing)}
           employee={editing}
+          prerempli={editing ? undefined : (prerempli ?? undefined)}
           entreprise={editing ? entrepriseDe(editing) : (company?.name ?? '')}
           ficheSeule={estRH}
           onImprimerContrat={(contrat, employee) => setImpression({ contrat, employee })}
           onClose={() => {
             setEditing(null)
             setAdding(false)
+            setPrerempli(null)
           }}
         />
       )}
@@ -1212,9 +1272,13 @@ export function NouvelEmployeModal({
   )
 }
 
+/** Ce qu'un candidat accepté apporte à une fiche neuve (option, liste 5). */
+interface Prerempli { nom_prenom: string; cin: string; telephone: string; site_id: string }
+
 function EmployeeFormModal({
   companyId,
   employee,
+  prerempli,
   entreprise,
   ficheSeule,
   siteParDefaut,
@@ -1230,6 +1294,8 @@ function EmployeeFormModal({
   onPrecedent?: () => void
   onSuivant?: () => void
   employee: Employee | null
+  /** Un candidat accepté : nom, C.I.N., téléphone et site déjà posés. */
+  prerempli?: Prerempli
   entreprise: string
   /** Rôle « personnel » : la fiche seule, sans dossier ni suppression. */
   ficheSeule?: boolean
@@ -1262,12 +1328,13 @@ function EmployeeFormModal({
   const optChampManquant = useOption('opt_champ_manquant')
   const optBrouillon = useOption('opt_brouillon_fiche')
   const optQuitter = useOption('opt_alerte_quitter')
+  const optTransfert = useOption('opt_transfert_societes')
   const nouveauTelephone = optTel || optTelEspace
   const [formInitial] = useState(() => ({
-    site_id: employee?.site_id ?? siteParDefaut ?? '',
+    site_id: employee?.site_id ?? (siteParDefaut || prerempli?.site_id) ?? '',
     matricule: employee?.matricule?.toString() ?? '',
-    nom_prenom: employee?.nom_prenom ?? '',
-    cin: employee?.cin ?? '',
+    nom_prenom: employee?.nom_prenom ?? prerempli?.nom_prenom ?? '',
+    cin: employee?.cin ?? prerempli?.cin ?? '',
     cnss: employee?.cnss ?? '',
     date_naissance: employee?.date_naissance ?? '',
     date_embauche: employee?.date_embauche ?? '',
@@ -1276,7 +1343,7 @@ function EmployeeFormModal({
     date_sortie: employee?.date_sortie ?? '',
     qualification: employee?.qualification ?? 'AGENT DE SECURITE',
     departement: employee?.departement ?? '',
-    telephone: employee?.telephone ?? '',
+    telephone: employee?.telephone ?? prerempli?.telephone ?? '',
     adresse: employee?.adresse ?? '',
     ville: employee?.ville ?? '',
     mode_reglement: employee?.mode_reglement ?? 'Virement',
@@ -1711,6 +1778,8 @@ function EmployeeFormModal({
           <FicheHistoriquePrint employeeId={employee.id} entreprise={entreprise}
                                 onClose={() => setHistorique(false)} />
         )}
+        {/* TRANSFERT ENTRE SOCIÉTÉS (option, liste 5). */}
+        {employee && !ficheSeule && optTransfert && <TransfertSociete employee={employee} onFait={onClose} />}
 
         {employee && !ficheSeule && (
           <div className="mb-5 flex gap-1 rounded-xl bg-slate-100 p-1">

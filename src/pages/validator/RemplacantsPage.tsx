@@ -128,12 +128,28 @@ export default function RemplacantsPage() {
   const { data: photos } = usePhotosListe((liste ?? []).map((r) => r.photo_path), optPhotos)
   const premierDuMoisAffiche =
     `${annee}-${String(mois).padStart(2, '0')}-01`
+  /* LA CINQUIÈME LISTE (BLOC 134) : chercher aussi par téléphone, et les
+     plus appelés (six derniers mois) en tête. */
+  const optChercheTel = useOption('opt_recherche_remplacant')
+  const optFrequents = useOption('opt_remplacants_frequents')
+  const appels = useQuery({
+    queryKey: ['remplacants-appels'],
+    enabled: optFrequents,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('remplacants_appels')
+      if (error) return new Map<string, number>()
+      return new Map(((data ?? []) as { id: string; appels: number }[]).map((r) => [r.id, r.appels]))
+    },
+  })
+  const chiffresQ = q.replace(/\D/g, '')
   const lignes = (liste ?? []).filter((r) => {
     if (r.titularise_le && r.titularise_le < premierDuMoisAffiche
         && !paieParId.has(r.id)) return false
     return !q || r.nom_prenom.toLowerCase().includes(q)
       || String(r.matricule ?? '').includes(q)
-  })
+      || (optChercheTel && chiffresQ.length >= 2 && (r.telephone ?? '').replace(/\D/g, '').includes(chiffresQ))
+  }).sort((a, b) => !optFrequents ? 0 : (appels.data?.get(b.id) ?? 0) - (appels.data?.get(a.id) ?? 0))
   /**
    * LE TALON D'UN REMPLAÇANT.
    *
@@ -206,7 +222,7 @@ export default function RemplacantsPage() {
           type="search"
           value={recherche}
           onChange={(e) => setRecherche(e.target.value)}
-          placeholder="Chercher un remplaçant…"
+          placeholder={optChercheTel ? 'Chercher un remplaçant (nom ou téléphone)…' : 'Chercher un remplaçant…'}
           className="w-full max-w-xs rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
         <div className="flex items-center gap-1">

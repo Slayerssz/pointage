@@ -38,6 +38,9 @@ export default function AccueilSuperviseur() {
   const optRenvoyee = useOption('opt_fiche_renvoyee_haut')
   const optDernier = useOption('opt_dernier_site')
   const optReponse = useOption('opt_reponse_visible')
+  // LA CINQUIÈME LISTE (BLOC 134) — chacune éteinte, rien ne change.
+  const optFeries = useOption('opt_feries_a_venir')
+  const optRebours = useOption('opt_compte_a_rebours')
   const naviguer = useNavigate()
 
   /* LE DERNIER SITE : à l'ouverture de l'appli (une fois par session),
@@ -112,6 +115,11 @@ export default function AccueilSuperviseur() {
 
       {optReponse && <ReponsesNouvelles />}
 
+      {optRebours && jour && (sites.data ?? []).some((s) => {
+        const st = etats.data?.get(s.site_id)?.statut
+        return st !== 'soumise' && st !== 'verifiee'
+      }) && <CompteARebours />}
+
       <ul className="space-y-3">
         {[...(sites.data ?? [])]
           // FICHE RENVOYÉE EN AVANT : c'est elle qu'il doit corriger maintenant.
@@ -184,6 +192,90 @@ export default function AccueilSuperviseur() {
             </li>
           )
         })}
+      </ul>
+
+      {optFeries && jour && (sites.data ?? []).length > 0 && (
+        <FeriesAVenir jour={jour} societes={[...new Set((sites.data ?? []).map((s) => s.company_id))]} />
+      )}
+    </div>
+  )
+}
+
+/** L'heure qu'il est à Casablanca, en minutes depuis minuit (jamais l'heure du téléphone seule). */
+function minutesCasablanca(): number {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Casablanca', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date()).split(':').map(Number)
+  return h * 60 + m
+}
+
+/**
+ * LE TEMPS QUI RESTE AVANT L'HEURE LIMITE (option, liste 5). L'heure est
+ * celle des réglages des superviseurs ; elle se relit chaque demi-minute.
+ */
+function CompteARebours() {
+  const t = useMots()
+  const limite = useQuery({
+    queryKey: ['heure-limite-superviseur'],
+    staleTime: 10 * 60_000,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('superviseur_reglage', { p_cle: 'heure_limite' })
+      if (error) return null
+      return String(data ?? '').slice(0, 5)
+    },
+  })
+  const [maintenant, setMaintenant] = useState(minutesCasablanca)
+  useEffect(() => {
+    const id = window.setInterval(() => setMaintenant(minutesCasablanca()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
+  if (!limite.data || !/^\d{1,2}:\d{2}$/.test(limite.data)) return null
+  const [h, m] = limite.data.split(':').map(Number)
+  const reste = h * 60 + m - maintenant
+  const passee = reste <= 0
+  return (
+    <div data-testid="compte-a-rebours" className={`mb-4 flex items-center gap-3 rounded-2xl border p-3 ${
+      passee ? 'border-red-300 bg-red-50' : reste <= 60 ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+      <span className={`shrink-0 text-2xl font-bold tabular-nums ${passee ? 'text-red-700' : reste <= 60 ? 'text-amber-800' : 'text-slate-900'}`}>
+        {passee ? limite.data : `${Math.floor(reste / 60)} ${t('heuresCourt')} ${String(reste % 60).padStart(2, '0')} ${t('minutesCourt')}`}
+      </span>
+      <span className="min-w-0 text-sm text-slate-600">
+        {passee ? t('limitePassee') : <>{t('resteAvantLimite')} ({t('avant')} {limite.data})</>}
+      </span>
+    </div>
+  )
+}
+
+/** LES PROCHAINS JOURS FÉRIÉS (option, liste 5) : ceux du groupe et de ses sociétés. */
+function FeriesAVenir({ jour, societes }: { jour: string; societes: string[] }) {
+  const t = useMots()
+  const feries = useQuery({
+    queryKey: ['feries-a-venir', jour, societes.join(',')],
+    staleTime: 60 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('jours_feries')
+        .select('id, nom, date_debut, date_fin, company_id')
+        .gte('date_fin', jour).order('date_debut').limit(12)
+      if (error) throw error
+      return ((data ?? []) as { id: string; nom: string; date_debut: string; date_fin: string; company_id: string | null }[])
+        .filter((f) => !f.company_id || societes.includes(f.company_id)).slice(0, 4)
+    },
+  })
+  if (!feries.data) return null
+  return (
+    <div data-testid="feries-a-venir" className="mt-5 rounded-2xl border border-slate-200 bg-white p-3">
+      <p className="mb-2 text-sm font-semibold text-slate-900">{t('feriesAVenir')}</p>
+      {feries.data.length === 0 && <p className="text-sm text-slate-500">{t('aucunFerie')}</p>}
+      <ul className="space-y-1.5">
+        {feries.data.map((f) => (
+          <li key={f.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+            <span className="min-w-0 truncate font-medium text-slate-800">{f.nom}</span>
+            <span className="shrink-0 tabular-nums text-slate-500">
+              {formatDateFr(f.date_debut)}{f.date_fin !== f.date_debut ? ` → ${formatDateFr(f.date_fin)}` : ''}
+            </span>
+          </li>
+        ))}
       </ul>
     </div>
   )

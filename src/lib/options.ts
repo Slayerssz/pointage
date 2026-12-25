@@ -128,6 +128,14 @@ export type CleOption =
   | 'opt_heure_envoi' | 'opt_fiche_renvoyee_haut' | 'opt_sites_faits_vert' | 'opt_tirer_actualiser'
   | 'opt_annuler_demande' | 'opt_langue_geste' | 'opt_valider_conformes' | 'opt_changer_mot_de_passe'
   | 'opt_rappel_note' | 'opt_tout_lu'
+  // La cinquième liste (24 déc. 2026, BLOC 134)
+  | 'opt_transfert_societes' | 'opt_candidat_superviseur' | 'opt_deconnexion_distance' | 'opt_lettre_client'
+  | 'opt_rappel_cnss' | 'opt_remplacants_frequents' | 'opt_document_rh_pdf' | 'opt_recherche_remplacant'
+  | 'opt_blocage_essais' | 'opt_desactiver_compte' | 'opt_lettre_transfert' | 'opt_sans_contrat_en_cours'
+  | 'opt_dupliquer_modele_rh' | 'opt_piece_jointe_note' | 'opt_compte_temporaire' | 'opt_sites_confies'
+  | 'opt_feries_a_venir' | 'opt_compte_a_rebours' | 'opt_superviseur_silencieux' | 'opt_reglages_utilisateur'
+  | 'opt_motif_sortie' | 'opt_agents_par_superviseur' | 'opt_arrivee_remplacant' | 'opt_carte_fiches_jour'
+  | 'opt_pyramide_ages' | 'opt_telephones_superviseurs' | 'opt_photo_note_telephone'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 
