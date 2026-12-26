@@ -1611,16 +1611,32 @@ function EmployeeFormModal({
          ici, on enregistre la fiche avec les anciens, puis on les pose
          par le même chemin que le simulateur. */
       const enHeure = form.mode_paiement === 'heure'
-      const salaireChange = Boolean(employee) && enHeure && (
-        lireNombre(form.salaire) !== (employee!.salaire ?? null)
-        || lireNombre(form.salaire_net) !== (employee!.salaire_net ?? null)
-        || lireNombre(form.heures_mensuelles_agent) !== (employee!.heures_mensuelles_agent ?? null))
-      if (salaireChange) {
+      /* BUG LISTE 3 (25 déc.) : le bouton « Valider » du simulateur écrit
+         déjà ces chiffres en base. On compare donc à la fiche TELLE
+         QU'ELLE EST EN BASE, relue à l'instant, et non à celle chargée
+         à l'ouverture : sinon « Enregistrer » renvoyait les anciens
+         chiffres et la base refusait (« Ces champs sortent du
+         simulateur »). */
+      let enBase = employee
+      if (employee && enHeure) {
+        const { data } = await supabase.from('employees')
+          .select('salaire, salaire_net, heures_par_jour, jours_par_semaine, heures_mensuelles_agent')
+          .eq('id', employee.id).maybeSingle()
+        if (data) enBase = { ...employee, ...(data as Partial<Employee>) }
+      }
+      const salaireChange = Boolean(enBase) && enHeure && (
+        lireNombre(form.salaire) !== (enBase!.salaire ?? null)
+        || lireNombre(form.salaire_net) !== (enBase!.salaire_net ?? null)
+        || lireNombre(form.heures_par_jour) !== (enBase!.heures_par_jour ?? null)
+        || lireNombre(form.jours_par_semaine) !== (enBase!.jours_par_semaine ?? null)
+        || lireNombre(form.heures_mensuelles_agent) !== (enBase!.heures_mensuelles_agent ?? null))
+      if (enBase && enHeure) {
+        // Ces quatre champs ne s'écrivent qu'en passant par le simulateur.
         Object.assign(payload, {
-          salaire: employee!.salaire ?? null,
-          heures_par_jour: employee!.heures_par_jour ?? null,
-          jours_par_semaine: employee!.jours_par_semaine ?? null,
-          heures_mensuelles_agent: employee!.heures_mensuelles_agent ?? null,
+          salaire: enBase.salaire ?? null,
+          heures_par_jour: enBase.heures_par_jour ?? null,
+          jours_par_semaine: enBase.jours_par_semaine ?? null,
+          heures_mensuelles_agent: enBase.heures_mensuelles_agent ?? null,
         })
       }
 

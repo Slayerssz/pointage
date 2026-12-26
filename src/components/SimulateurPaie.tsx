@@ -84,11 +84,6 @@ export default function SimulateurPaie({
   const [j, setJ] = useState('')
   const [total, setTotal] = useState('')
 
-  /** Vider le simulateur : après une validation, il ne doit plus
-      rien proposer — sinon on revalide par mégarde les chiffres
-      d'avant, en croyant poser les nouveaux. */
-  const vider = () => { setSh(''); setH(''); setJ(''); setTotal('') }
-
   /* RIEN N'EST CALCULÉ TANT QUE RIEN N'EST TAPÉ. Le simulateur partait
      des valeurs par défaut et affichait un brut et un net qu'on n'avait
      pas demandés — qu'on validait parfois sans les avoir lus. Vide, il
@@ -160,9 +155,11 @@ export default function SimulateurPaie({
        jamais le résultat de ce qu'on venait de valider : il fallait
        rouvrir la fiche pour vérifier. Les cinq champs se remplissent
        sous les yeux, et le simulateur se vide. */
+    /* BUG LISTE 3 (25 déc.) : le simulateur se vidait et retombait à
+       0,00 — on croyait la validation perdue. Il garde désormais les
+       chiffres validés sous les yeux ; revalider les mêmes ne change rien. */
     onSuccess: (pose) => {
       setConfirme(true)
-      vider()
       if (pose) onValide?.(pose)
     },
   })
@@ -236,7 +233,7 @@ export default function SimulateurPaie({
           </button>
           <span className="text-xs text-slate-500">
             Écrit le net, le brut, les heures par jour, les jours par semaine et le
-            total mensuel sur la fiche. Le simulateur se vide ensuite.
+            total mensuel sur la fiche. Les chiffres validés restent affichés.
           </span>
           {confirme && (
             <span className="text-xs font-medium text-emerald-700">Enregistré.</span>
