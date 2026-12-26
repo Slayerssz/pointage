@@ -394,6 +394,7 @@ function FormulaireNote({
   const [dateEffet, setDateEffet] = useState(note?.date_effet ?? '')
   const [rappelLe, setRappelLe] = useState(rappel ?? '')
   const { profile } = useAuth()
+  const optCompresse = useOption('opt_photos_compressees')
   const [fichier, setFichier] = useState<{ blob: Blob; nom: string } | null>(null)
   const [retirerPiece, setRetirerPiece] = useState(false)
   const camera = useRef<HTMLInputElement>(null)
@@ -470,7 +471,7 @@ function FormulaireNote({
         if (e2) throw e2
       }
       if (peutJoindre && idNote && profile && (fichier || retirerPiece)) {
-        const chemin = fichier ? await deposerPiece(profile.user_id, 'notes', fichier.blob, fichier.nom) : null
+        const chemin = fichier ? await deposerPiece(profile.user_id, 'notes', fichier.blob, fichier.nom, optCompresse) : null
         const { error: e3 } = await supabase.rpc('poser_piece_note', {
           p_id: idNote, p_chemin: chemin, p_nom: fichier?.nom ?? null })
         if (e3) throw e3

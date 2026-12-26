@@ -136,6 +136,13 @@ export type CleOption =
   | 'opt_feries_a_venir' | 'opt_compte_a_rebours' | 'opt_superviseur_silencieux' | 'opt_reglages_utilisateur'
   | 'opt_motif_sortie' | 'opt_agents_par_superviseur' | 'opt_arrivee_remplacant' | 'opt_carte_fiches_jour'
   | 'opt_pyramide_ages' | 'opt_telephones_superviseurs' | 'opt_photo_note_telephone'
+  // Listes 6 et 7 : vitesse et fluidité (26 déc. 2026, BLOC 135)
+  | 'opt_synchro_legere' | 'opt_photos_compressees' | 'opt_employes_paquets' | 'opt_reprise_coupure'
+  | 'opt_cache_nettoye' | 'opt_impression_a4' | 'opt_majuscules_auto' | 'opt_retour_place'
+  | 'opt_barre_progression' | 'opt_prechargement_menu' | 'opt_dernieres_donnees' | 'opt_chargement_sans_sauts'
+  | 'opt_reglages_une_fois' | 'opt_case_immediate' | 'opt_clics_groupes' | 'opt_ligne_seule'
+  | 'opt_calculs_a_part' | 'opt_animations_coupees' | 'opt_remplacants_frappe' | 'opt_colonnes_utiles'
+  | 'opt_synchro_reprise'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 
@@ -144,7 +151,12 @@ export function useOptions() {
     queryKey: CLE_OPTIONS,
     // Une option qu'on vient d'allumer doit se voir au prochain écran,
     // sans recharger la page : on relit souvent, c'est un petit objet.
-    staleTime: 15_000,
+    // RÉGLAGES LUS UNE FOIS (option, liste 7) : avec la synchro instantanée,
+    // c'est elle qui prévient d'un changement (lib/synchro.ts) ; on ne relit plus.
+    staleTime: (q) => {
+      const o = q.state.data as Record<string, string> | undefined
+      return o?.opt_reglages_une_fois === 'oui' && o?.opt_synchro_instantanee === 'oui' ? Infinity : 15_000
+    },
     retry: false,
     queryFn: async (): Promise<Record<string, string>> => {
       const { data, error } = await supabase.rpc('options_programme')

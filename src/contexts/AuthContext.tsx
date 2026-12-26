@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { effacerDernieresDonnees } from '../lib/dernieresDonnees'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@supabase/supabase-js'
 import { EVENEMENT_SESSION_PERDUE, supabase } from '../lib/supabase'
@@ -197,6 +198,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [compteId])
 
   const signOut = async () => {
+    // DERNIÈRES DONNÉES (option, liste 7) : rien n'en reste après la déconnexion.
+    effacerDernieresDonnees()
     await supabase.auth.signOut()
   }
 

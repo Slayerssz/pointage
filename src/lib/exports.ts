@@ -1,3 +1,4 @@
+import { suivre } from './travailEnCours'
 import { heuresAffichees } from './paie'
 /** Exports de la paie : Excel (.xlsx) et PDF.
  *
@@ -32,7 +33,7 @@ const ENTETE = {
 
 const MONTANT = { type: Number, format: '#,##0.00' } as const
 
-export async function exporterPaieExcel(opts: {
+async function exporterPaieExcelBrut(opts: {
   entreprise: string
   annee: number
   mois: number
@@ -140,7 +141,7 @@ export async function exporterPaieExcel(opts: {
 
 // ------------------------------------------------------------------ PDF -----
 
-export async function exporterPaiePdf(opts: {
+async function exporterPaiePdfBrut(opts: {
   entreprise: string
   annee: number
   mois: number
@@ -324,7 +325,7 @@ export { estVirement }
  * La liste du personnel en tableur : les mêmes colonnes que le papier,
  * un bloc par annexe, salaire compris, et le total général.
  */
-export async function exporterListePersonnelExcel(opts: {
+async function exporterListePersonnelExcelBrut(opts: {
   employees: Employee[]
   entreprise: string
   intitule?: string
@@ -379,3 +380,12 @@ export async function exporterListePersonnelExcel(opts: {
     sheet: 'Personnel',
   }).toFile(`Liste_personnel_${slug(entreprise)}.xlsx`)
 }
+
+/** Compté par la barre de progression (option, liste 6). */
+export const exporterPaieExcel = (...args: Parameters<typeof exporterPaieExcelBrut>) => suivre(exporterPaieExcelBrut(...args))
+
+/** Compté par la barre de progression (option, liste 6). */
+export const exporterPaiePdf = (...args: Parameters<typeof exporterPaiePdfBrut>) => suivre(exporterPaiePdfBrut(...args))
+
+/** Compté par la barre de progression (option, liste 6). */
+export const exporterListePersonnelExcel = (...args: Parameters<typeof exporterListePersonnelExcelBrut>) => suivre(exporterListePersonnelExcelBrut(...args))

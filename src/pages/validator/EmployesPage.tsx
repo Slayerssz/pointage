@@ -7,7 +7,7 @@ import Explication from '../../components/Explication'
 import { refusCinExpiree, refusMineur, telephoneMarocain } from '../../lib/maroc'
 import {
   banqueAccordeAuRib, banqueDuRib, chiffresSeuls, clausesRecherche, cinRangee, espacerEnTapant, nomNettoye,
-  refusCin, refusCnss, refusRib, refusTelephone, telephoneEspace,
+  refusCin, refusCnss, refusRib, refusTelephone, telephoneEspace, nomEnMajuscules,
 } from '../../lib/verifications'
 import { useBrouillon } from '../../lib/brouillon'
 import { useEtatMemorise } from '../../lib/memoire'
@@ -220,6 +220,8 @@ export default function EmployesPage() {
     },
   })
   const [page, setPage] = useState(1)
+  // LISTE DES EMPLOYÉS PAR PAQUETS (option, liste 6) : 50 à la fois, la suite en descendant.
+  const optPaquets = useOption('opt_employes_paquets')
   const optTolerante = useOption('opt_recherche_tolerante')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -251,7 +253,7 @@ export default function EmployesPage() {
 
   const { data, isLoading, error, isPlaceholderData } = useQuery({
     queryKey: [
-      'employees', companyId, page, debouncedSearch, optTolerante,
+      'employees', companyId, page, optPaquets, debouncedSearch, optTolerante,
       siteFilter, villeFilter, modeFilter, qualifFilter, statutFilter, toutesEntreprises,
       principalFilter,
     ],
@@ -271,7 +273,8 @@ export default function EmployesPage() {
         )
         .is('archive_le', null)
         .order('matricule', { ascending: true, nullsFirst: false })
-        .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
+        // PAR PAQUETS (option) : « page » compte alors les paquets déjà descendus.
+        .range(optPaquets ? 0 : (page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
       // Vue « toutes les entreprises » : réservée à l'administrateur
       if (!(estAdmin && toutesEntreprises)) query = query.eq('company_id', companyId!)
       if (siteFilter) query = query.eq('site_id', siteFilter)
@@ -302,6 +305,15 @@ export default function EmployesPage() {
   })
 
   const pageCount = Math.max(1, Math.ceil((data?.count ?? 0) / PAGE_SIZE))
+  // PAR PAQUETS (option) : le bas de la liste en vue, le paquet suivant arrive.
+  useEffect(() => {
+    const el = finListe.current
+    if (!optPaquets || !el || isPlaceholderData || page >= pageCount) return
+    const obs = new IntersectionObserver((e) => { if (e[0]?.isIntersecting) setPage((p) => p + 1) },
+      { rootMargin: '400px' })
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [optPaquets, page, pageCount, isPlaceholderData, data])
   // PHOTOS DANS LA LISTE et CARTE AU SURVOL (options) : les photos de la
   // page arrivent d'un seul coup.
   const optPhotos = useOption('opt_photos_listes')
@@ -366,6 +378,23 @@ export default function EmployesPage() {
 
   /* LA QUATRIÈME LISTE (BLOC 132) — chacune éteinte, rien ne change. */
   const optAgentSuivant = useOption('opt_agent_suivant')
+  // LISTES 6 ET 7 (BLOC 135) : retour à sa place, animations coupées (par paquets : plus haut).
+  const optRetour = useOption('opt_retour_place')
+  const optAnimations = useOption('opt_animations_coupees')
+  const [surligne, setSurligne] = useState<string | null>(null)
+  /** RETOUR À SA PLACE : la fiche refermée, la liste revient sur l'agent qu'on regardait. */
+  const revenirSur = (id: string | undefined) => {
+    if (!optRetour || !id) return
+    window.setTimeout(() => {
+      const ligne = [...document.querySelectorAll<HTMLElement>(`[data-emp="${id}"]`)]
+        .find((el) => el.offsetParent !== null)
+      if (!ligne) return
+      ligne.scrollIntoView({ block: 'center' })
+      setSurligne(id)
+      window.setTimeout(() => setSurligne((x) => (x === id ? null : x)), 1600)
+    }, 50)
+  }
+  const finListe = useRef<HTMLDivElement>(null)
   const optClicDroit = useOption('opt_clic_droit_agent')
   const optNouveau = useOption('opt_etiquette_nouveau')
   const naviguer = useNavigate()
@@ -747,7 +776,8 @@ export default function EmployesPage() {
               contrats?.get(emp.id)?.jours_restants ?? null,
             )
             return (
-              <li key={emp.id} className={`flex items-center ${
+              <li key={emp.id} data-emp={emp.id} className={`flex items-center ${
+                surligne === emp.id ? 'bg-emerald-100' :
                 isGone ? 'bg-slate-50' : isRetired ? 'bg-red-50' : (aff?.ligne || '')
               }`}>
                 <label className="flex shrink-0 items-center py-3 pl-3 pr-1">
@@ -838,7 +868,8 @@ export default function EmployesPage() {
                 <th data-col="actions" style={col.style('actions')} className="fige-droite px-4 py-3.5" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className={`divide-y divide-slate-100 ${
+              optAnimations && lignes.length > 200 ? 'sans-animations' : ''}`}>
               {lignes.map((emp) => {
                 const retirement = retirementStatus(emp.date_naissance)
                 const isRetired = retirement?.kind === 'retired'
@@ -851,6 +882,7 @@ export default function EmployesPage() {
                 return (
                   <tr
                     key={emp.id}
+                    data-emp={emp.id}
                     onClick={() => setApercu(emp)}
                     onContextMenu={optClicDroit ? (ev) => {
                       ev.preventDefault()
@@ -858,6 +890,7 @@ export default function EmployesPage() {
                     } : undefined}
                     title="Voir toutes ses informations"
                     className={`cursor-pointer transition hover:brightness-[0.97] ${
+                      surligne === emp.id ? 'bg-emerald-100' :
                       isGone
                         ? 'bg-slate-50 text-slate-400'
                         : isRetired
@@ -1058,7 +1091,15 @@ export default function EmployesPage() {
         </div>
       )}
 
-      <Pagination page={page} pageCount={pageCount} onPage={setPage} />
+      {optPaquets ? (
+        <div ref={finListe} data-testid="suite-employes" className="py-4 text-center text-xs text-slate-500">
+          {data ? (page < pageCount
+            ? `${(data.rows ?? []).length} sur ${data.count} — la suite arrive en descendant…`
+            : `${data.count} employé(s), tout est affiché.`) : null}
+        </div>
+      ) : (
+        <Pagination page={page} pageCount={pageCount} onPage={setPage} />
+      )}
 
       {/* CLIC DROIT SUR UN AGENT (option) : les gestes de la ligne, sans viser un bouton. */}
       {menuAgent && (
@@ -1098,6 +1139,7 @@ export default function EmployesPage() {
           ficheSeule={estRH}
           onImprimerContrat={(contrat, employee) => setImpression({ contrat, employee })}
           onClose={() => {
+            revenirSur(editing?.id)
             setEditing(null)
             setAdding(false)
             setPrerempli(null)
@@ -1117,7 +1159,7 @@ export default function EmployesPage() {
           })()}
           onFiche={() => { setFicheAChoisir([apercu]); setApercu(null) }}
           onModifier={() => { setEditing(apercu); setApercu(null) }}
-          onClose={() => setApercu(null)}
+          onClose={() => { revenirSur(apercu.id); setApercu(null) }}
           fleches={optAgentSuivant}
           onPrecedent={aller(apercu, -1, setApercu)}
           onSuivant={aller(apercu, 1, setApercu)}
@@ -1393,6 +1435,7 @@ function EmployeeFormModal({
     return () => clearTimeout(t)
   }, [champAViser, optChampManquant])
 
+  const optMajuscules = useOption('opt_majuscules_auto')
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((f) => ({ ...f, [key]: value }))
   // Le brut et le net se répondent : un seul changement pose les deux.
@@ -1854,7 +1897,7 @@ function EmployeeFormModal({
           {onglet === 'identite' && (
             <>
 {field('Nom & Prénom *', (
-            <input type="text" value={form.nom_prenom} onChange={(e) => set('nom_prenom')(e.target.value)} className={inputCls} />
+            <input type="text" value={form.nom_prenom} onChange={(e) => set('nom_prenom')(optMajuscules ? nomEnMajuscules(e.target.value) : e.target.value)} className={inputCls} />
           ), undefined, 'nom_prenom')}
           
 {field('CIN', (

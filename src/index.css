@@ -806,3 +806,28 @@ html[data-look='nouveau'] :is(button:disabled, [aria-disabled='true']) { cursor:
 
 /* Liste 4 — la ligne de paie sous la souris. */
 .paie-surlignee tbody tr:not(.bg-slate-100):hover > td { background-color: #d1fae5 !important; }
+
+/* LISTES 6 ET 7 (BLOC 135) */
+/* 416 : la barre de défilement garde sa place, la page ne se décale pas quand elle paraît. */
+html[data-sans-sauts] body { scrollbar-gutter: stable; }
+/* 427 : au-delà de 200 lignes, plus d'animations dans la liste. */
+.sans-animations *, .sans-animations *::before, .sans-animations *::after {
+  transition: none !important; animation: none !important;
+}
+/* 389 : la barre de progression. */
+@keyframes barre-progression { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.barre-progression-trait { animation: barre-progression 1.1s ease-in-out infinite; }
+/* 355 : la grille du pointage imprimée sur une page A4 en paysage. Le reste
+   de l'application est masqué ; la grille s'imprime en entier, sans défilement. */
+@media print {
+  body.impression-grille { background: white; }
+  body.impression-grille #root { height: 0; overflow: visible; }
+  body.impression-grille * { visibility: hidden; }
+  body.impression-grille .grille-imprimable, body.impression-grille .grille-imprimable * { visibility: visible; }
+  body.impression-grille .grille-imprimable { position: absolute !important; inset: 0 auto auto 0 !important;
+    width: 100% !important; height: auto !important; display: block !important; background: white !important; }
+  body.impression-grille .grille-imprimable .pas-a-l-impression { display: none !important; }
+  body.impression-grille .grille-imprimable .grille-defilante { overflow: visible !important; }
+  body.impression-grille .grille-imprimable th,
+  body.impression-grille .grille-imprimable td { position: static !important; }
+}

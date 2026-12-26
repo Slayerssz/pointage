@@ -51,6 +51,18 @@ export function signalerDisponible() {
 export async function mettreAJour() {
   etat = 'en-cours'
   prevenir()
+  // CACHE NETTOYÉ À CHAQUE MISE À JOUR (option, liste 6) : la mémoire de session,
+  // la copie des écrans (liste 7) et les anciens caches partent ; la nouvelle
+  // version et les dictionnaires de l'O.C.R. restent.
+  if (localStorage.getItem('pointage-cache-nettoye') === 'oui') {
+    try {
+      sessionStorage.clear()
+      localStorage.removeItem('pointage-dernieres-donnees')
+      const noms = typeof caches === 'undefined' ? [] : await caches.keys()
+      await Promise.all(noms.filter((n) => !n.startsWith('workbox-precache') && n !== 'ocr-dictionnaires')
+        .map((n) => caches.delete(n)))
+    } catch { /* rien de grave : on met à jour quand même */ }
+  }
   // Filet : si le service worker ne recharge pas dans les 4 s, on recharge.
   window.setTimeout(() => window.location.reload(), 4000)
   try { if (appliquer) await appliquer(true); else window.location.reload() } catch { window.location.reload() }

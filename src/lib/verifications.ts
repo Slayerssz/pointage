@@ -225,3 +225,8 @@ export function clausesRecherche(brut: string, tolerante: boolean): string {
   }
   return clauses.join(',')
 }
+
+/** MAJUSCULES AUTOMATIQUES (option, liste 6) : le nom en majuscules pendant
+    la frappe, sans espace en tête ni espaces doublés (l'espace de fin reste,
+    pour pouvoir taper le mot suivant). */
+export const nomEnMajuscules = (v: string) => v.toLocaleUpperCase('fr-FR').replace(/^\s+/, '').replace(/\s{2,}/g, ' ')

@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { compressImage } from './image'
 
 /**
  * LES PIÈCES JOINTES (BLOC 134) : une photo ou un PDF attaché à une note,
@@ -19,7 +20,12 @@ export function dataUrlEnBlob(data: string): Blob {
 
 /** Dépose le fichier et rend son chemin. */
 export async function deposerPiece(compte: string, genre: 'notes' | 'candidats',
-                                   fichier: Blob, nom: string): Promise<string> {
+                                   original: Blob, nom: string, compresser = false): Promise<string> {
+  // PHOTOS COMPRESSÉES À L'ENVOI (option, liste 6) : seulement une image, et seulement si elle y gagne.
+  let fichier = original
+  if (compresser && original.type.startsWith('image/')) {
+    try { const p = await compressImage(original); if (p.size < original.size) fichier = p } catch { /* l'originale */ }
+  }
   const propre = nom.normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-60) || 'piece'
   const chemin = `${compte}/${genre}/${Date.now()}-${propre}`
   const { error } = await supabase.storage.from(BUCKET_PIECES)

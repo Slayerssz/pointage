@@ -176,19 +176,21 @@ export function useSiteEmployesTous(
 export function useEmployesDesAnnexes(
   siteIds: string[],
   enabled: boolean,
-  opts?: { depuis?: string; jusquAu?: string },
+  opts?: { depuis?: string; jusquAu?: string; colonnes?: string },
 ) {
   const depuis = opts?.depuis ?? null
   const jusquAu = opts?.jusquAu ?? null
+  // SEULES LES COLONNES UTILES (option, liste 7) : la grille ne demande que ce qu'elle affiche.
+  const colonnes = opts?.colonnes ?? '*'
   const cle = [...siteIds].sort().join(',')
   return useQuery({
-    queryKey: ['employes-des-annexes', cle, depuis, jusquAu],
+    queryKey: ['employes-des-annexes', cle, depuis, jusquAu, colonnes],
     enabled: enabled && siteIds.length > 0,
     queryFn: async (): Promise<Employee[]> => {
       return await lireTout<Employee>((de, a) => {
         let requete = supabase
           .from('employees')
-          .select('*')
+          .select(colonnes)
           .in('site_id', siteIds)
           .is('archive_le', null)
         requete = depuis
@@ -210,6 +212,7 @@ export function useEmployesDesAnnexes(
           .order('nom_prenom', { ascending: true })
           .order('id', { ascending: true })
           .range(de, a)
+          .returns<Employee[]>()
       })
     },
   })
@@ -276,6 +279,33 @@ export function useRemplacants(enabled = true) {
         .select('id, matricule, nom_prenom, qualification, tarif_journalier, actif')
         .is('archive_le', null)
         .order('nom_prenom')
+      if (error) throw error
+      return data as {
+        id: string; matricule: number | null; nom_prenom: string
+        qualification: string | null; tarif_journalier: number | null; actif: boolean
+      }[]
+    },
+  })
+}
+
+/** REMPLAÇANTS CHERCHÉS À LA FRAPPE (option, liste 7) : la base ne renvoie
+    que ceux qui correspondent aux lettres tapées (2 au moins), 30 au plus. */
+export function useRemplacantsCherches(texte: string, enabled = true) {
+  const q = texte.trim()
+  return useQuery({
+    queryKey: ['remplacants-cherches', q.toLowerCase()],
+    enabled: enabled && q.length >= 2,
+    placeholderData: (avant) => avant,
+    queryFn: async () => {
+      const motif = `%${q.replace(/[%_,()]/g, ' ')}%`
+      const filtre = /^\d+$/.test(q) ? `nom_prenom.ilike.${motif},matricule.eq.${q}` : `nom_prenom.ilike.${motif}`
+      const { data, error } = await supabase
+        .from('remplacants')
+        .select('id, matricule, nom_prenom, qualification, tarif_journalier, actif')
+        .is('archive_le', null)
+        .or(filtre)
+        .order('nom_prenom')
+        .limit(30)
       if (error) throw error
       return data as {
         id: string; matricule: number | null; nom_prenom: string

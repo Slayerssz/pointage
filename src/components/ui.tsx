@@ -5,6 +5,22 @@ import { useOption } from '../lib/options'
 import { dateRapide } from '../lib/verifications'
 
 export function Spinner({ label }: { label?: string }) {
+  // CHARGEMENT SANS SAUTS (option, liste 7) : des lignes grises gardent la
+  // place de la page, qui ne bouge plus quand les données arrivent.
+  if (typeof document !== 'undefined' && document.documentElement.dataset.sansSauts === 'oui') {
+    return (
+      <div className="min-h-[60vh] space-y-3 py-4" data-testid="chargement-sans-sauts" role="status">
+        <div className="h-9 w-1/3 animate-pulse rounded-lg bg-slate-200/80" />
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <div key={i} className="flex h-14 items-center gap-3 rounded-xl border border-slate-100 bg-white px-4">
+            <div className="h-8 w-8 animate-pulse rounded-full bg-slate-200/80" />
+            <div className="h-3 animate-pulse rounded bg-slate-200/80" style={{ width: `${30 + ((i * 17) % 40)}%` }} />
+          </div>
+        ))}
+        <p className="sr-only">{label ?? 'Chargement…'}</p>
+      </div>
+    )
+  }
   // CHARGEMENT MODERNE (option, BLOC 121) : l'interrupteur est posé sur la
   // page par le cadre de l'application.
   if (typeof document !== 'undefined' && document.documentElement.dataset.chargement === 'moderne') {

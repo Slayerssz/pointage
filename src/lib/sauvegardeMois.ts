@@ -1,3 +1,4 @@
+import { suivre } from './travailEnCours'
 import type { SheetData } from 'write-excel-file/browser'
 import { supabase } from './supabase'
 import { lireTout } from './pagination'
@@ -44,7 +45,7 @@ function nombre(v: number | null | undefined) {
   return v == null ? undefined : Number(v)
 }
 
-export async function sauvegarderMoisExcel(opts: {
+async function sauvegarderMoisExcelBrut(opts: {
   companyId: string
   entreprise: string
   annee: number
@@ -158,3 +159,6 @@ export async function sauvegarderMoisExcel(opts: {
   try { localStorage.setItem('pointage:derniere-sauvegarde', new Date().toISOString()) } catch { /* plein */ }
   return { lignes: lignes.length, agents: ordre.length }
 }
+
+/** Compté par la barre de progression (option, liste 6). */
+export const sauvegarderMoisExcel = (...args: Parameters<typeof sauvegarderMoisExcelBrut>) => suivre(sauvegarderMoisExcelBrut(...args))

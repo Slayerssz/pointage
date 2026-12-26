@@ -1,10 +1,10 @@
-import { Fragment, Suspense, useEffect, useState } from 'react'
+import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Cloche from './Cloche'
 import ReglagesSuivent from './ReglagesSuivent'
 import RechercheRapide from './RechercheRapide'
 import { NavLink, Outlet, useParams, Link, useLocation } from 'react-router-dom'
 import { useFichesSoumises } from '../lib/sonFiche'
-import { useOption } from '../lib/options'
+import { useOption, useOptions } from '../lib/options'
 import BarreHaut from './BarreHaut'
 import { poserLook } from '../lib/look'
 import { arreterArabe, demarrerArabe } from '../lib/traduction'
@@ -19,6 +19,11 @@ import GardeFou from './GardeFou'
 import Assistant from './Assistant'
 import { BulleMenu, Nouveautes, VisiteGuidee } from './AidesEcran'
 import { useSynchroInstantanee } from '../lib/synchro'
+import { prechargerEcran } from '../lib/prechargement'
+import BarreProgression from './BarreProgression'
+import {
+  DRAPEAU_DERNIERES_DONNEES, effacerDernieresDonnees, garderDernieresDonnees, reprendreDernieresDonnees,
+} from '../lib/dernieresDonnees'
 import { Spinner } from './ui'
 import type { UserRole } from '../lib/types'
 import { rangerSelonOrdre, useReglages } from '../lib/reglages'
@@ -327,7 +332,55 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', touche)
   }, [optF5, qc])
   // LA TROISIÈME LISTE (BLOC 121) : chacune éteinte, rien ne change.
-  useSynchroInstantanee(useOption('opt_synchro_instantanee'), profile?.user_id)
+  useSynchroInstantanee(useOption('opt_synchro_instantanee'), profile?.user_id, {
+    // LISTES 6 ET 7 (BLOC 135) : la synchro reste toujours active.
+    legere: useOption('opt_synchro_legere'),
+    reglages: useOption('opt_reglages_une_fois'),
+    reprise: useOption('opt_synchro_reprise'),
+  })
+  const sansSauts = useOption('opt_chargement_sans_sauts')
+  useEffect(() => {
+    // 416 : lu par le Spinner, qui garde alors la place de la page.
+    if (sansSauts) document.documentElement.dataset.sansSauts = 'oui'
+    else delete document.documentElement.dataset.sansSauts
+  }, [sansSauts])
+  const prechargement = useOption('opt_prechargement_menu')
+  // 334 : lu par la mise à jour obligatoire (lib/miseAJourSite.ts), hors de React.
+  const cacheNettoye = useOption('opt_cache_nettoye')
+  useEffect(() => {
+    if (cacheNettoye) localStorage.setItem('pointage-cache-nettoye', 'oui')
+    else localStorage.removeItem('pointage-cache-nettoye')
+  }, [cacheNettoye])
+  // 415 : les dernières données du compte, reprises à l'ouverture puis gardées.
+  const dernieres = useOption('opt_dernieres_donnees')
+  const { data: optionsLues } = useOptions()
+  const reprises = useRef(false)
+  useLayoutEffect(() => {
+    if (reprises.current || !profile?.user_id) return
+    reprises.current = true
+    if (localStorage.getItem(DRAPEAU_DERNIERES_DONNEES) === 'oui') reprendreDernieresDonnees(qc, profile.user_id)
+  }, [profile?.user_id, qc])
+  useEffect(() => {
+    if (!optionsLues) return
+    if (!dernieres || !profile?.user_id) {
+      localStorage.removeItem(DRAPEAU_DERNIERES_DONNEES)
+      effacerDernieresDonnees()
+      return
+    }
+    localStorage.setItem(DRAPEAU_DERNIERES_DONNEES, 'oui')
+    const uid = profile.user_id
+    const garder = () => garderDernieresDonnees(qc, uid)
+    const cache = () => { if (document.visibilityState === 'hidden') garder() }
+    const t = window.setInterval(garder, 20_000)
+    document.addEventListener('visibilitychange', cache)
+    window.addEventListener('pagehide', garder)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('visibilitychange', cache)
+      window.removeEventListener('pagehide', garder)
+    }
+  }, [dernieres, optionsLues, profile?.user_id, qc])
+  const barreProgression = useOption('opt_barre_progression')
   const chargementModerne = useOption('opt_chargement_moderne')
   useEffect(() => {
     // Lu par le Spinner, qui sert partout, même hors de ce cadre.
@@ -427,7 +480,10 @@ export default function Layout() {
       key={tab.to}
       to={tab.to}
       title={replie && !nomsMenu ? tab.label : undefined}
-      onMouseEnter={replie && nomsMenu ? (e) => {
+      onMouseEnter={(replie && nomsMenu) || prechargement ? (e) => {
+        // 414 : l'écran se prépare pendant que la souris est sur la ligne.
+        if (prechargement) prechargerEcran(tab.to)
+        if (!(replie && nomsMenu)) return
         const r = e.currentTarget.getBoundingClientRect()
         setBulle({ texte: tab.label, top: r.top + r.height / 2 })
       } : undefined}
@@ -459,6 +515,7 @@ export default function Layout() {
 
   return (
     <div className="flex min-h-screen">
+      {barreProgression && <BarreProgression />}
       {/* Sidebar (desktop) */}
       <aside className={`nl-sidebar fixed inset-y-0 left-0 z-20 hidden flex-col bg-slate-900 p-4 transition-[width] duration-200 md:flex ${
         replie ? 'w-[4.5rem]' : 'w-60'

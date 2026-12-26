@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from './supabase'
 
@@ -45,10 +45,44 @@ const A_RELIRE: Record<string, RegExp> = {
   contrats: /contrats|alertes/,
 }
 
-export function useSynchroInstantanee(actif: boolean, moi?: string) {
+/** Les réglages de vitesse (listes 6 et 7) ; éteints, tout est comme avant. */
+export interface OptionsSynchro {
+  /** 316 : fenêtre cachée, les relectures attendent le retour. */
+  legere?: boolean
+  /** 419 : un interrupteur changé relit les réglages. */
+  reglages?: boolean
+  /** 433 : après une veille ou une coupure, tout se remet à jour et le canal se rouvre. */
+  reprise?: boolean
+}
+
+export function useSynchroInstantanee(actif: boolean, moi?: string, opts: OptionsSynchro = {}) {
   const qc = useQueryClient()
+  const { legere = false, reglages = false, reprise = false } = opts
+  // 433 : une coupure ou une longue veille rouvre le canal (le compteur relance l'effet).
+  const [relance, setRelance] = useState(0)
+  useEffect(() => {
+    if (!actif || !reprise) return
+    let cacheeDepuis = 0
+    const revenir = () => {
+      void qc.invalidateQueries()
+      setRelance((n) => n + 1)
+    }
+    const visibilite = () => {
+      if (document.visibilityState === 'hidden') { cacheeDepuis = Date.now(); return }
+      if (cacheeDepuis && Date.now() - cacheeDepuis > 30_000) revenir()
+      cacheeDepuis = 0
+    }
+    window.addEventListener('online', revenir)
+    document.addEventListener('visibilitychange', visibilite)
+    return () => {
+      window.removeEventListener('online', revenir)
+      document.removeEventListener('visibilitychange', visibilite)
+    }
+  }, [actif, reprise, qc])
+
   useEffect(() => {
     if (!actif) return
+    const tables = reglages ? { ...A_RELIRE, parametres_programme: /options-programme/ } : A_RELIRE
     // Les tables changées par un autre poste : relues tout de suite.
     const autres = new Set<string>()
     // Celles que ce poste vient d'écrire : l'écran qui a écrit a déjà
@@ -60,9 +94,11 @@ export function useSynchroInstantanee(actif: boolean, moi?: string) {
 
     const relire = () => {
       minuteur = null
-      const motifs = (tables: Set<string>) => {
-        const m = [...tables].map((t) => A_RELIRE[t]).filter(Boolean)
-        tables.clear()
+      // 316 : fenêtre cachée, on attend le retour ; la synchro reste ouverte.
+      if (legere && document.visibilityState === 'hidden') return
+      const motifs = (lot: Set<string>) => {
+        const m = [...lot].map((t) => tables[t]).filter(Boolean)
+        lot.clear()
         return (q: { queryKey: readonly unknown[] }) => {
           const tete = String(q.queryKey[0] ?? '')
           return m.some((x) => x.test(tete))
@@ -81,15 +117,21 @@ export function useSynchroInstantanee(actif: boolean, moi?: string) {
     const canal = supabase.channel('synchro', { config: { private: true } })
       .on('broadcast', { event: 'change' }, ({ payload }) => {
         const t = String((payload as { t?: string })?.t ?? '')
-        if (!A_RELIRE[t]) return
+        if (!tables[t]) return
         const auteur = (payload as { u?: string | null })?.u
         if (moi && auteur === moi) miennes.add(t); else autres.add(t)
         if (!minuteur) minuteur = setTimeout(relire, 1_000)
       })
     void supabase.realtime.setAuth().then(() => canal.subscribe())
+    // 316 : au retour sur la fenêtre, ce qui a changé entre-temps se relit d'un coup.
+    const auRetour = () => {
+      if (document.visibilityState === 'visible' && (autres.size || miennes.size) && !minuteur) relire()
+    }
+    if (legere) document.addEventListener('visibilitychange', auRetour)
     return () => {
       if (minuteur) clearTimeout(minuteur)
+      if (legere) document.removeEventListener('visibilitychange', auRetour)
       void supabase.removeChannel(canal)
     }
-  }, [actif, moi, qc])
+  }, [actif, moi, qc, legere, reglages, relance])
 }

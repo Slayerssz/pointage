@@ -1,5 +1,5 @@
 import { poigneeDe } from '../lib/poignee'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
@@ -23,6 +23,8 @@ import { useOption } from '../lib/options'
 import { CarteSurvol, usePhotosListe } from './PhotosListe'
 import { cleRecherche } from '../lib/verifications'
 import { usePublierContexte } from '../lib/contexteEcran'
+import { abonnerEnvoi, casesEnEchec, lireAttente, viderAttente } from '../lib/envoiCases'
+import { useAuth } from '../contexts/AuthContext'
 import {
   dansUnChamp, empiler, estCtrlZ, etapesAnnulation, faireGeste, type Geste,
 } from '../lib/annulerPointage'
@@ -103,6 +105,12 @@ function joursTravailles(jours: Map<string, DayPointage> | undefined): number {
 interface Source { empId: string; date: string; type: string }
 /** Les quatre coins de ce que la poignée a couvert, en indices. */
 interface Etendue { l0: number; c0: number; l1: number; c1: number }
+
+/* SEULES LES COLONNES UTILES (option, liste 7) : ce que la grille affiche
+   des agents. La fiche complète est relue au moment de l'ouvrir. */
+const COLONNES_GRILLE = 'id, company_id, site_id, matricule, nom_prenom, cin, telephone, qualification, '
+  + 'photo_path, mode_paiement, heures_par_jour, heures_mensuelles_agent, date_embauche, date_sortie, '
+  + 'actif, jour_de_repos, archive_le'
 
 /* Le zoom de la grille (option) : gardé sur cet ordinateur. */
 const CLE_ZOOM = 'pointage-zoom-grille'
@@ -185,6 +193,27 @@ export default function PointageMois({
   const optZoom = useOption('opt_zoom_grille')
   const optSelection = useOption('opt_selection_cases')
   const optCalendrier = useOption('opt_calendrier_mois')
+  // LISTES 6 ET 7 (BLOC 135) : chacune éteinte, la grille est celle d'avant.
+  const optImpression = useOption('opt_impression_a4')
+  const optLigneSeule = useOption('opt_ligne_seule')
+  const optCalculs = useOption('opt_calculs_a_part')
+  const optAnimations = useOption('opt_animations_coupees')
+  const optColonnes = useOption('opt_colonnes_utiles')
+  const optReprise = useOption('opt_reprise_coupure')
+  const optGroupes = useOption('opt_clics_groupes')
+  const { profile } = useAuth()
+  // Les cases refusées (rouge) et celles qui attendent internet : relues à chaque envoi.
+  const [versionEnvoi, setVersionEnvoi] = useState(0)
+  useEffect(() => abonnerEnvoi(() => setVersionEnvoi((v) => v + 1)), [])
+  const enAttente = optReprise && profile ? lireAttente(profile.user_id).length : 0
+  // REPRISE APRÈS COUPURE (option) : au retour d'internet, la file part toute seule.
+  useEffect(() => {
+    if (!optReprise || !profile) return
+    const partir = () => { void viderAttente(qc, profile.user_id, optGroupes) }
+    partir()
+    window.addEventListener('online', partir)
+    return () => window.removeEventListener('online', partir)
+  }, [optReprise, optGroupes, profile, qc])
   const grille = useRef<HTMLDivElement>(null)
   const cumulRoue = useRef(0)
   const [zoom, setZoom] = useState(() =>
@@ -306,6 +335,7 @@ export default function PointageMois({
   const idsAnnexes = annexesVues.map((a) => a.id)
   const employes = useEmployesDesAnnexes(idsAnnexes, true, {
     depuis: premier, jusquAu: jours[jours.length - 1],
+    colonnes: optColonnes ? COLONNES_GRILLE : undefined,
   })
   // Les journées se cherchent par AGENT : un agent déplacé d'une annexe
   // à l'autre garde ses journées passées sous l'ancien site, et les
@@ -375,7 +405,9 @@ export default function PointageMois({
   >(null)
 
   const today = todayIso()
-  const q = recherche.trim().toLowerCase()
+  // CALCULS LOURDS À PART (option) : la recherche filtre en différé, la frappe ne fige plus.
+  const rechercheDifferee = useDeferredValue(recherche)
+  const q = (optCalculs ? rechercheDifferee : recherche).trim().toLowerCase()
   const surLAnnexe = (employes.data ?? []).filter(
     (e) => !annexeChoisie || e.site_id === annexeChoisie,
   )
@@ -600,13 +632,113 @@ export default function PointageMois({
     return () => window.removeEventListener('keydown', touche)
   }, [bloc])
 
+  /** Ce qu'on lit sous le nom : ses journées, ou ses heures pour un agent à l'heure. */
+  const texteTotal = (emp: Employee, empDays: Map<string, DayPointage> | undefined): string => {
+      const j = joursTravailles(empDays)
+      /* POUR UN AGENT À L'HEURE, ce sont ses HEURES
+         qui font sa paie, pas ses journées : c'est
+         donc elles qu'on lit sous son nom. Et
+         jamais au-delà du plafond, pour qu'on ne
+         croie pas les heures supplémentaires
+         comptées. */
+      if (emp.mode_paiement === 'heure') {
+        const parJour = Number(emp.heures_par_jour ?? 8)
+        /* Le plafond de l'agent : son total d'heures
+           mensuelles, jamais au-dessus du plafond
+           légal. Au-delà, ce sont des heures
+           supplémentaires, majorées à la paie. */
+        const propre = Number((emp as { heures_mensuelles_agent?: number | null })
+          .heures_mensuelles_agent ?? 0)
+        /* BLOC 109 : avec son propre plafond, un mois
+           pointé en entier (repos marqués R) tombe
+           pile dessus ; XX, RT et XF ajoutent des
+           heures sup. Sans, la règle d'avant. */
+        const fr = (n: number) => n.toLocaleString('fr-FR',
+          { maximumFractionDigits: 2 })
+        const agent = propre > 0 && empDays
+          ? heuresPlafondAgent(empDays.values(), {
+              plafond: propre, plafondLegal: plafondHeures,
+              heuresParJour: parJour, annee, mois,
+              embauche: emp.date_embauche, sortie: emp.date_sortie })
+          : null
+        if (agent) {
+          return `${fr(agent.normales)} h / ${fr(agent.plafond)} h`
+            + (agent.sup > 0 ? ` + ${fr(agent.sup)} h sup.` : '')
+        }
+        const h = heuresDuMois(empDays, parJour, samediHeures)
+        const cap = propre > 0 ? Math.min(propre, plafondHeures) : plafondHeures
+        return h > cap
+          ? `${fr(cap)} h + ${fr(Math.round((h - cap) * 100) / 100)} h sup.`
+          : `${fr(h)} h`
+      }
+      return `${j} jour${j > 1 ? 's' : ''} travaillé${j > 1 ? 's' : ''}`
+
+  }
+  // CALCULS LOURDS À PART (option) : les totaux une fois par changement des données, pas à chaque rendu.
+  const totaux = useMemo(() => optCalculs
+    ? new Map((employes.data ?? []).map((e) => [e.id, texteTotal(e, pointages.data?.get(e.id))]))
+    : null,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [optCalculs, employes.data, pointages.data, plafondHeures, samediHeures, annee, mois])
+
+  /* COLONNES UTILES (option) : la grille n'a qu'une partie de la fiche ;
+     on relit la fiche entière avant de l'ouvrir, pour ne rien effacer. */
+  const ouvrirFiche = async (emp: Employee) => {
+    if (!optColonnes) { onOuvrirFiche(emp); return }
+    const { data, error } = await supabase.from('employees').select('*').eq('id', emp.id).maybeSingle()
+    if (error || !data) { alert(`Fiche illisible : ${error?.message ?? 'introuvable'}`); return }
+    onOuvrirFiche(data as Employee)
+  }
+  const ouvrirFicheRef = useRef(ouvrirFiche)
+  ouvrirFicheRef.current = ouvrirFiche
+
+  /* SEULE LA LIGNE CHANGÉE SE REDESSINE (option) : une ligne dont rien n'a
+     changé garde l'élément déjà dessiné, et React passe dessus sans rien refaire. */
+  const cacheLignes = useRef(new Map<string, { deps: unknown[]; el: ReactElement }>())
+  const ligneGardee = (id: string, deps: unknown[], dessiner: () => ReactElement): ReactElement => {
+    if (!optLigneSeule) return dessiner()
+    const c = cacheLignes.current.get(id)
+    if (c && c.deps.length === deps.length && c.deps.every((d, i) => Object.is(d, deps[i]))) return c.el
+    const el = dessiner()
+    cacheLignes.current.set(id, { deps, el })
+    return el
+  }
+  const touche = (z: Etendue | null, l: number) =>
+    z && l >= Math.min(z.l0, z.l1) && l <= Math.max(z.l0, z.l1) ? `${z.l0},${z.c0},${z.l1},${z.c1}` : null
+
+  /* IMPRESSION A4 AUTOMATIQUE (option) : la grille réduite à la largeur d'une
+     page A4 en paysage (277 mm utiles, soit ~1 040 points à l'écran). */
+  const imprimer = () => {
+    const table = grille.current?.querySelector('table')
+    const largeur = table?.scrollWidth ?? 1040
+    document.documentElement.style.setProperty('--zoom-impression', String(Math.min(1, 1040 / largeur)))
+    const style = document.createElement('style')
+    style.textContent = '@media print { @page { size: A4 landscape; margin: 10mm; } '
+      + '.grille-imprimable table { zoom: var(--zoom-impression); } }'
+    document.head.appendChild(style)
+    document.body.classList.add('impression-grille')
+    const fini = () => {
+      document.body.classList.remove('impression-grille')
+      style.remove()
+      window.removeEventListener('afterprint', fini)
+    }
+    window.addEventListener('afterprint', fini)
+    window.print()
+  }
+
   const enChargement = employes.isLoading || pointages.isLoading
   const erreur = employes.error ?? pointages.error
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-50">
+    <div className={`fixed inset-0 z-50 flex flex-col bg-slate-50 ${optImpression ? 'grille-imprimable' : ''}`}>
+      {/* Le titre imprimé (option « Impression A4 ») : le site et le mois, en tête de page. */}
+      {optImpression && (
+        <p className="hidden px-1 pb-2 text-sm font-semibold text-slate-900 print:block">
+          {titre} · {MOIS_FR[mois - 1]} {annee} · {lignes.length} employé(s)
+        </p>
+      )}
       {/* ── La barre : où l'on est, qui l'on cherche, comment on sort ── */}
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
+      <header className="pas-a-l-impression flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base font-semibold text-slate-900">{titre}</h1>
           <p className="text-xs text-slate-500">
@@ -693,6 +825,17 @@ export default function PointageMois({
           </button>
         )}
 
+        {optImpression && (
+          <button
+            onClick={imprimer}
+            disabled={enChargement || lignes.length === 0}
+            title="Imprimer la grille sur une page A4 en paysage"
+            className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+          >
+            Imprimer
+          </button>
+        )}
+
         <button
           onClick={onClose}
           className="shrink-0 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -700,6 +843,13 @@ export default function PointageMois({
           Fermer
         </button>
       </header>
+      {enAttente > 0 && (
+        <div data-testid="cases-en-attente" className="pas-a-l-impression flex shrink-0 items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" />
+          {enAttente} case(s) changée(s) sans internet attendent sur ce poste : elles partiront
+          toutes seules au retour de la connexion.
+        </div>
+      )}
       {annulation && (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
           <span>{annulation}</span>
@@ -712,7 +862,8 @@ export default function PointageMois({
       {/* ── La grille ──────────────────────────────────────────────── */}
       <div
         ref={grille}
-        className="min-h-0 flex-1 overflow-auto"
+        className={`grille-defilante min-h-0 flex-1 overflow-auto ${
+          optAnimations && lignes.length > 200 ? 'sans-animations' : ''}`}
         onMouseLeave={() => { if (!tirage.current) setSurvol(null) }}
       >
         {enChargement && <Spinner label="Chargement du mois…" />}
@@ -774,12 +925,21 @@ export default function PointageMois({
             <tbody>
               {lignes.map((emp, iLigne) => {
                 const empDays = pointages.data?.get(emp.id)
-                return (
+                const survolIci = survol?.empId === emp.id ? `${survol.date}|${survol.type}` : null
+                const sourceIci = source?.empId === emp.id ? `${source.date}|${source.type}` : null
+                return ligneGardee(emp.id, [
+                  emp, empDays, iLigne, survolIci, sourceIci, touche(etendue, iLigne),
+                  optSelection ? touche(bloc, iLigne) : null, optLigneColonne ? colSurvol : null,
+                  ancreSel, emp.photo_path ? photosGrille?.get(emp.photo_path) : null,
+                  remplacements.data?.get(emp.id), programmes.data?.get(emp.id), feries.data, jours, today,
+                  totaux?.get(emp.id), plafondHeures, samediHeures, annexesVues, optLigneColonne,
+                  optAujourdhui, optClicDroitCase, optCarte, optSelection, versionEnvoi,
+                ], () => (
                   <tr key={emp.id} className="group">
                     <th className={`sticky left-0 z-10 min-w-56 border-r border-b border-slate-100 bg-white px-4 py-1.5 text-left font-normal ${
                       optLigneColonne ? 'group-hover:bg-sky-100' : 'group-hover:bg-slate-50'}`}>
                       <button
-                        onClick={() => onOuvrirFiche(emp)}
+                        onClick={() => void ouvrirFicheRef.current(emp)}
                         title="Ouvrir sa fiche"
                         className="block w-full truncate text-left"
                       >
@@ -794,46 +954,7 @@ export default function PointageMois({
                         {/* Ce qu'on regarde en pointant, ce n'est pas son
                             matricule : c'est où il en est de son mois. */}
                         <span className="block truncate text-xs text-slate-400">
-                          {(() => {
-                            const j = joursTravailles(empDays)
-                            /* POUR UN AGENT À L'HEURE, ce sont ses HEURES
-                               qui font sa paie, pas ses journées : c'est
-                               donc elles qu'on lit sous son nom. Et
-                               jamais au-delà du plafond, pour qu'on ne
-                               croie pas les heures supplémentaires
-                               comptées. */
-                            if (emp.mode_paiement === 'heure') {
-                              const parJour = Number(emp.heures_par_jour ?? 8)
-                              /* Le plafond de l'agent : son total d'heures
-                                 mensuelles, jamais au-dessus du plafond
-                                 légal. Au-delà, ce sont des heures
-                                 supplémentaires, majorées à la paie. */
-                              const propre = Number((emp as { heures_mensuelles_agent?: number | null })
-                                .heures_mensuelles_agent ?? 0)
-                              /* BLOC 109 : avec son propre plafond, un mois
-                                 pointé en entier (repos marqués R) tombe
-                                 pile dessus ; XX, RT et XF ajoutent des
-                                 heures sup. Sans, la règle d'avant. */
-                              const fr = (n: number) => n.toLocaleString('fr-FR',
-                                { maximumFractionDigits: 2 })
-                              const agent = propre > 0 && empDays
-                                ? heuresPlafondAgent(empDays.values(), {
-                                    plafond: propre, plafondLegal: plafondHeures,
-                                    heuresParJour: parJour, annee, mois,
-                                    embauche: emp.date_embauche, sortie: emp.date_sortie })
-                                : null
-                              if (agent) {
-                                return `${fr(agent.normales)} h / ${fr(agent.plafond)} h`
-                                  + (agent.sup > 0 ? ` + ${fr(agent.sup)} h sup.` : '')
-                              }
-                              const h = heuresDuMois(empDays, parJour, samediHeures)
-                              const cap = propre > 0 ? Math.min(propre, plafondHeures) : plafondHeures
-                              return h > cap
-                                ? `${fr(cap)} h + ${fr(Math.round((h - cap) * 100) / 100)} h sup.`
-                                : `${fr(h)} h`
-                            }
-                            return `${j} jour${j > 1 ? 's' : ''} travaillé${j > 1 ? 's' : ''}`
-                          })()}
+                          {totaux?.get(emp.id) ?? texteTotal(emp, empDays)}
                           {emp.qualification ? ` · ${emp.qualification}` : ''}
                         </span>
                       </button>
@@ -909,7 +1030,8 @@ export default function PointageMois({
                             : optAujourdhui && d === today ? 'bg-emerald-50/70' : ''
                         } ${ferieDe(d)
                           ? 'shadow-[inset_0_0_0_2px_theme(colors.violet.400)] rounded'
-                          : ''}`}
+                          : ''} ${casesEnEchec.has(`${emp.id}|${d}`)
+                          ? 'shadow-[inset_0_0_0_2px_theme(colors.red.500)] rounded' : ''}`}
                       >
                         <DayCell
                           pointage={empDays?.get(d) ?? null}
@@ -973,13 +1095,14 @@ export default function PointageMois({
                       </td>
                     ))}
                   </tr>
-                )
+                ))
               })}
             </tbody>
           </table>
         )}
       </div>
 
+      <div className="pas-a-l-impression">
       <BandeAnnexes
         principalId={principalId}
         annexes={annexesVues}
@@ -989,8 +1112,9 @@ export default function PointageMois({
         optionTous={optTous}
         tousId={tousId}
       />
+      </div>
 
-      <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-2 text-xs text-slate-500">
+      <footer className="pas-a-l-impression shrink-0 border-t border-slate-200 bg-white px-4 py-2 text-xs text-slate-500">
         Du {formatDateFr(premier)} au {formatDateFr(dernier)}. Les jours à venir ne se
         pointent pas.
         {optZoom && ' Ctrl + molette : zoom de la grille.'}

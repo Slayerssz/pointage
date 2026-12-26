@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { useRemplacants } from '../lib/queries'
+import { useRemplacants, useRemplacantsCherches } from '../lib/queries'
 import { formatDateFr } from '../lib/dates'
 import type { DayPointage, SiteEmployee } from '../lib/queries'
 import type { Site } from '../lib/types'
@@ -9,6 +9,8 @@ import { gardeCouleur, gardeSymbole } from '../lib/gardes'
 import { ErrorNote } from './ui'
 import { useOption } from '../lib/options'
 import AgentsLibres from './AgentsLibres'
+import { envoyerCase } from '../lib/envoiCases'
+import { useAuth } from '../contexts/AuthContext'
 
 /**
  * LE MENU D'UNE CASE — AU CURSEUR, COMME UN CLIC DROIT.
@@ -97,13 +99,19 @@ export default function MenuCase({
   onFerme: () => void
 }) {
   const qc = useQueryClient()
+  const { profile } = useAuth()
   const [vue, setVue] = useState<'menu' | 'remplacement' | 'sortie' | 'annulation' | 'libres'>('menu')
   // BLOC 104 — option « Remplacement d'un absent » : éteinte, rien ne change.
   const optionRemplacement = useOption('opt_remplacement_absent')
   // IDÉE 121 de l'assistant : « Demander à l'assistant » sur cette case.
   const demanderAssistant = useOption('opt_asst_demander_selection')
   const [recherche, setRecherche] = useState('')
-  const remplacants = useRemplacants(vue === 'remplacement')
+  // REMPLAÇANTS CHERCHÉS À LA FRAPPE (option, liste 7) : rien n'est chargé avant 2 lettres.
+  const optFrappe = useOption('opt_remplacants_frappe')
+  const tous = useRemplacants(vue === 'remplacement' && !optFrappe)
+  const cherches = useRemplacantsCherches(recherche, vue === 'remplacement' && optFrappe)
+  const remplacants = optFrappe ? cherches : tous
+  const tropCourt = optFrappe && recherche.trim().length < 2
 
   /**
    * Poser une lettre ne change QUE le pointage : ni la fiche, ni la
@@ -138,8 +146,21 @@ export default function MenuCase({
   // Deviner ici menait au refus « il a déjà un pointage ce jour-là »
   // quand l'écran ne voyait pas la journée — celle, par exemple, qu'un
   // agent venait d'envoyer en photo le matin même.
+  // LISTES 6 ET 7 (BLOC 135) : case immédiate, clics groupés, reprise après coupure.
+  const envoi = {
+    immediate: useOption('opt_case_immediate'), groupes: useOption('opt_clics_groupes'),
+    reprise: useOption('opt_reprise_coupure'), compte: profile?.user_id ?? '',
+  }
+  const parLaFile = envoi.immediate || envoi.groupes || envoi.reprise
   const poser = useMutation({
     mutationFn: async (type: string) => {
+      if (parLaFile) {
+        const p = envoyerCase(qc, { employee: employee.id, date, type }, envoi)
+        // Case immédiate : on n'attend pas la base ; un refus entoure la case de rouge.
+        if (envoi.immediate) { p.catch(() => { /* la grille se relit et montre la case en rouge */ }); return }
+        await p
+        return
+      }
       const { error } = await supabase.rpc('marquer_present', {
         p_employee_id: employee.id, p_date: date, p_type: type,
       })
@@ -147,7 +168,9 @@ export default function MenuCase({
     },
     onSuccess: (_d, type) => {
       onGeste?.(pointage, type)
-      rafraichirPointage(); onPose?.(type); onFerme()
+      // Par la file, c'est elle qui relit la grille, une fois le lot parti.
+      if (!parLaFile) rafraichirPointage()
+      onPose?.(type); onFerme()
     },
   })
 
@@ -212,7 +235,7 @@ export default function MenuCase({
   const remplacable = sorti || !JOURNEES_TRAVAILLEES.includes(String(actuel))
 
   const q = recherche.trim().toLowerCase()
-  const liste = (remplacants.data ?? []).filter(
+  const liste = (tropCourt ? [] : remplacants.data ?? []).filter(
     (r) => r.actif && (!q || r.nom_prenom.toLowerCase().includes(q)
       || String(r.matricule ?? '').includes(q)),
   )
@@ -456,7 +479,10 @@ export default function MenuCase({
               {remplacants.isLoading && (
                 <li className="px-3 py-2 text-sm text-slate-500">Chargement…</li>
               )}
-              {!remplacants.isLoading && liste.length === 0 && (
+              {tropCourt && (
+                <li className="px-3 py-2 text-sm text-slate-500">Tapez 2 lettres du nom ou le matricule…</li>
+              )}
+              {!tropCourt && !remplacants.isLoading && liste.length === 0 && (
                 <li className="px-3 py-2 text-sm text-slate-500">
                   {q ? 'Personne de ce nom.' : 'Aucun remplaçant enregistré.'}
                 </li>

@@ -95,6 +95,9 @@ export default function ParametresProgramme() {
   const liste5 = ORDRE_LISTE_5
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
+  const liste67 = (CATEGORIES.find(([n]) => n === 'Vitesse et fluidité')?.[1] ?? [])
+    .map((cle) => toutes.find((r) => r.cle === cle))
+    .filter((r): r is Reglage => Boolean(r))
   const assistant = [
     ...ORDRE_ASSISTANT.map((cle) => toutes.find((r) => r.cle === cle)).filter((r): r is Reglage => Boolean(r)),
     // BLOC 130 — les 119 idées : « Assistant N : … », dans l'ordre de la liste.
@@ -342,6 +345,22 @@ export default function ParametresProgramme() {
         </div>
       )}
 
+      {/* ── LES LISTES 6 ET 7 : VITESSE ET FLUIDITÉ (BLOC 135) ── */}
+      {liste67.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-base font-semibold text-slate-900">Vitesse et fluidité (26 décembre 2026, listes 6 et 7)</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Les idées pour aller plus vite. Chacune s’éteint ici si elle gêne : l’écran redevient
+            celui d’avant. Aucune ne change le pointage ni la paie, et la synchronisation
+            instantanée reste toujours active.
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            {`${liste67.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${liste67.length}.`}
+          </p>
+          {listeOptions(liste67)}
+        </div>
+      )}
+
       {assistant.length > 0 && (
         <div className="mt-8">
           <h2 className="text-base font-semibold text-slate-900">L’assistant (23 décembre 2026)</h2>
@@ -400,6 +419,11 @@ const CATEGORIES: [string, string[]][] = [
     'opt_synchro_instantanee', 'opt_notification_fiche', 'opt_rappel_note', 'opt_tout_lu',
     'opt_rappel_cnss', 'opt_superviseur_silencieux', 'opt_piece_jointe_note', 'opt_agents_par_superviseur',
     'opt_pyramide_ages']],
+  ['Vitesse et fluidité', ['opt_synchro_legere', 'opt_photos_compressees', 'opt_employes_paquets',
+    'opt_reprise_coupure', 'opt_cache_nettoye', 'opt_impression_a4', 'opt_majuscules_auto', 'opt_retour_place',
+    'opt_barre_progression', 'opt_prechargement_menu', 'opt_dernieres_donnees', 'opt_chargement_sans_sauts',
+    'opt_reglages_une_fois', 'opt_case_immediate', 'opt_clics_groupes', 'opt_ligne_seule', 'opt_calculs_a_part',
+    'opt_animations_coupees', 'opt_remplacants_frappe', 'opt_colonnes_utiles', 'opt_synchro_reprise']],
   ['Assistant', ['opt_assistant', 'opt_assistant_tous']],
   ['Autres', []],
 ]

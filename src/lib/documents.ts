@@ -9,6 +9,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from './supabase'
+import { useOption } from './options'
+import { compressImage } from './image'
 import type { Document } from './types'
 
 export const TAILLE_MAX_DOCUMENT = 10 * 1024 * 1024 // 10 Mo
@@ -153,8 +155,19 @@ export function usePhotoProfil(cheminPhoto: string | null | undefined) {
  */
 export function useDeposerPhoto(companyId: string, employeeId: string, remplacant = false) {
   const qc = useQueryClient()
+  // PHOTOS COMPRESSÉES À L'ENVOI (option, liste 6) : 1 280 px, JPEG ~80 %.
+  const compresser = useOption('opt_photos_compressees')
   return useMutation({
-    mutationFn: async (fichier: File) => {
+    mutationFn: async (original: File) => {
+      let fichier = original
+      if (compresser && original.type.startsWith('image/')) {
+        try {
+          const petite = await compressImage(original)
+          if (petite.size < original.size) {
+            fichier = new File([petite], original.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+          }
+        } catch { /* image illisible par le navigateur : on envoie l'originale */ }
+      }
       if (fichier.size > TAILLE_MAX_PHOTO) {
         throw new Error(`Photo trop lourde (${formatTaille(fichier.size)}). Maximum : 5 Mo.`)
       }

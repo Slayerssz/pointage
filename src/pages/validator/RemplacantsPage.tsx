@@ -14,6 +14,7 @@ import RecusEspecePrint from '../../components/RecusEspecePrint'
 import EtatRemplacantsPrint from '../../components/EtatRemplacantsPrint'
 import ChoixAvantImpression from '../../components/ChoixAvantImpression'
 import { useOption } from '../../lib/options'
+import { nomEnMajuscules } from '../../lib/verifications'
 import { MiniPhoto, usePhotosListe } from '../../components/PhotosListe'
 import PhotoProfil from '../../components/PhotoProfil'
 
@@ -665,6 +666,7 @@ function FicheRemplacant({
   const { profile } = useAuth()
   const estAdmin = estAdministrateur(profile?.role)
   const qc = useQueryClient()
+  const optMajuscules = useOption('opt_majuscules_auto')
   const optPhotos = useOption('opt_remplacants_photos')
   const [f, setF] = useState({
     nom_prenom: remplacant?.nom_prenom ?? '',
@@ -755,7 +757,7 @@ function FicheRemplacant({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
             {champ('Nom & Prénom *', (
-              <input value={f.nom_prenom} onChange={(e) => set('nom_prenom')(e.target.value)}
+              <input value={f.nom_prenom} onChange={(e) => set('nom_prenom')(optMajuscules ? nomEnMajuscules(e.target.value) : e.target.value)}
                      className={cls} autoFocus />
             ))}
           </div>

@@ -1,3 +1,4 @@
+import { suivre } from './travailEnCours'
 import { decouperEnPages } from './decoupePdf'
 import { useCallback, useEffect, useState } from 'react'
 
@@ -81,7 +82,7 @@ export function useModeImpression() {
  * contient ; sinon, le document est découpé en pages A4, comme le
  * ferait l'imprimante.
  */
-export async function enregistrerPdf(
+async function enregistrerPdfBrut(
   nomFichier: string,
   orientation: 'portrait' | 'landscape' = 'portrait',
 ): Promise<void> {
@@ -175,3 +176,6 @@ function coupeFranche(canvas: HTMLCanvasElement) {
     return encre === 0 || encre >= canvas.width * 0.9
   }
 }
+
+/** Compté par la barre de progression (option, liste 6). */
+export const enregistrerPdf = (...args: Parameters<typeof enregistrerPdfBrut>) => suivre(enregistrerPdfBrut(...args))
