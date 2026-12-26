@@ -192,7 +192,7 @@ export const maquette: any = {
   rpc,
   channel: () => canal,
   removeChannel: () => Promise.resolve('ok'),
-  realtime: { setAuth: () => undefined },
+  realtime: { setAuth: () => Promise.resolve() },
   functions: { invoke: () => Promise.resolve({ data: null, error: null }) },
   storage: { from: () => ({
     createSignedUrl: () => Promise.resolve({ data: { signedUrl: '' }, error: null }),
