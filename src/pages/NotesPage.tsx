@@ -1,6 +1,6 @@
 import { useMots } from '../lib/langue'
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
@@ -52,6 +52,16 @@ interface Note {
   remplacant_site: string | null
 }
 
+interface EtatNote { id: string; a_faire: boolean; fait_le: string | null; fait_par_nom: string | null }
+
+/** Le mot qu'on tape juste avant le curseur, s'il commence par @ ou # (liste 8). */
+function motEnCours(texte: string, curseur: number): { signe: '@' | '#'; mot: string; debut: number } | null {
+  const avant = texte.slice(0, curseur)
+  const m = /(^|\s)([@#])([^\s@#]{0,30})$/.exec(avant)
+  if (!m) return null
+  return { signe: m[2] as '@' | '#', mot: m[3], debut: curseur - m[3].length - 1 }
+}
+
 export default function NotesPage() {
   const mots = useMots()
   const { companyId } = useParams()
@@ -59,7 +69,9 @@ export default function NotesPage() {
   const estAdmin = estAdministrateur(profile?.role)
   const qc = useQueryClient()
 
-  const [recherche, setRecherche] = useState('')
+  // CTRL+F TROUVE LES NOTES (liste 8) : « notes?q=… » arrive avec le mot cherché.
+  const [params] = useSearchParams()
+  const [recherche, setRecherche] = useState(() => params.get('q') ?? '')
   const [auteurFiltre, setAuteurFiltre] = useState('')
   const [enEdition, setEnEdition] = useState<Note | 'nouvelle' | null>(null)
   const [typeFiltre, setTypeFiltre] = useState('')
@@ -121,6 +133,27 @@ export default function NotesPage() {
       return new Map(((data ?? []) as { id: string; piece_chemin: string; piece_nom: string | null }[])
         .map((p) => [p.id, p]))
     },
+  })
+
+  /* NOTE À FAIRE (liste 8, idée 529) : l'état se lit à part, comme les pièces. */
+  const optAFaire = useOption('opt_note_a_faire')
+  const etats = useQuery({
+    queryKey: ['etat-notes', idsNotes.join(',')],
+    enabled: optAFaire && idsNotes.length > 0,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('etat_des_notes', { p_ids: idsNotes })
+      if (error) return new Map<string, EtatNote>()
+      return new Map(((data ?? []) as EtatNote[]).map((e) => [e.id, e]))
+    },
+  })
+  const etatDe = (id: string) => (optAFaire ? etats.data?.get(id) : undefined) ?? null
+  const cocher = useMutation({
+    mutationFn: async (v: { id: string; fait: boolean }) => {
+      const { error } = await supabase.rpc('poser_note_a_faire', { p_id: v.id, p_a_faire: null, p_fait: v.fait })
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['etat-notes'] }),
   })
 
   const supprimer = useMutation({
@@ -186,6 +219,7 @@ export default function NotesPage() {
       {notes.isLoading && <Spinner label={mots('chargement')} />}
       {notes.error && <ErrorNote>{(notes.error as Error).message}</ErrorNote>}
       {supprimer.error && <ErrorNote>{(supprimer.error as Error).message}</ErrorNote>}
+      {cocher.error && <ErrorNote>{(cocher.error as Error).message}</ErrorNote>}
 
       {!notes.isLoading && (notes.data ?? []).length === 0 && (
         <EmptyState>
@@ -210,6 +244,15 @@ export default function NotesPage() {
               }`}>
                 {t ? mots('note_' + t.cle) : mots('noteCourt')}
               </span>
+              {etatDe(n.id)?.a_faire && (
+                <label data-testid="note-fait" className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded px-2 py-0.5 text-xs font-semibold ${
+                  etatDe(n.id)?.fait_le ? 'bg-emerald-100 text-emerald-800' : 'bg-orange-100 text-orange-800'}`}>
+                  <input type="checkbox" className="size-3.5" checked={Boolean(etatDe(n.id)?.fait_le)}
+                    disabled={cocher.isPending || !(n.est_la_mienne || estAdmin)}
+                    onChange={(e) => cocher.mutate({ id: n.id, fait: e.target.checked })} />
+                  {etatDe(n.id)?.fait_le ? 'Fait' : 'À faire'}
+                </label>
+              )}
 
               <span className="min-w-0 flex-1">
                 {n.agent_nom ? (
@@ -266,6 +309,12 @@ export default function NotesPage() {
                   {mots('noteLe')} {formatDateFr(n.cree_le.slice(0, 10))}
                   {n.modifie_le && ` · ${mots('modifiee')}`}
                 </span>
+                {etatDe(n.id)?.fait_le && (
+                  <span className="block font-medium text-emerald-700">
+                    Fait le {formatDateFr(etatDe(n.id)!.fait_le!.slice(0, 10))}
+                    {etatDe(n.id)?.fait_par_nom ? ` par ${etatDe(n.id)!.fait_par_nom}` : ''}
+                  </span>
+                )}
                 {estAdmin && !n.est_la_mienne && (
                   <span className="block font-medium text-sky-700">
                     {mots('par')} {n.auteur_nom ?? mots('compteSupprime')}
@@ -330,6 +379,7 @@ export default function NotesPage() {
           note={enEdition === 'nouvelle' ? null : enEdition}
           companyId={companyId}
           rappel={optRappel ? (enEdition === 'nouvelle' ? '' : (rappelDe(enEdition.id) ?? '')) : null}
+          aFaire={optAFaire ? (enEdition === 'nouvelle' ? false : Boolean(etatDe(enEdition.id)?.a_faire)) : null}
           piece={{ fichier: optPiece, photo: optPhotoTel,
                    actuelle: enEdition === 'nouvelle' ? null : (pieces.data?.get(enEdition.id)?.piece_nom ?? null) }}
           onClose={() => setEnEdition(null)}
@@ -338,6 +388,8 @@ export default function NotesPage() {
             qc.invalidateQueries({ queryKey: ['auteurs-notes'] })
             qc.invalidateQueries({ queryKey: ['mes-rappels-notes'] })
             qc.invalidateQueries({ queryKey: ['pieces-notes'] })
+            qc.invalidateQueries({ queryKey: ['etat-notes'] })
+            qc.invalidateQueries({ queryKey: ['notes-agent'] })
             setEnEdition(null)
           }}
         />
@@ -365,10 +417,12 @@ function Legalisation({ faite, quoi }: { faite: boolean; quoi: string }) {
 }
 
 function FormulaireNote({
-  note, companyId, rappel, piece, onClose, onEnregistre,
+  note, companyId, rappel, aFaire: aFaireInitial, piece, onClose, onEnregistre,
 }: {
   note: Note | null
   companyId: string | undefined
+  /** NOTE À FAIRE (liste 8) : son état ; null quand l'option est éteinte. */
+  aFaire: boolean | null
   /** La date de rappel (option) ; null quand l'option est éteinte. */
   rappel: string | null
   /** Pièce jointe (options, liste 5) : un fichier, une photo du téléphone, celle déjà posée. */
@@ -434,6 +488,45 @@ function FormulaireNote({
     },
   })
 
+  /* LISTE 8 — @collègue, #agent et « à faire », chacun derrière son interrupteur. */
+  const optMention = useOption('opt_mention_note')
+  const optDiese = useOption('opt_note_diese')
+  const [aFaire, setAFaire] = useState(aFaireInitial ?? false)
+  const [lienAgent, setLienAgent] = useState(note && !typeNoteDe(note.type)?.agent ? (note.employee_id ?? '') : '')
+  const [mentionnes, setMentionnes] = useState<{ user_id: string; nom: string }[]>([])
+  const [enCours, setEnCours] = useState<{ signe: '@' | '#'; mot: string; debut: number } | null>(null)
+  const zoneTexte = useRef<HTMLTextAreaElement>(null)
+  const collegues = useQuery({
+    queryKey: ['collegues-mentionnables'],
+    enabled: optMention,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('collegues_mentionnables')
+      if (error) return [] as { user_id: string; nom: string }[]
+      return (data ?? []) as { user_id: string; nom: string }[]
+    },
+  })
+  const sansAccents = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const propositions = !enCours ? [] : enCours.signe === '@'
+    ? (optMention ? (collegues.data ?? []).filter((c) => sansAccents(c.nom).includes(sansAccents(enCours.mot)))
+        .slice(0, 6).map((c) => ({ id: c.user_id, nom: c.nom })) : [])
+    : (optDiese ? (employes.data ?? []).filter((e) => sansAccents(e.nom_prenom).includes(sansAccents(enCours.mot)))
+        .slice(0, 6).map((e) => ({ id: e.id, nom: e.nom_prenom })) : [])
+  const surTexte = (v: string, curseur: number) => {
+    setTexte(v)
+    setEnCours(optMention || optDiese ? motEnCours(v, curseur) : null)
+  }
+  const choisirProposition = (p: { id: string; nom: string }) => {
+    if (!enCours) return
+    const insere = `${enCours.signe}${p.nom} `
+    const fin = enCours.debut + 1 + enCours.mot.length
+    setTexte((x) => x.slice(0, enCours.debut) + insere + x.slice(fin))
+    if (enCours.signe === '@') setMentionnes((m) => (m.some((x) => x.user_id === p.id) ? m : [...m, { user_id: p.id, nom: p.nom }]))
+    else setLienAgent(p.id)
+    setEnCours(null)
+    setTimeout(() => zoneTexte.current?.focus(), 0)
+  }
+
   useEffect(() => {
     if (retrouve || !note?.remplacant_nom) return
     const e = (employes.data ?? []).find((x) => x.nom_prenom === note.remplacant_nom)
@@ -458,7 +551,7 @@ function FormulaireNote({
         p_texte: texte,
         p_company: note?.company_id ?? companyId ?? null,
         p_type: type || null,
-        p_employee: t?.agent ? (agent || null) : null,
+        p_employee: t?.agent ? (agent || null) : (optDiese ? (lienAgent || null) : null),
         p_remplacant_employee: quoi === 'emp' ? id : null,
         p_remplacant: quoi === 'rem' ? id : null,
         p_solde_legalise: t?.legalisations ? solde : false,
@@ -466,6 +559,16 @@ function FormulaireNote({
         p_date_effet: t?.date ? (dateEffet || null) : null,
       })
       if (error) throw error
+      // LISTE 8 : les collègues encore nommés dans le texte sont prévenus.
+      const aPrevenir = mentionnes.filter((m) => texte.includes(`@${m.nom}`)).map((m) => m.user_id)
+      if (optMention && idNote && aPrevenir.length > 0) {
+        const { error: em } = await supabase.rpc('mentionner_collegues', { p_note: idNote, p_users: aPrevenir })
+        if (em) throw em
+      }
+      if (aFaireInitial !== null && idNote && aFaire !== aFaireInitial) {
+        const { error: ef } = await supabase.rpc('poser_note_a_faire', { p_id: idNote, p_a_faire: aFaire, p_fait: null })
+        if (ef) throw ef
+      }
       if (rappel !== null && rappelLe !== rappel && idNote) {
         const { error: e2 } = await supabase.rpc('poser_rappel_note', { p_id: idNote, p_jour: rappelLe || null })
         if (e2) throw e2
@@ -592,12 +695,56 @@ function FormulaireNote({
           {mots('noteEcrite')} {t ? <span className="text-slate-400">({mots('facultatif')})</span> : null}
         </label>
         <textarea
+          ref={zoneTexte}
           value={texte}
-          onChange={(e) => setTexte(e.target.value)}
+          onChange={(e) => surTexte(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+          onKeyDown={(e) => {
+            if (propositions.length > 0 && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); choisirProposition(propositions[0]) }
+            else if (e.key === 'Escape' && enCours) { e.preventDefault(); e.stopPropagation(); setEnCours(null) }
+          }}
           rows={t ? 4 : 7}
-          placeholder={t ? 'Ce que la ligne ne dit pas déjà…' : ''}
+          placeholder={t ? 'Ce que la ligne ne dit pas déjà…'
+            : [optMention ? '@ pour prévenir un collègue' : '', optDiese ? '# pour rattacher un agent' : ''].filter(Boolean).join(' · ')}
           className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
+        {propositions.length > 0 && (
+          <ul data-testid="propositions-note" className="mt-1 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg">
+            <li className="bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-500">
+              {enCours?.signe === '@' ? 'Prévenir un collègue' : 'Rattacher la note à un agent'}
+            </li>
+            {propositions.map((p) => (
+              <li key={p.id}>
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); choisirProposition(p) }}
+                  className="block w-full px-3 py-1.5 text-left text-sm text-slate-800 hover:bg-emerald-50">
+                  {enCours?.signe}{p.nom}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(mentionnes.some((m) => texte.includes(`@${m.nom}`)) || (optDiese && !t?.agent && lienAgent)) && (
+          <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+            {mentionnes.filter((m) => texte.includes(`@${m.nom}`)).map((m) => (
+              <span key={m.user_id} className="rounded-full bg-sky-100 px-2 py-0.5 font-medium text-sky-800">
+                {m.nom} sera prévenu(e)
+              </span>
+            ))}
+            {optDiese && !t?.agent && lienAgent && (
+              <span data-testid="note-rattachee" className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">
+                Rattachée à {(employes.data ?? []).find((e) => e.id === lienAgent)?.nom_prenom ?? 'un agent'}
+                <button type="button" onClick={() => setLienAgent('')} aria-label="Détacher" className="font-bold">×</button>
+              </span>
+            )}
+          </div>
+        )}
+
+        {aFaireInitial !== null && (!note || note.est_la_mienne) && (
+          <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={aFaire} onChange={(e) => setAFaire(e.target.checked)} className="size-4"
+                   data-testid="case-a-faire" />
+            Note à faire : une case « Fait » à cocher quand ce sera réglé
+          </label>
+        )}
 
         {rappel !== null && (!note || note.est_la_mienne) && (
           <>

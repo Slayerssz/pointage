@@ -98,6 +98,9 @@ export default function ParametresProgramme() {
   const liste67 = (CATEGORIES.find(([n]) => n === 'Vitesse et fluidité')?.[1] ?? [])
     .map((cle) => toutes.find((r) => r.cle === cle))
     .filter((r): r is Reglage => Boolean(r))
+  const liste8 = (CATEGORIES.find(([n]) => n === 'Fiches, notes et documents')?.[1] ?? [])
+    .map((cle) => toutes.find((r) => r.cle === cle))
+    .filter((r): r is Reglage => Boolean(r))
   const assistant = [
     ...ORDRE_ASSISTANT.map((cle) => toutes.find((r) => r.cle === cle)).filter((r): r is Reglage => Boolean(r)),
     // BLOC 130 — les 119 idées : « Assistant N : … », dans l'ordre de la liste.
@@ -361,6 +364,20 @@ export default function ParametresProgramme() {
         </div>
       )}
 
+      {liste8.length > 0 && (
+        <div className="mt-8">
+          <h2 className="text-base font-semibold text-slate-900">Fiches, notes et documents (26 décembre 2026, liste 8)</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Les 28 idées de la liste 8. Chacune s’éteint ici si elle gêne : l’écran redevient
+            celui d’avant. Aucune ne change le pointage ni la paie.
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            {`${liste8.filter((r) => r.valeur === 'oui').length} allumée(s) sur ${liste8.length}.`}
+          </p>
+          {listeOptions(liste8)}
+        </div>
+      )}
+
       {assistant.length > 0 && (
         <div className="mt-8">
           <h2 className="text-base font-semibold text-slate-900">L’assistant (23 décembre 2026)</h2>
@@ -424,6 +441,13 @@ const CATEGORIES: [string, string[]][] = [
     'opt_barre_progression', 'opt_prechargement_menu', 'opt_dernieres_donnees', 'opt_chargement_sans_sauts',
     'opt_reglages_une_fois', 'opt_case_immediate', 'opt_clics_groupes', 'opt_ligne_seule', 'opt_calculs_a_part',
     'opt_animations_coupees', 'opt_remplacants_frappe', 'opt_colonnes_utiles', 'opt_synchro_reprise']],
+  ['Fiches, notes et documents', ['opt_rib_cle', 'opt_cin_connue', 'opt_rib_tel_pris', 'opt_nom_arabe',
+    'opt_duplicata', 'opt_recherche_tel_cnss', 'opt_resume_changements', 'opt_notes_sur_fiche',
+    'opt_derniere_societe', 'opt_lettre_rappel_cin', 'opt_cnss_pris', 'opt_recherche_remplacants',
+    'opt_recherche_sites', 'opt_mention_note', 'opt_lettre_pieces', 'opt_remplacant_deja_agent',
+    'opt_candidat_connu', 'opt_note_a_faire', 'opt_note_diese', 'opt_certificat_travail',
+    'opt_attestation_travail', 'opt_lettre_affectation', 'opt_notes_grille', 'opt_lettre_fin_contrat',
+    'opt_attestation_conge', 'opt_attestation_travail_ar', 'opt_recherche_modeles', 'opt_recherche_notes']],
   ['Assistant', ['opt_assistant', 'opt_assistant_tous']],
   ['Autres', []],
 ]

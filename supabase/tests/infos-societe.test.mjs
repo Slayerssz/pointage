@@ -40,7 +40,8 @@ const AUTRES = ['TRIMAX SURVEILLANCE', 'BO NETTOYAGE', 'AMARSI EVENT SARL', 'MFA
 console.log('\n  Sans fiche saisie')
 definirInfosSocietes([])
 const avecAdresse = DOCUMENTS_RH.filter((d) => texte(d.modele(GTA)).includes('فلورينسيا'))
-ok('GROUPE TRIPLE AAA garde son adresse dans ses documents', avecAdresse.length === 13, String(avecAdresse.length))
+// 13 documents d'origine, plus l'attestation de travail en arabe (liste 8, BLOC 136).
+ok('GROUPE TRIPLE AAA garde son adresse dans ses documents', avecAdresse.length === 14, String(avecAdresse.length))
 for (const s of AUTRES) {
   const fautifs = DOCUMENTS_RH.filter((d) => texte(d.modele(s)).includes('فلورينسيا'))
   ok(`${s} n'imprime plus l'adresse de GROUPE TRIPLE AAA`, fautifs.length === 0,
@@ -68,11 +69,11 @@ ok('trouvée aussi par la clé de modèle', societeDe('TRIMAX renommée', 'TRIMA
 ok('une société sans entrée dans le code prend sa fiche', societeDe('MFA3 SERVICE')?.rc === '11111'
    && societeDe('MFA3 SERVICE')?.raisonSociale === 'MFA3 SERVICE')
 const docT = DOCUMENTS_RH.filter((d) => texte(d.modele('TRIMAX SURVEILLANCE')).includes('عنوان تريماكس'))
-ok('le siège arabe de la fiche remplace les pointillés (13 documents)', docT.length === 13, String(docT.length))
+ok('le siège arabe de la fiche remplace les pointillés (14 documents)', docT.length === 14, String(docT.length))
 ok('la ville arabe de la fiche remplace Tanger',
    texte(DOCUMENTS_RH.find((d) => d.cle === 'avis_directeur_regional')?.modele('TRIMAX SURVEILLANCE')).includes('تطوان'))
 ok('GROUPE TRIPLE AAA prend sa fiche quand elle est saisie',
-   DOCUMENTS_RH.filter((d) => texte(d.modele(GTA)).includes('مقر جديد')).length === 13)
+   DOCUMENTS_RH.filter((d) => texte(d.modele(GTA)).includes('مقر جديد')).length === 14)
 ok('TRIMAX n’imprime rien de GROUPE TRIPLE AAA',
    !DOCUMENTS_RH.some((d) => /مقر جديد|فلورينسيا/.test(texte(d.modele('TRIMAX SURVEILLANCE')))))
 const solde = modeleSolde('TRIMAX SURVEILLANCE', 'TRIMAX')

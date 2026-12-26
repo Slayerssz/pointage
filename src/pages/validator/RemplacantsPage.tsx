@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { MOIS_FR, formatDateFr } from '../../lib/dates'
@@ -11,6 +11,8 @@ import { useAuth } from '../../contexts/AuthContext'
 import { estAdministrateur } from '../../lib/roles'
 import { useSites, useSitesPrincipaux, useSociete } from '../../lib/queries'
 import RecusEspecePrint from '../../components/RecusEspecePrint'
+import { useDoublons, texteDoublon } from '../../lib/doublons'
+import { useDuplicata } from '../../lib/duplicata'
 import EtatRemplacantsPrint from '../../components/EtatRemplacantsPrint'
 import ChoixAvantImpression from '../../components/ChoixAvantImpression'
 import { useOption } from '../../lib/options'
@@ -78,6 +80,10 @@ export default function RemplacantsPage() {
   const [aTitulariser, setATitulariser] = useState<Remplacant | null>(null)
   const { companyId } = useParams()
   const { data: societe } = useSociete(companyId)
+  // REMPLAÇANTS DANS CTRL+F (liste 8) : « ?remplacant=… » ouvre sa fiche.
+  const [params, setParams] = useSearchParams()
+  // MENTION DUPLICATA (liste 8) : un talon déjà imprimé le porte.
+  const duplicataRecus = useDuplicata('recu_remplacant', companyId)
 
   const { data: liste, isLoading } = useQuery({
     queryKey: ['remplacants-fiches'],
@@ -88,6 +94,13 @@ export default function RemplacantsPage() {
       return data as Remplacant[]
     },
   })
+  const demande = params.get('remplacant')
+  useEffect(() => {
+    if (!demande || !liste) return
+    const r = liste.find((x) => x.id === demande)
+    if (r) setFiche(r)
+    setParams((p) => { const n = new URLSearchParams(p); n.delete('remplacant'); return n }, { replace: true })
+  }, [demande, liste, setParams])
 
   const { data: paie } = useQuery({
     queryKey: ['paie-remplacants', annee, mois],
@@ -207,6 +220,7 @@ export default function RemplacantsPage() {
           entreprise={societe?.name ?? ''}
           annee={annee}
           mois={mois}
+          duplicata={duplicataRecus}
           onClose={() => setAImprimer(null)}
         />
       )}
@@ -684,6 +698,10 @@ function FicheRemplacant({
     actif: remplacant?.actif ?? true,
   })
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }))
+  /* REMPLAÇANT DÉJÀ AGENT (liste 8, idée 524) : à l'ajout, une C.I.N. déjà
+     portée par une fiche d'agent est signalée, sans rien bloquer. */
+  const optDejaAgent = useOption('opt_remplacant_deja_agent')
+  const dejaAgent = useDoublons({ cin: optDejaAgent && !remplacant ? f.cin : null })
 
   const enregistrer = useMutation({
     mutationFn: async () => {
@@ -762,7 +780,14 @@ function FicheRemplacant({
             ))}
           </div>
           {champ('C.I.N.', (
-            <input value={f.cin} onChange={(e) => set('cin')(e.target.value)} className={cls} />
+            <>
+              <input value={f.cin} onChange={(e) => set('cin')(e.target.value)} className={cls} />
+              {dejaAgent.cin.map((d) => (
+                <span key={d.id} data-testid="remplacant-deja-agent" className="mt-1 block text-xs text-amber-700">
+                  {texteDoublon('cin', d)} C’est déjà un agent : vérifiez avant d’en faire un remplaçant.
+                </span>
+              ))}
+            </>
           ))}
           {champ('N° C.N.S.S.', (
             <input value={f.cnss} onChange={(e) => set('cnss')(e.target.value)} className={cls} />

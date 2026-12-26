@@ -143,6 +143,14 @@ export type CleOption =
   | 'opt_reglages_une_fois' | 'opt_case_immediate' | 'opt_clics_groupes' | 'opt_ligne_seule'
   | 'opt_calculs_a_part' | 'opt_animations_coupees' | 'opt_remplacants_frappe' | 'opt_colonnes_utiles'
   | 'opt_synchro_reprise'
+  // Liste 8 : fiches, notes et documents (26 déc. 2026, BLOC 136)
+  | 'opt_rib_cle' | 'opt_cin_connue' | 'opt_rib_tel_pris' | 'opt_nom_arabe' | 'opt_duplicata'
+  | 'opt_recherche_tel_cnss' | 'opt_resume_changements' | 'opt_notes_sur_fiche' | 'opt_derniere_societe'
+  | 'opt_lettre_rappel_cin' | 'opt_cnss_pris' | 'opt_recherche_remplacants' | 'opt_recherche_sites'
+  | 'opt_mention_note' | 'opt_lettre_pieces' | 'opt_remplacant_deja_agent' | 'opt_candidat_connu'
+  | 'opt_note_a_faire' | 'opt_note_diese' | 'opt_certificat_travail' | 'opt_attestation_travail'
+  | 'opt_lettre_affectation' | 'opt_notes_grille' | 'opt_lettre_fin_contrat' | 'opt_attestation_conge'
+  | 'opt_attestation_travail_ar' | 'opt_recherche_modeles' | 'opt_recherche_notes'
 
 export const CLE_OPTIONS = ['options-programme'] as const
 

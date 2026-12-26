@@ -101,6 +101,8 @@ export interface Employee {
   cin_valide_jusqu_au?: string | null
   /** BLOC 106 — personnes à charge pour la réduction d'I.R. */
   personnes_a_charge?: number | null
+  /** BLOC 136 — le nom écrit en arabe, pour les documents en arabe. */
+  nom_arabe?: string | null
 }
 
 export type Horaire = 'MATIN' | 'NUIT' | 'JOURNEE' | 'JOUR_NUIT'

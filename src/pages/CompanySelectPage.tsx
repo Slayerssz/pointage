@@ -4,10 +4,15 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import type { Company } from '../lib/types'
 import { EmptyState, Spinner } from '../components/ui'
+import { useOption } from '../lib/options'
 
 export default function CompanySelectPage() {
   const { profile, signOut } = useAuth()
   const navigate = useNavigate()
+  /* DERNIÈRE SOCIÉTÉ EN PREMIER (liste 8, idée 493) : retenue sur ce poste. */
+  const optDerniere = useOption('opt_derniere_societe')
+  const derniere = localStorage.getItem('derniere-societe')
+  const ouvrir = (id: string) => { localStorage.setItem('derniere-societe', id); navigate(`/c/${id}`) }
 
   const { data: companies, isLoading } = useQuery({
     queryKey: ['companies'],
@@ -51,11 +56,15 @@ export default function CompanySelectPage() {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {companies?.map((c) => (
+        {[...(companies ?? [])]
+          .sort((a, b) => (optDerniere ? Number(b.id === derniere) - Number(a.id === derniere) : 0))
+          .map((c) => (
           <button
             key={c.id}
-            onClick={() => navigate(`/c/${c.id}`)}
-            className="group rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-emerald-400 hover:shadow-md"
+            onClick={() => ouvrir(c.id)}
+            data-derniere={optDerniere && c.id === derniere ? 'oui' : undefined}
+            className={`group rounded-2xl border p-5 text-left shadow-sm transition hover:border-emerald-400 hover:shadow-md ${
+              optDerniere && c.id === derniere ? 'border-emerald-400 bg-emerald-50 ring-2 ring-emerald-200' : 'border-slate-200 bg-white'}`}
           >
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
@@ -63,7 +72,9 @@ export default function CompanySelectPage() {
               </svg>
             </div>
             <p className="font-semibold text-slate-900 group-hover:text-emerald-700">{c.name}</p>
-            <p className="mt-0.5 text-xs text-slate-500">Accéder au tableau de bord →</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {optDerniere && c.id === derniere ? 'Ouverte la dernière fois · ' : ''}Accéder au tableau de bord →
+            </p>
           </button>
         ))}
         {companies && companies.length > 0 && (

@@ -18,7 +18,8 @@ import { useAuth } from '../../contexts/AuthContext'
 import { estAdministrateur } from '../../lib/roles'
 import { messageErreur } from '../../lib/erreurBase'
 import type { Employee } from '../../lib/types'
-import { useOption } from '../../lib/options'
+import { useOption, useOptions } from '../../lib/options'
+import { useDuplicata } from '../../lib/duplicata'
 
 /**
  * LES DOCUMENTS RH.
@@ -81,7 +82,12 @@ export default function DocumentsRhPage() {
   const optLettreClient = useOption('opt_lettre_client')
   const optPdf = useOption('opt_document_rh_pdf')
   const optDupliquer = useOption('opt_dupliquer_modele_rh')
-  const optionsDocs: Record<string, boolean> = { opt_lettre_transfert: optLettreTransfert, opt_lettre_client: optLettreClient }
+  /* LISTE 8 (BLOC 136) : les huit nouveaux modèles suivent aussi leur interrupteur. */
+  const { data: toutesOptions } = useOptions()
+  const optionsDocs: Record<string, boolean> = Object.fromEntries(
+    Object.values(DOCUMENTS_RH_OPTIONNELS).map((k) => [k, toutesOptions?.[k] === 'oui']))
+  optionsDocs.opt_lettre_transfert = optLettreTransfert
+  optionsDocs.opt_lettre_client = optLettreClient
   const { data: sitesSociete } = useSites(companyId)
   /* DUPLIQUER UN MODÈLE (option) : une copie importée, que l'éditeur ouvre
      aussitôt ; l'original ne bouge pas. */
@@ -252,7 +258,7 @@ export default function DocumentsRhPage() {
     }
   })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rangement.data, importes.data, optLettreTransfert, optLettreClient])
+  }, [rangement.data, importes.data, optLettreTransfert, optLettreClient, toutesOptions])
 
   /* OUVERT DEPUIS UN AUTRE ÉCRAN — « ?doc=…&agent=… ». Le suivi des
      congés et les demandes envoient ici l'engagement ou la
@@ -290,6 +296,40 @@ export default function DocumentsRhPage() {
     const nom = (sitesSociete ?? []).find((x) => x.id === choisi?.site_id)?.name ?? ''
     return { site: nom, ancien_lieu: [nom, company?.name].filter(Boolean).join(' — ') }
   }, [sitesSociete, choisi?.site_id, company?.name])
+
+  /* LISTE 8 : ce que les nouveaux modèles lisent ailleurs que sur la fiche
+     — le superviseur du site, le dernier congé accepté, les pièces qui
+     manquent, la fonction en arabe. Lu seulement pour ces modèles. */
+  const pourListe8 = Boolean(docCourant && choisi && ['lettre_affectation', 'attestation_conge', 'demande_pieces',
+    'attestation_travail_ar'].includes(docCourant.cle))
+  const extras8 = useQuery({
+    queryKey: ['documents-rh-liste-8', docCourant?.cle, choisi?.id],
+    enabled: pourListe8,
+    retry: false,
+    queryFn: async () => {
+      const e = choisi!
+      const v: Record<string, string> = {}
+      if (docCourant!.cle === 'lettre_affectation' && e.site_id) {
+        const { data } = await supabase.rpc('superviseurs_du_site', { p_site: e.site_id })
+        const noms = ((data ?? []) as unknown[]).map((x) => (typeof x === 'string' ? x : Object.values(x as object)[0] as string))
+        if (noms.length) v.superviseur = noms.join(' et ')
+      }
+      if (docCourant!.cle === 'attestation_conge') {
+        const { data } = await supabase.from('demandes_conge').select('date_debut, date_fin')
+          .eq('employee_id', e.id).eq('statut', 'approuvee').order('date_debut', { ascending: false }).limit(1)
+        const c = (data ?? [])[0] as { date_debut: string; date_fin: string } | undefined
+        if (c) { v.conge_du = formatDateFr(c.date_debut); v.conge_au = formatDateFr(c.date_fin) }
+      }
+      if (docCourant!.cle === 'demande_pieces') v.pieces = piecesManquantes(e)
+      if (docCourant!.cle === 'attestation_travail_ar') v.fonction = FONCTIONS_AR[(e.qualification ?? '').toUpperCase()] ?? ''
+      return v
+    },
+  })
+  const valeursListe8 = useMemo(() => ({ ...lieuAgent, ...(extras8.data ?? {}) }), [lieuAgent, extras8.data])
+
+  /* MENTION DUPLICATA (liste 8, idée 471) : un document RH déjà imprimé
+     tel quel, pour le même agent, porte « DUPLICATA » à la réimpression. */
+  const duplicata = useDuplicata('document_rh', companyId)
 
   /** Le dernier utilisé d'abord, puis les favoris, puis l'ordre habituel. */
   const rangPerso = (cle: string) =>
@@ -813,7 +853,8 @@ export default function DocumentsRhPage() {
              le nom, le C.I.N. et le domicile viennent du dossier. */
           preremplirEnArabe
           pdfDirect={optPdf}
-          valeursInitiales={DOCUMENTS_RH_OPTIONNELS[docCourant.cle] ? lieuAgent : undefined}
+          valeursInitiales={DOCUMENTS_RH_OPTIONNELS[docCourant.cle] ? valeursListe8 : undefined}
+          duplicata={duplicata.actif ? { cle: `${docCourant.cle}:${choisi.id}`, ...duplicata } : undefined}
           onImprime={noterImpressions && companyId ? () => {
             void supabase.from('assistant_partage').insert({ company_id: companyId, genre: 'impression',
               contenu: { quoi: 'document_rh', employee_id: choisi.id, nom: choisi.nom_prenom, modele: docCourant.libelle } })
@@ -853,4 +894,31 @@ export default function DocumentsRhPage() {
       )}
     </div>
   )
+}
+
+/** LISTE 8 — la fonction écrite en arabe, pour l'attestation de travail en arabe. */
+const FONCTIONS_AR: Record<string, string> = {
+  'AGENT DE SECURITE': 'حارس أمن خاص',
+  'AGENT DE NETTOYAGE': 'عون نظافة',
+  'AGENT DE JARDINAGE': 'عون بستنة',
+  "AGENT D'ACCUEIL": 'عون استقبال',
+  "AGENT D'ORIENTATION": 'عون توجيه',
+  'AGENT ADMINISTRATIF': 'عون إداري',
+  SUPERVISEUR: 'مشرف',
+}
+
+/** LISTE 8 — ce que la fiche n'a pas encore, dit comme on le demande à l'agent. */
+function piecesManquantes(e: Employee): string {
+  const l: string[] = []
+  if (!e.photo_path) l.push('deux photos d’identité')
+  if (!e.cin) l.push('une copie de la C.I.N.')
+  else if (e.cin_valide_jusqu_au && e.cin_valide_jusqu_au < new Date().toISOString().slice(0, 10)) {
+    l.push('une copie de la C.I.N. renouvelée')
+  }
+  if (!e.cnss) l.push('la carte d’immatriculation C.N.S.S.')
+  if (!e.rib && (e.mode_reglement ?? 'Virement') === 'Virement') l.push('une attestation de R.I.B.')
+  if (!e.date_naissance) l.push('un extrait d’acte de naissance')
+  if (!e.adresse) l.push('un certificat de résidence')
+  if (l.length === 0) return ''
+  return l.length === 1 ? l[0] : `${l.slice(0, -1).join(', ')} et ${l[l.length - 1]}`
 }

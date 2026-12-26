@@ -25,6 +25,7 @@ import { cleRecherche } from '../lib/verifications'
 import { usePublierContexte } from '../lib/contexteEcran'
 import { abonnerEnvoi, casesEnEchec, lireAttente, viderAttente } from '../lib/envoiCases'
 import { useAuth } from '../contexts/AuthContext'
+import { NotesSite } from './NotesAgent'
 import {
   dansUnChamp, empiler, estCtrlZ, etapesAnnulation, faireGeste, type Geste,
 } from '../lib/annulerPointage'
@@ -334,6 +335,7 @@ export default function PointageMois({
   })
 
   const idsAnnexes = annexesVues.map((a) => a.id)
+  const optNotesGrille = useOption('opt_notes_grille')
   const employes = useEmployesDesAnnexes(idsAnnexes, true, {
     depuis: premier, jusquAu: jours[jours.length - 1],
     colonnes: optColonnes ? COLONNES_GRILLE : undefined,
@@ -748,6 +750,8 @@ export default function PointageMois({
               && ` sur ${(employes.data ?? []).length}`}
           </p>
         </div>
+        {/* NOTES DU SITE DANS LA GRILLE (liste 8, idée 545). */}
+        {optNotesGrille && <NotesSite titre={titre} agents={(employes.data ?? []).map((e) => e.id)} />}
 
         <div className="flex shrink-0 items-center gap-1">
           <button

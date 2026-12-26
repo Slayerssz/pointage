@@ -6,6 +6,7 @@ import {
   useBulletinsEmis, useEtablirBulletin, useEtablirBulletinDepuisFiche,
 } from '../../lib/archiveBulletins'
 import ArchiveBulletins from '../../components/ArchiveBulletins'
+import { useDuplicata } from '../../lib/duplicata'
 import SaisieBulletin from '../../components/SaisieBulletin'
 import { useModeleSociete } from '../../lib/modeleSociete'
 import BulletinPaiePrint from '../../components/BulletinPaiePrint'
@@ -150,6 +151,8 @@ function BulletinsDuMois({
   periodeId, entreprise, companyId,
 }: { periodeId: string; entreprise: string; companyId: string | undefined }) {
   const { data: cleModele } = useModeleSociete(companyId)
+  // MENTION DUPLICATA (liste 8) : un bulletin déjà imprimé le porte.
+  const duplicata = useDuplicata('bulletin', companyId)
   const { data, isLoading, error } = useBulletins(periodeId, null)
   const [forme, setForme] = useState<'individuel' | 'recap' | null>(null)
   // Demander le bulletin de quelqu'un passe par trois questions : le
@@ -201,12 +204,12 @@ function BulletinsDuMois({
                            modeleDocument={cleModele} onClose={() => setForme(null)} />
   }
   if (forme === 'individuel') {
-    return <BulletinPaiePrint bulletins={data} entreprise={entreprise}
+    return <BulletinPaiePrint bulletins={data} entreprise={entreprise} duplicata={duplicata}
                               modeleDocument={cleModele} onClose={() => setForme(null)} />
   }
   if (unSeul) {
     return (
-      <BulletinPaiePrint bulletins={[unSeul]} entreprise={entreprise}
+      <BulletinPaiePrint bulletins={[unSeul]} entreprise={entreprise} duplicata={duplicata}
                          modeleDocument={cleModele} onClose={() => setUnSeul(null)} />
     )
   }

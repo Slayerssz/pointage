@@ -7,6 +7,7 @@ import {
   useSupprimerBulletin, type BulletinEmis,
 } from '../lib/archiveBulletins'
 import BulletinPaiePrint from './BulletinPaiePrint'
+import { useDuplicata } from '../lib/duplicata'
 import { useModeleSociete } from '../lib/modeleSociete'
 import { EmptyState, ErrorNote, Spinner } from './ui'
 import { useFermerSurEchap } from '../lib/impression'
@@ -27,6 +28,7 @@ export default function ArchiveBulletins({
   const estAdmin = estAdministrateur(profile?.role)
   const { data, isLoading, error } = useBulletinsEmis(companyId)
   const { data: cleModele } = useModeleSociete(companyId)
+  const duplicata = useDuplicata('bulletin', companyId)
 
   const [ouvert, setOuvert] = useState<BulletinEmis | null>(null)
   const [aDemander, setADemander] = useState<BulletinEmis | null>(null)
@@ -54,6 +56,7 @@ export default function ArchiveBulletins({
       <BulletinPaiePrint
         bulletins={[ouvert.document]}
         entreprise={entreprise}
+        duplicata={duplicata}
         modeleDocument={cleModele}
         onClose={() => setOuvert(null)}
       />

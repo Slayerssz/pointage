@@ -27,6 +27,8 @@ export interface ChampContrat {
   type: TypeChamp
   /** Ce que le champ vaut au départ, quand on peut le déduire du dossier. */
   depuis?: 'nom_prenom' | 'cin' | 'date_naissance' | 'adresse' | 'salaire' | 'ville' | 'mode_reglement'
+    // Liste 8 (BLOC 136) : ce que les nouveaux documents RH lisent sur la fiche.
+    | 'date_embauche' | 'date_sortie' | 'qualification' | 'matricule' | 'cnss' | 'cin_valide_jusqu_au'
     | DepuisSociete
   aide?: string
 }

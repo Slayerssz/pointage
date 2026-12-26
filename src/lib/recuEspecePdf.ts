@@ -42,6 +42,8 @@ export async function dessinerRecusEspece(opts: {
   annee: number
   mois: number
   jsPDFModule?: { jsPDF: new (o: object) => unknown }
+  /** MENTION DUPLICATA (liste 8) : les talons déjà imprimés, par leur identifiant. */
+  duplicata?: Set<string>
 }) {
   const { jsPDF } = opts.jsPDFModule ?? (await import('jspdf'))
   const { entreprise, annee, mois } = opts
@@ -92,6 +94,11 @@ export async function dessinerRecusEspece(opts: {
     texte(dateTexte, P.l - MARGE, y, { taille: 10, aligne: 'right' })
     y += 6
     texte(`Reçu ${numeroRecu(annee, mois, i + 1)}`, x, y, { gras: true, taille: 11 })
+    if (opts.duplicata?.has(l.id)) {
+      doc.setTextColor(185, 28, 28)
+      texte('DUPLICATA', x + 62, y, { gras: true, taille: 12 })
+      doc.setTextColor(0, 0, 0)
+    }
     y += 8
 
     // Le cadre de signature commence à la hauteur du premier renseignement :
@@ -129,6 +136,7 @@ export async function enregistrerRecusEspecePdf(opts: {
   annee: number
   mois: number
   nomFichier: string
+  duplicata?: Set<string>
 }): Promise<void> {
   const doc = await dessinerRecusEspece(opts)
   doc.save(opts.nomFichier.endsWith('.pdf') ? opts.nomFichier : `${opts.nomFichier}.pdf`)

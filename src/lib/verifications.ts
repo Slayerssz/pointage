@@ -80,6 +80,19 @@ export function refusRib(rib: string | null | undefined): string | null {
   return null
 }
 
+/**
+ * LA CLÉ DU R.I.B. (liste 8, idée 461). Les deux derniers chiffres se
+ * calculent : les 24 chiffres, lus comme un seul nombre, se divisent par
+ * 97. Un chiffre mal recopié casse la division. Vérifié sur les 679 R.I.B.
+ * déjà en base le 26 décembre 2026 : tous passent.
+ */
+export function refusCleRib(rib: string | null | undefined): string | null {
+  const c = chiffresSeuls(rib)
+  if (c.length !== 24) return null
+  return BigInt(c) % BigInt(97) === BigInt(0) ? null
+    : 'La clé du R.I.B. ne correspond pas : un chiffre est faux. Relisez-le sur le relevé de banque.'
+}
+
 /** Le R.I.B. rangé sans espaces, comme le veulent les ordres de virement. */
 export const ribRange = (rib: string) => chiffresSeuls(rib)
 

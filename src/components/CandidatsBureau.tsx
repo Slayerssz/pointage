@@ -6,6 +6,33 @@ import { formatDateFr } from '../lib/dates'
 import { messageErreur } from '../lib/erreurBase'
 import { ouvrirPiece } from '../lib/piecesNotes'
 import { ErrorNote } from './ui'
+import { useOption } from '../lib/options'
+import { cinRangee } from '../lib/verifications'
+
+interface Connu { cin: string; nom_prenom: string; societe: string | null; date_sortie: string | null; motif: string | null }
+
+/** CANDIDAT DÉJÀ CONNU (liste 8, idée 525) : les fiches qui portent déjà sa C.I.N., et le motif du départ. */
+function useCandidatsConnus(cins: string[], actif: boolean) {
+  return useQuery({
+    queryKey: ['candidats-connus', cins.join(',')],
+    enabled: actif && cins.length > 0,
+    retry: false,
+    queryFn: async () => {
+      const { data } = await supabase.from('employees')
+        .select('id, cin, nom_prenom, date_sortie, companies(name)').in('cin', cins).is('archive_le', null).limit(50)
+      const fiches = (data ?? []) as unknown as { id: string; cin: string; nom_prenom: string; date_sortie: string | null
+        companies: { name: string } | null }[]
+      const partis = fiches.filter((f) => f.date_sortie).map((f) => f.id)
+      const { data: sorties } = partis.length
+        ? await supabase.from('sorties').select('employee_id, motif, date_sortie').in('employee_id', partis)
+        : { data: [] }
+      const motifs = new Map(((sorties ?? []) as { employee_id: string; motif: string | null }[])
+        .filter((x) => x.motif).map((x) => [x.employee_id, x.motif]))
+      return fiches.map((f): Connu => ({ cin: cinRangee(f.cin), nom_prenom: f.nom_prenom, societe: f.companies?.name ?? null,
+        date_sortie: f.date_sortie, motif: motifs.get(f.id) ?? null }))
+    },
+  })
+}
 
 export interface Candidat {
   id: string; nom_prenom: string; telephone: string | null; cin: string | null; note: string | null
@@ -54,6 +81,8 @@ export default function CandidatsBureau({ companyId }: { companyId: string }) {
     },
   })
   const liste = candidats.data ?? []
+  const optConnu = useOption('opt_candidat_connu')
+  const connus = useCandidatsConnus([...new Set(liste.map((c) => (c.cin ? cinRangee(c.cin) : '')).filter((x) => x.length >= 5))], optConnu)
   if (liste.length === 0) return null
   return (
     <section data-testid="candidats-bureau" className="mb-5 rounded-xl border border-slate-200 bg-white p-4">
@@ -75,6 +104,15 @@ export default function CandidatsBureau({ companyId }: { companyId: string }) {
                   Proposé par {c.propose_par_nom ?? 'un superviseur'} le {formatDateFr(c.propose_le.slice(0, 10))}
                 </span>
                 {c.note && <span className="mt-0.5 block text-xs text-slate-600">« {c.note} »</span>}
+                {optConnu && c.cin && (connus.data ?? []).filter((k) => k.cin === cinRangee(c.cin!)).map((k) => (
+                  <span key={k.nom_prenom + k.societe} data-testid="candidat-connu"
+                    className={`mt-1 block rounded-md px-2 py-1 text-xs font-medium ${k.date_sortie ? 'bg-amber-50 text-amber-900' : 'bg-sky-50 text-sky-900'}`}>
+                    {k.date_sortie
+                      ? `Ancien agent : ${k.nom_prenom}${k.societe ? ` (${k.societe})` : ''}, sorti le ${formatDateFr(k.date_sortie)}`
+                        + ` · motif : ${k.motif ?? 'non noté'}`
+                      : `Déjà agent en poste : ${k.nom_prenom}${k.societe ? ` (${k.societe})` : ''}`}
+                  </span>
+                ))}
                 {c.statut === 'refusee' && c.motif_refus && (
                   <span className="mt-0.5 block text-xs text-red-700">Refusé : {c.motif_refus}</span>
                 )}

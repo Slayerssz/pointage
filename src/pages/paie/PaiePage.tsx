@@ -41,6 +41,7 @@ import { banqueDe, cleDuMode, libelleDuMode, rattachementDe } from '../../lib/re
 import { categorieDe, controlePaie, repartir } from '../../lib/repartitionPaie'
 import ListeVersementsPrint from '../../components/ListeVersementsPrint'
 import RecusEspecePrint from '../../components/RecusEspecePrint'
+import { useDuplicata } from '../../lib/duplicata'
 import EtatSalairesPrint from '../../components/EtatSalairesPrint'
 import ChoixEtatSalaires from '../../components/ChoixEtatSalaires'
 import type { LignePaie, PeriodePaie } from '../../lib/types'
@@ -212,6 +213,8 @@ const COLONNES_PAIE = [
 ]
 
 function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId: string | undefined }) {
+  // MENTION DUPLICATA (liste 8) : un talon déjà imprimé le porte.
+  const duplicataRecus = useDuplicata('recu', companyId)
   const tauxSalaire = useTauxSalaire(companyId)
   const { profile } = useAuth()
   const { data: lignes, isLoading } = useLignesPaie(periode.id)
@@ -1420,6 +1423,7 @@ function PeriodeDetail({ periode, companyId }: { periode: PeriodePaie; companyId
           modeleDocument={cleModele}
           annee={periode.annee}
           mois={periode.mois}
+          duplicata={duplicataRecus}
           onClose={() => setRecus(null)}
         />
       )}

@@ -6,6 +6,7 @@ import { useFermerSurEchap, useImpression, useModeImpression } from '../lib/impr
 import BarreImpression from './BarreImpression'
 import PortailImpression from './PortailImpression'
 import type { Bulletin } from '../lib/bulletin'
+import { STYLE_DUPLICATA, useDejaImprimes, type Duplicata } from '../lib/duplicata'
 
 /**
  * BULLETIN DE PAIE — un par employé, une page chacun.
@@ -21,8 +22,11 @@ export default function BulletinPaiePrint({
   bulletins,
   entreprise,
   modeleDocument,
+  duplicata,
   onClose,
 }: {
+  /** MENTION DUPLICATA (liste 8) : un bulletin déjà imprimé le porte. */
+  duplicata?: Duplicata
   bulletins: Bulletin[]
   entreprise: string
   /** Clé de modèle de la société : elle prime sur son nom. */
@@ -39,6 +43,7 @@ export default function BulletinPaiePrint({
   const papier = entete.papier
   const parBulletin = (entete.logo && !papier ? 1 : 0) + (papier ? 1 : 0)
   const { pret, imprimer } = useImpression(parBulletin * bulletins.length)
+  const imprimes = useDejaImprimes(duplicata, bulletins.map((b) => b.ligne_id))
 
   const b0 = bulletins[0]
   const periodeLabel = b0
@@ -57,6 +62,7 @@ export default function BulletinPaiePrint({
           pret={pret}
           imprimer={imprimer}
           nomFichier={`Bulletins_${entreprise.replace(/\s+/g, '_')}_${periodeLabel.replace(/\s+/g, '_')}`}
+          onImprime={duplicata ? imprimes.noter : undefined}
           onClose={onClose}
         />
 
@@ -86,6 +92,7 @@ export default function BulletinPaiePrint({
                   breakAfter: i === bulletins.length - 1 ? 'auto' : 'page',
                 }}
               >
+                {imprimes.deja.has(b.ligne_id) && <span data-testid="duplicata" style={{ ...STYLE_DUPLICATA, top: '4mm', right: '50%' }}>DUPLICATA</span>}
                 {papier && (
                   <img
                     src={papier.image}

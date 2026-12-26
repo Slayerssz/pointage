@@ -31,10 +31,13 @@ export interface Alerte {
    ne pas toucher à la tournée de la base ni à ce que l'assistant lit. */
 type AlerteCloche = Omit<Alerte, 'genre'> & { genre: Alerte['genre'] | 'mot_de_passe' | 'rappel_note'
   // LA CINQUIÈME LISTE (BLOC 134), lus à part de la même façon.
-  | 'cnss' | 'compte_bloque' | 'superviseur_silencieux' | 'candidat' }
+  | 'cnss' | 'compte_bloque' | 'superviseur_silencieux' | 'candidat'
+  // LA LISTE 8 (BLOC 136) : les notes où un collègue vous a mentionné.
+  | 'mention' }
 const cleLue = (a: AlerteCloche) => `${a.genre}|${a.ref_id ?? a.titre}|${a.quand ?? ''}`
 
 const GROUPES: { genre: AlerteCloche['genre']; titre: string }[] = [
+  { genre: 'mention', titre: 'On vous a mentionné dans une note' },
   { genre: 'mot_de_passe', titre: 'Mots de passe oubliés' },
   { genre: 'rappel_note', titre: 'Rappels de vos notes' },
   { genre: 'cnss', titre: 'Déclaration C.N.S.S.' },
@@ -87,9 +90,10 @@ export default function Cloche({ companyId, sombre = true }:
   const optSilencieux = useOption('opt_superviseur_silencieux') && admin
   const optCandidat = useOption('opt_candidat_superviseur') && (admin || role === 'validator' || role === 'rh')
     && Boolean(companyId)
-  const extrasOuverts = optMdp || optRappel || optCnss || optBloque || optSilencieux || optCandidat
+  const optMention = useOption('opt_mention_note') && (admin || ['validator', 'rh', 'paie'].includes(role))
+  const extrasOuverts = optMdp || optRappel || optCnss || optBloque || optSilencieux || optCandidat || optMention
   const extras = useQuery({
-    queryKey: ['cloche-extras', optMdp, optRappel, optCnss, optBloque, optSilencieux, optCandidat, companyId],
+    queryKey: ['cloche-extras', optMdp, optRappel, optCnss, optBloque, optSilencieux, optCandidat, optMention, companyId],
     enabled: extrasOuverts,
     refetchInterval: 10 * 60_000,
     staleTime: 5 * 60_000,
@@ -141,6 +145,14 @@ export default function Cloche({ companyId, sombre = true }:
           liste.push({ genre: 'candidat', titre: c.nom_prenom,
             detail: `Proposé par ${c.propose_par_nom ?? 'un superviseur'}${c.site ? ` pour ${c.site}` : ''}`,
             lien: 'demandes', ref_id: c.id, quand: c.propose_le })
+        }
+      }
+      /* MENTIONNÉ DANS UNE NOTE (liste 8) : le texte de la note, puisqu'on ne la lit pas ailleurs. */
+      if (optMention) {
+        const { data } = await supabase.rpc('mes_mentions')
+        for (const m of (data ?? []) as { id: string; auteur_nom: string | null; titre: string | null; texte: string; le: string }[]) {
+          liste.push({ genre: 'mention', titre: `${m.auteur_nom ?? 'Un collègue'} vous a mentionné`,
+            detail: [m.titre, m.texte].filter(Boolean).join(' — ').slice(0, 160), lien: 'notes', ref_id: m.id, quand: m.le })
         }
       }
       if (optRappel) {

@@ -7,9 +7,12 @@ import Explication from '../../components/Explication'
 import { refusCinExpiree, refusMineur, telephoneMarocain } from '../../lib/maroc'
 import {
   banqueAccordeAuRib, banqueDuRib, chiffresSeuls, clausesRecherche, cinRangee, espacerEnTapant, nomNettoye,
-  refusCin, refusCnss, refusRib, refusTelephone, telephoneEspace, nomEnMajuscules,
+  refusCin, refusCnss, refusRib, refusCleRib, refusTelephone, telephoneEspace, nomEnMajuscules,
 } from '../../lib/verifications'
 import { useBrouillon } from '../../lib/brouillon'
+import { useDoublons, texteDoublon, type ChampDoublon, type Doublon } from '../../lib/doublons'
+import ReprendreEmploye from '../../components/ReprendreEmploye'
+import NotesAgent from '../../components/NotesAgent'
 import { useEtatMemorise } from '../../lib/memoire'
 import { CarteSurvol, MiniPhoto, usePhotosListe } from '../../components/PhotosListe'
 import { useClavierFiche } from '../../lib/clavierFiche'
@@ -1376,6 +1379,14 @@ function EmployeeFormModal({
   const optBrouillon = useOption('opt_brouillon_fiche')
   const optQuitter = useOption('opt_alerte_quitter')
   const optTransfert = useOption('opt_transfert_societes')
+  // LISTE 8 (26 déc.) — chacune derrière son interrupteur.
+  const optRibCle = useOption('opt_rib_cle')
+  const optCinConnue = useOption('opt_cin_connue')
+  const optRibTelPris = useOption('opt_rib_tel_pris')
+  const optCnssPris = useOption('opt_cnss_pris')
+  const optNomArabe = useOption('opt_nom_arabe')
+  const optResume = useOption('opt_resume_changements')
+  const optNotesFiche = useOption('opt_notes_sur_fiche')
   const nouveauTelephone = optTel || optTelEspace
   const [formInitial] = useState(() => ({
     site_id: employee?.site_id ?? (siteParDefaut || prerempli?.site_id) ?? '',
@@ -1410,9 +1421,51 @@ function EmployeeFormModal({
     jours_travail: employee?.jours_travail?.toString() ?? '',
     situation_familiale: employee?.situation_familiale ?? '',
     nombre_enfants: employee?.nombre_enfants?.toString() ?? '0',
+    nom_arabe: employee?.nom_arabe ?? '',
   }))
   const [form, setForm] = useState(formInitial)
   const modifiee = JSON.stringify(form) !== JSON.stringify(formInitial)
+  /* LES DOUBLONS (liste 8, idées 462, 463, 501) : une C.I.N. (à la
+     création), un R.I.B., un téléphone ou un numéro C.N.S.S. déjà portés
+     par une autre fiche. Dans la même société, ils bloquent la création
+     d'un nouvel agent ; ailleurs, et pour un agent déjà enregistré, ils
+     préviennent seulement. */
+  const doublons = useDoublons({
+    cin: optCinConnue && !employee ? form.cin : null,
+    rib: optRibTelPris ? form.rib : null,
+    telephone: optRibTelPris ? form.telephone : null,
+    cnss: optCnssPris ? form.cnss : null,
+  }, employee?.id)
+  const bloquant = (champ: ChampDoublon) => !employee && champ !== 'telephone'
+    ? doublons[champ].find((d) => d.company_id === companyId) ?? null : null
+  const [aReprendre, setAReprendre] = useState<Doublon | null>(null)
+  const reprendre = useMutation({
+    mutationFn: async (v: { id: string; date: string; siteId: string }) => {
+      const { error } = await supabase.rpc('reprendre_employe', { p_employee: v.id, p_date: v.date, p_site: v.siteId })
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['employees'] })
+      queryClient.invalidateQueries({ queryKey: ['employe-filtres'] })
+      setAReprendre(null)
+      onClose()
+    },
+  })
+  const messagesDoublon = (champ: ChampDoublon) => doublons[champ].length === 0 ? null : (
+    <div data-testid={`doublon-${champ}`}>
+      {doublons[champ].map((d) => (
+        <p key={d.id} className={`mt-1 text-xs ${bloquant(champ)?.id === d.id ? 'text-red-600' : 'text-amber-700'}`}>
+          {texteDoublon(champ, d, companyId)}
+          {champ === 'cin' && d.date_sortie && d.company_id === companyId && (
+            <button type="button" onClick={() => setAReprendre(d)}
+              className="ml-2 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 hover:bg-emerald-100">
+              Reprendre
+            </button>
+          )}
+        </p>
+      ))}
+    </div>
+  )
   /* ALERTE AVANT DE QUITTER (option) : l'onglet ne se ferme pas, ni la
      fiche, sans qu'on ait confirmé la perte de la saisie. */
   useAlerteQuitter(optQuitter && modifiee)
@@ -1603,6 +1656,17 @@ function EmployeeFormModal({
         const m = refusRib(form.rib)
         if (m) refuser('paie', m, 'rib')
       }
+      // LISTE 8 : la clé du R.I.B., et les doublons dans la même société,
+      // bloquent seulement la création d'un nouvel agent.
+      if (optRibCle && !employee) {
+        const m = refusCleRib(form.rib)
+        if (m) refuser('paie', m, 'rib')
+      }
+      for (const [champ, onglet] of [['cin', 'identite'], ['cnss', 'identite'], ['rib', 'paie']] as const) {
+        const d = bloquant(champ)
+        if (d) refuser(onglet, `${texteDoublon(champ, d, companyId)} Une même personne n’a qu’une fiche par société`
+          + (champ === 'cin' && d.date_sortie ? ' : cliquez « Reprendre ».' : '.'), champ)
+      }
       const payload = {
         site_id: form.site_id,
         // Vide à la création → matricule attribué automatiquement (dernier + 1)
@@ -1640,6 +1704,8 @@ function EmployeeFormModal({
         // « actif », et le pointage cesse de la proposer. Pas de date
         // supposée : c'est elle qui décide de la paie du mois.
         date_sortie: form.statut === 'sorti' ? form.date_sortie : null,
+        // LISTE 8 : le nom en arabe, seulement quand son interrupteur est allumé.
+        ...(optNomArabe ? { nom_arabe: form.nom_arabe.trim() || null } : {}),
       }
       /* LES COLONNES DU BLOC 104. Tant que la base ne les a pas, on
          enregistre sans elles plutôt que de refuser toute la fiche. */
@@ -1779,11 +1845,24 @@ function EmployeeFormModal({
   const inputCls =
     'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none'
 
+  /* RÉSUMÉ AVANT D'ENREGISTRER (liste 8, idée 484) : pour une fiche déjà
+     créée, on dit ce qui change avant d'écrire. */
+  const [resume, setResume] = useState<string[] | null>(null)
+  const demanderEnregistrement = () => {
+    if (!optResume || !employee) { save.mutate(); return }
+    const changes = (Object.keys(LIBELLES_CHAMPS) as (keyof typeof form)[])
+      .filter((k) => String(form[k] ?? '') !== String(formInitial[k] ?? ''))
+      .map((k) => LIBELLES_CHAMPS[k])
+    const uniques = [...new Set(changes)]
+    if (uniques.length === 0) { save.mutate(); return }
+    setResume(uniques)
+  }
+
   /* LE CLAVIER DE LA FICHE (options) : Entrée passe au champ suivant,
      Ctrl+S enregistre, Échap ferme (en demandant d'abord si rien n'est
      perdu). Une fenêtre ouverte par-dessus garde ses touches. */
   const surClavier = useClavierFiche({
-    enregistrer: () => { if (!save.isPending && (!employee || vue === 'fiche')) save.mutate() },
+    enregistrer: () => { if (!save.isPending && (!employee || vue === 'fiche')) demanderEnregistrement() },
     fermer: onClose,
     modifiee,
     sousFenetre: dateSortieADemander || historique,
@@ -1877,6 +1956,8 @@ function EmployeeFormModal({
             <PhotoProfil employee={employee} />
           </div>
         )}
+        {/* NOTES DE L'AGENT SUR SA FICHE (liste 8, idée 487). */}
+        {employee && vue === 'fiche' && optNotesFiche && <NotesAgent employeeId={employee.id} />}
 
         {/* Vingt champs à la file, c'était illisible — surtout sur un
             téléphone. Ils sont rangés par sujet ; le bouton Enregistrer
@@ -1904,6 +1985,13 @@ function EmployeeFormModal({
 {field('Nom & Prénom *', (
             <input type="text" value={form.nom_prenom} onChange={(e) => set('nom_prenom')(optMajuscules ? nomEnMajuscules(e.target.value) : e.target.value)} className={inputCls} />
           ), undefined, 'nom_prenom')}
+
+{/* LE NOM EN ARABE (liste 8, idée 464) : écrit une fois, il remplit les documents en arabe. */}
+          {optNomArabe && field('Nom en arabe', (
+            <input type="text" dir="rtl" lang="ar" value={form.nom_arabe} maxLength={120}
+                   onChange={(e) => set('nom_arabe')(e.target.value)} className={inputCls}
+                   placeholder="الاسم الكامل" />
+          ), 'Il se met tout seul dans les documents en arabe.', 'nom_arabe')}
           
 {field('CIN', (
             <div>
@@ -1914,6 +2002,7 @@ function EmployeeFormModal({
               {optCin && form.cin.trim() && refusCin(form.cin) && (
                 <p className={`mt-1 text-xs ${employee ? 'text-amber-700' : 'text-red-600'}`}>{refusCin(form.cin)}{employee && avertSeul}</p>
               )}
+              {messagesDoublon('cin')}
             </div>
           ), undefined, 'cin')}
 
@@ -1934,6 +2023,7 @@ function EmployeeFormModal({
               {optCnss && form.cnss.trim() && refusCnss(form.cnss) && (
                 <p className={`mt-1 text-xs ${employee ? 'text-amber-700' : 'text-red-600'}`}>{refusCnss(form.cnss)}{employee && avertSeul}</p>
               )}
+              {messagesDoublon('cnss')}
             </div>
           ), undefined, 'cnss')}
           
@@ -1973,7 +2063,7 @@ function EmployeeFormModal({
               />
             ), 'Conjoint et enfants à charge. Chacun réduit l’I.R. (6 au plus comptent).')}
           
-{field('Téléphone', nouveauTelephone ? (
+{field('Téléphone', <div>{nouveauTelephone ? (
             /* DIX CHIFFRES, ÉCRITS COMME ON LES LIT (options). La base garde
                sa forme « +212 6 12 34 56 78 » ; seul l'écran change. */
             <div>
@@ -2014,7 +2104,7 @@ function EmployeeFormModal({
                 </p>
               )}
             </div>
-          ), undefined, 'telephone')}
+          )}{messagesDoublon('telephone')}</div>, undefined, 'telephone')}
           
 {field('Ville', (
             /* UNE VRAIE LISTE, une ville par ligne. La « datalist »
@@ -2267,6 +2357,12 @@ function EmployeeFormModal({
                 ) : banqueDuRib(form.rib) && (
                   <p className="mt-1 text-xs text-emerald-700">✓ 24 chiffres · {banqueDuRib(form.rib)}</p>
                 ))}
+                {optRibCle && !refusRib(form.rib) && refusCleRib(form.rib) && (
+                  <p data-testid="cle-rib" className={`mt-1 text-xs ${employee ? 'text-amber-700' : 'text-red-600'}`}>
+                    {refusCleRib(form.rib)}{employee && avertSeul}
+                  </p>
+                )}
+                {messagesDoublon('rib')}
               </div>
             ), undefined, 'rib')}
           </div>
@@ -2278,6 +2374,33 @@ function EmployeeFormModal({
           <div className="mt-4">
             <ErrorNote>Enregistrement impossible : {save.error.message}</ErrorNote>
           </div>
+        )}
+
+        {resume && (
+          <div data-testid="resume-changements" className="mt-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-900">
+            <p><strong>Ce qui change :</strong> {listeEnFrancais(resume)}.</p>
+            <div className="mt-2 flex justify-end gap-2">
+              <button type="button" onClick={() => setResume(null)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
+                Revenir à la fiche
+              </button>
+              <button type="button" autoFocus onClick={() => { setResume(null); save.mutate() }}
+                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">
+                Enregistrer
+              </button>
+            </div>
+          </div>
+        )}
+        {aReprendre && (
+          <ReprendreEmploye
+            nom={aReprendre.nom_prenom}
+            dateSortie={aReprendre.date_sortie}
+            sites={sites ?? []}
+            enCours={reprendre.isPending}
+            erreur={reprendre.error ? (reprendre.error as Error).message : null}
+            onConfirmer={({ date, siteId }) => reprendre.mutate({ id: aReprendre.id, date, siteId })}
+            onAnnuler={() => { reprendre.reset(); setAReprendre(null) }}
+          />
         )}
 
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
@@ -2292,7 +2415,7 @@ function EmployeeFormModal({
           </button>
           {(!employee || vue === 'fiche') && (
             <button
-              onClick={() => save.mutate()}
+              onClick={demanderEnregistrement}
               disabled={save.isPending}
               className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
@@ -2499,4 +2622,24 @@ function ChoixBanque({
       <option value="__autre__">Autre banque…</option>
     </select>
   )
+}
+
+/** RÉSUMÉ AVANT D'ENREGISTRER (liste 8) : le nom de chaque champ, tel qu'on le dit. */
+const LIBELLES_CHAMPS: Record<string, string> = {
+  site_id: 'site', matricule: 'matricule', nom_prenom: 'nom', cin: 'C.I.N.', cnss: 'C.N.S.S.',
+  date_naissance: 'date de naissance', date_embauche: 'date d’embauche', statut: 'statut',
+  date_sortie: 'statut', qualification: 'qualification', departement: 'département',
+  telephone: 'téléphone', adresse: 'adresse', ville: 'ville', mode_reglement: 'mode de règlement',
+  horaire: 'horaire', rib: 'R.I.B.', banque: 'banque', salaire: 'salaire brut',
+  heures_par_jour: 'heures par jour', mode_paiement: 'mode de paiement', jours_par_semaine: 'jours par semaine',
+  heures_mensuelles_agent: 'plafond d’heures', salaire_net: 'salaire net', salaire_brut_mois: 'brut du mois',
+  cin_valide_jusqu_au: 'validité de la C.I.N.', personnes_a_charge: 'personnes à charge',
+  jours_travail: 'jours de travail', situation_familiale: 'situation familiale',
+  nombre_enfants: 'nombre d’enfants', nom_arabe: 'nom en arabe',
+}
+
+/** « R.I.B., téléphone et adresse ». */
+function listeEnFrancais(l: string[]): string {
+  const t = l.map((x, i) => (i === 0 ? x.charAt(0).toUpperCase() + x.slice(1) : x))
+  return t.length <= 1 ? t.join('') : `${t.slice(0, -1).join(', ')} et ${t[t.length - 1]}`
 }

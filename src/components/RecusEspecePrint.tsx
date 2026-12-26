@@ -6,6 +6,7 @@ import {
 } from '../lib/recuEspecePdf'
 import BarreImpression from './BarreImpression'
 import PortailImpression from './PortailImpression'
+import { STYLE_DUPLICATA, useDejaImprimes, type Duplicata } from '../lib/duplicata'
 
 /**
  * LES REÇUS D'ESPÈCES — le talon que l'employé signe en prenant son argent.
@@ -41,8 +42,11 @@ export default function RecusEspecePrint({
   modeleDocument,
   annee,
   mois,
+  duplicata,
   onClose,
 }: {
+  /** MENTION DUPLICATA (liste 8) : un talon déjà imprimé le porte. */
+  duplicata?: Duplicata
   lignes: LigneRecu[]
   entreprise: string
   modeleDocument?: string | null
@@ -53,6 +57,8 @@ export default function RecusEspecePrint({
   useFermerSurEchap(onClose)
   useModeImpression()
   const { pret, imprimer } = useImpression(0)
+  const cleTalon = (l: LigneRecu) => `${l.id}:${annee}-${mois}`
+  const imprimes = useDejaImprimes(duplicata, lignes.map(cleTalon))
 
   const societe = societeDe(entreprise, modeleDocument)
   const nomSociete = (societe?.raisonSociale ?? entreprise).toUpperCase()
@@ -84,8 +90,10 @@ export default function RecusEspecePrint({
           genererPdf={() =>
             enregistrerRecusEspecePdf({
               lignes, entreprise, modeleDocument, annee, mois, nomFichier,
+              duplicata: new Set(lignes.filter((l) => imprimes.deja.has(cleTalon(l))).map((l) => l.id)),
             })
           }
+          onImprime={duplicata ? imprimes.noter : undefined}
           onClose={onClose}
         />
 
@@ -179,6 +187,9 @@ export default function RecusEspecePrint({
               <p style={{ fontSize: '11pt', fontWeight: 700, marginTop: '1.5mm' }}>
                 Reçu {numeroRecu(annee, mois, i + 1)}
               </p>
+              {imprimes.deja.has(cleTalon(l)) && (
+                <span data-testid="duplicata" style={{ ...STYLE_DUPLICATA, top: '14mm', right: '70mm', fontSize: '12pt' }}>DUPLICATA</span>
+              )}
 
               {/* Le cadre de signature démarre à la hauteur du premier
                   renseignement : sur la même ligne, pas en dessous. */}

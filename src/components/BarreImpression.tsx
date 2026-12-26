@@ -18,6 +18,7 @@ export default function BarreImpression({
   orientation = 'portrait',
   genererPdf,
   exporterExcel,
+  onImprime,
   onClose,
 }: {
   titre: string
@@ -29,12 +30,15 @@ export default function BarreImpression({
   genererPdf?: () => Promise<void>
   /** Le même document en tableur, quand cela a un sens. */
   exporterExcel?: () => Promise<void>
+  /** MENTION DUPLICATA (liste 8) : prévenu à chaque impression ou PDF. */
+  onImprime?: () => void
   onClose: () => void
 }) {
   const [enCours, setEnCours] = useState<'pdf' | 'excel' | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
 
   const pdf = async () => {
+    onImprime?.()
     setEnCours('pdf')
     setErreur(null)
     try {
@@ -85,7 +89,7 @@ export default function BarreImpression({
             </button>
           )}
           <button
-            onClick={imprimer}
+            onClick={() => { onImprime?.(); imprimer() }}
             disabled={!pret}
             className="rounded-lg border border-slate-500 bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
           >

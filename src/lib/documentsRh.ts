@@ -1,5 +1,6 @@
 import type { ChampContrat, ModeleContrat } from './contratsModeles'
 import { societeDe, societeDuCode } from './societes'
+import type { CleOption } from './options'
 
 /**
  * LES DOCUMENTS RH — ceux qu'on demande au bureau toute l'année.
@@ -1569,12 +1570,257 @@ export const DOCUMENTS_RH: DocumentRh[] = [
       }
     },
   },
+
+  // ──────────────────────────────────────────────────────────────────
+  //  BLOC 136 — LISTE 8 : huit documents de plus, chacun derrière son
+  //  interrupteur. Remplis depuis la fiche de l'agent et de la société
+  //  ouverte ; ce que la fiche ne sait pas reste en pointillés.
+  // ──────────────────────────────────────────────────────────────────
+  {
+    cle: 'rappel_cin',
+    libelle: 'Lettre de rappel — renouvellement de la C.I.N.',
+    aQuoi: 'Demande à l’agent de renouveler sa C.I.N. qui expire, et d’en remettre une copie au bureau.',
+    langue: 'fr',
+    dossier: 'Dossier du personnel',
+    modele: () => ({
+      titre: 'RENOUVELLEMENT DE VOTRE CARTE NATIONALE D’IDENTITÉ',
+      langue: 'fr',
+      champs: [NOM, CIN, { id: 'cin_valide', label: 'Valable jusqu’au', type: 'date', depuis: 'cin_valide_jusqu_au' },
+        { id: 'delai', label: 'Copie à remettre avant le', type: 'date' }, FAIT_A, FAIT_LE],
+      gauche: 'Signature de l’agent',
+      droite: 'La Direction',
+      blocs: [
+        { type: 'para', texte: 'Monsieur / Madame {{nom}}' },
+        { type: 'espace' },
+        { type: 'section', texte: 'Objet : renouvellement de votre C.I.N.' },
+        { type: 'espace' },
+        { type: 'para', texte: 'Madame, Monsieur,' },
+        { type: 'para', texte: 'Votre carte nationale d’identité n° {{cin}}, enregistrée dans votre dossier, est valable jusqu’au {{cin_valide}}.' },
+        { type: 'para', texte: 'Nous vous prions de la faire renouveler et de remettre une copie de la nouvelle carte au bureau avant le {{delai}}, afin que votre dossier du personnel reste à jour.' },
+        { type: 'para', texte: 'Veuillez agréer, Madame, Monsieur, nos salutations distinguées.' },
+        { type: 'espace' },
+        { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+      ],
+    }),
+  },
+  {
+    cle: 'demande_pieces',
+    libelle: 'Demande de pièces manquantes',
+    aQuoi: 'Liste ce que l’agent doit apporter, d’après ce qui manque sur sa fiche.',
+    langue: 'fr',
+    dossier: 'Dossier du personnel',
+    modele: () => ({
+      titre: 'PIÈCES À COMPLÉTER',
+      langue: 'fr',
+      champs: [NOM, CIN, { id: 'pieces', label: 'Pièces manquantes', type: 'long', aide: 'Remplies d’après la fiche ; corrigez au besoin.' },
+        { id: 'delai', label: 'À remettre avant le', type: 'date' }, FAIT_A, FAIT_LE],
+      gauche: 'Signature de l’agent',
+      droite: 'La Direction',
+      blocs: [
+        { type: 'para', texte: 'Monsieur / Madame {{nom}}' },
+        { type: 'para', texte: 'C.I.N. n° {{cin}}' },
+        { type: 'espace' },
+        { type: 'section', texte: 'Objet : pièces à compléter dans votre dossier' },
+        { type: 'espace' },
+        { type: 'para', texte: 'Madame, Monsieur,' },
+        { type: 'para', texte: 'Afin de compléter votre dossier du personnel, nous vous prions de remettre au bureau, avant le {{delai}}, les pièces suivantes : {{pieces}}.' },
+        { type: 'para', texte: 'Nous vous remercions de votre diligence.' },
+        { type: 'espace' },
+        { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+      ],
+    }),
+  },
+  {
+    cle: 'certificat_travail',
+    libelle: 'Certificat de travail',
+    aQuoi: 'Remis à l’agent qui part : ses dates d’entrée et de sortie, et son poste.',
+    langue: 'fr',
+    dossier: 'Attestations',
+    modele: (societe) => {
+      const m = mentions(societe)
+      return {
+        titre: 'CERTIFICAT DE TRAVAIL',
+        langue: 'fr',
+        champs: [NOM, CIN,
+          { id: 'date_entree', label: 'Date d’entrée', type: 'date', depuis: 'date_embauche' },
+          { id: 'date_sortie', label: 'Date de sortie', type: 'date', depuis: 'date_sortie' },
+          { ...FONCTION, depuis: 'qualification' }, FAIT_A, FAIT_LE],
+        gauche: '',
+        droite: 'La Direction',
+        blocs: [
+          { type: 'para', texte: `Nous soussignés, ${m.raison}${m.siege ? `, dont le siège est à ${m.siege}` : ''}, certifions que :` },
+          { type: 'espace' },
+          { type: 'para', texte: 'Monsieur / Madame {{nom}}, titulaire de la C.I.N. n° {{cin}},' },
+          { type: 'para', texte: 'a été employé(e) au sein de notre société du {{date_entree}} au {{date_sortie}}, en qualité de {{fonction}}.' },
+          { type: 'para', texte: 'Il / Elle nous quitte libre de tout engagement.' },
+          { type: 'para', texte: 'Le présent certificat est délivré à l’intéressé(e) pour servir et valoir ce que de droit.' },
+          { type: 'espace' },
+          { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+        ],
+      }
+    },
+  },
+  {
+    cle: 'attestation_travail',
+    libelle: 'Attestation de travail',
+    aQuoi: 'Pour un agent toujours en poste : depuis quand il travaille, et à quel poste.',
+    langue: 'fr',
+    dossier: 'Attestations',
+    modele: (societe) => {
+      const m = mentions(societe)
+      return {
+        titre: 'ATTESTATION DE TRAVAIL',
+        langue: 'fr',
+        champs: [NOM, CIN, { id: 'cnss', label: 'N° C.N.S.S.', type: 'texte', depuis: 'cnss' },
+          { id: 'date_entree', label: 'Date d’entrée', type: 'date', depuis: 'date_embauche' },
+          { ...FONCTION, depuis: 'qualification' }, FAIT_A, FAIT_LE],
+        gauche: '',
+        droite: 'La Direction',
+        blocs: [
+          { type: 'para', texte: `Nous soussignés, ${m.raison}${m.siege ? `, dont le siège est à ${m.siege}` : ''}, attestons que :` },
+          { type: 'espace' },
+          { type: 'para', texte: 'Monsieur / Madame {{nom}}, titulaire de la C.I.N. n° {{cin}}, immatriculé(e) à la C.N.S.S. sous le n° {{cnss}},' },
+          { type: 'para', texte: 'est employé(e) au sein de notre société depuis le {{date_entree}}, en qualité de {{fonction}}, et y travaille à ce jour.' },
+          { type: 'para', texte: 'La présente attestation est délivrée à l’intéressé(e), sur sa demande, pour servir et valoir ce que de droit.' },
+          { type: 'espace' },
+          { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+        ],
+      }
+    },
+  },
+  {
+    cle: 'lettre_affectation',
+    libelle: 'Lettre d’affectation du nouvel agent',
+    aQuoi: 'Dit au nouvel agent son site, son superviseur et sa date de début.',
+    langue: 'fr',
+    dossier: 'Affectations',
+    modele: () => ({
+      titre: 'LETTRE D’AFFECTATION',
+      langue: 'fr',
+      champs: [NOM, CIN, { id: 'matricule', label: 'Matricule', type: 'texte', depuis: 'matricule' },
+        { id: 'site', label: 'Site', type: 'texte' },
+        { id: 'superviseur', label: 'Superviseur', type: 'texte' },
+        { id: 'date_debut', label: 'À compter du', type: 'date', depuis: 'date_embauche' },
+        { ...FONCTION, depuis: 'qualification' }, FAIT_A, FAIT_LE],
+      gauche: 'Signature de l’agent',
+      droite: 'La Direction',
+      blocs: [
+        { type: 'para', texte: 'Monsieur / Madame {{nom}}' },
+        { type: 'para', texte: 'C.I.N. n° {{cin}} · Matricule {{matricule}}' },
+        { type: 'espace' },
+        { type: 'section', texte: 'Objet : votre affectation' },
+        { type: 'espace' },
+        { type: 'para', texte: 'Madame, Monsieur,' },
+        { type: 'para', texte: 'Nous avons le plaisir de vous confirmer votre affectation, à compter du {{date_debut}}, sur le site {{site}}, en qualité de {{fonction}}.' },
+        { type: 'para', texte: 'Votre superviseur est {{superviseur}}. C’est auprès de cette personne que vous vous présenterez le premier jour, et à elle que vous vous adresserez pour toute question sur votre poste.' },
+        { type: 'para', texte: 'Nous vous prions de signer le présent document pour en accuser réception.' },
+        { type: 'espace' },
+        { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+      ],
+    }),
+  },
+  {
+    cle: 'fin_contrat',
+    libelle: 'Lettre de fin de contrat',
+    aQuoi: 'Prévient l’agent que son contrat à durée déterminée ne sera pas renouvelé.',
+    langue: 'fr',
+    dossier: 'Sorties',
+    modele: () => ({
+      titre: 'NON-RENOUVELLEMENT DU CONTRAT DE TRAVAIL',
+      langue: 'fr',
+      champs: [NOM, CIN, { ...FONCTION, depuis: 'qualification' },
+        { id: 'date_fin', label: 'Le contrat prend fin le', type: 'date', depuis: 'date_sortie' }, FAIT_A, FAIT_LE],
+      gauche: 'Signature de l’agent',
+      droite: 'La Direction',
+      blocs: [
+        { type: 'para', texte: 'Monsieur / Madame {{nom}}' },
+        { type: 'para', texte: 'C.I.N. n° {{cin}}' },
+        { type: 'espace' },
+        { type: 'section', texte: 'Objet : fin de votre contrat de travail' },
+        { type: 'espace' },
+        { type: 'para', texte: 'Madame, Monsieur,' },
+        { type: 'para', texte: 'Nous vous informons que votre contrat de travail à durée déterminée, en qualité de {{fonction}}, arrive à son terme le {{date_fin}} et ne sera pas renouvelé.' },
+        { type: 'para', texte: 'Votre dernier jour de travail sera donc le {{date_fin}}. Votre solde de tout compte et votre certificat de travail seront tenus à votre disposition au bureau.' },
+        { type: 'para', texte: 'Nous vous remercions pour le travail accompli et vous prions d’agréer, Madame, Monsieur, nos salutations distinguées.' },
+        { type: 'espace' },
+        { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+      ],
+    }),
+  },
+  {
+    cle: 'attestation_conge',
+    libelle: 'Attestation de congé',
+    aQuoi: 'Atteste les dates du congé accepté de l’agent.',
+    langue: 'fr',
+    dossier: 'Attestations',
+    modele: (societe) => {
+      const m = mentions(societe)
+      return {
+        titre: 'ATTESTATION DE CONGÉ',
+        langue: 'fr',
+        champs: [NOM, CIN, { ...FONCTION, depuis: 'qualification' },
+          { id: 'conge_du', label: 'Congé du', type: 'date' },
+          { id: 'conge_au', label: 'au', type: 'date' }, FAIT_A, FAIT_LE],
+        gauche: '',
+        droite: 'La Direction',
+        blocs: [
+          { type: 'para', texte: `Nous soussignés, ${m.raison}, attestons que :` },
+          { type: 'espace' },
+          { type: 'para', texte: 'Monsieur / Madame {{nom}}, titulaire de la C.I.N. n° {{cin}}, employé(e) en qualité de {{fonction}},' },
+          { type: 'para', texte: 'bénéficie d’un congé du {{conge_du}} au {{conge_au}} inclus, accordé par la direction.' },
+          { type: 'para', texte: 'La présente attestation est délivrée à l’intéressé(e) pour servir et valoir ce que de droit.' },
+          { type: 'espace' },
+          { type: 'para', texte: 'Fait à {{fait_a}}, le {{fait_le}}.' },
+        ],
+      }
+    },
+  },
+  {
+    cle: 'attestation_travail_ar',
+    libelle: 'Attestation de travail en arabe — شهادة عمل',
+    aQuoi: 'L’attestation de travail en arabe, pour un agent toujours en poste.',
+    langue: 'ar',
+    dossier: 'Attestations',
+    modele: (societe) => {
+      const m = mentions(societe)
+      return {
+        titre: 'شهادة عمل',
+        langue: 'ar',
+        champs: [NOM, CIN, { id: 'cnss', label: 'N° C.N.S.S.', type: 'texte', depuis: 'cnss' },
+          { id: 'date_entree', label: 'Date d’entrée', type: 'date', depuis: 'date_embauche' },
+          { id: 'fonction', label: 'الصفة (fonction)', type: 'texte' },
+          { id: 'fait_a', label: 'حرر ب (fait à)', type: 'texte' }, FAIT_LE],
+        defauts: { societe: m.raison, fait_a: m.villeAr },
+        gauche: '',
+        droite: 'التوقيع والختم',
+        blocs: [
+          { type: 'para', texte: `نحن الموقعين أسفله، شركة ${m.raison} الكائن مقرها ب${m.adresseAr('تجزئة فلورينسيا عمارة 10 طابق الأول رقم 2 شارع الرباط طنجة')}،` },
+          { type: 'para', texte: 'نشهد بأن السيد/ة : {{nom}}' },
+          { type: 'para', texte: 'الحامل/ة لبطاقة التعريف الوطنية رقم : {{cin}}' },
+          { type: 'para', texte: 'المسجل/ة بالصندوق الوطني للضمان الاجتماعي تحت رقم : {{cnss}}' },
+          { type: 'para', texte: 'يعمل/تعمل لدى شركتنا منذ {{date_entree}} بصفة {{fonction}}، ولا يزال/تزال يزاول/تزاول عمله/عملها إلى يومنا هذا.' },
+          { type: 'para', texte: 'وقد سلمت له/لها هذه الشهادة بطلب منه/منها للإدلاء بها عند الحاجة.' },
+          { type: 'espace' },
+          { type: 'para', texte: 'حرر ب{{fait_a}} بتاريخ {{fait_le}}' },
+        ],
+      }
+    },
+  },
 ]
 
 /** BLOC 134 — les modèles qui n'existent que si leur interrupteur est allumé. */
-export const DOCUMENTS_RH_OPTIONNELS: Record<string, 'opt_lettre_transfert' | 'opt_lettre_client'> = {
+export const DOCUMENTS_RH_OPTIONNELS: Record<string, CleOption> = {
   lettre_transfert: 'opt_lettre_transfert',
   lettre_client: 'opt_lettre_client',
+  // BLOC 136 — liste 8.
+  rappel_cin: 'opt_lettre_rappel_cin',
+  demande_pieces: 'opt_lettre_pieces',
+  certificat_travail: 'opt_certificat_travail',
+  attestation_travail: 'opt_attestation_travail',
+  lettre_affectation: 'opt_lettre_affectation',
+  fin_contrat: 'opt_lettre_fin_contrat',
+  attestation_conge: 'opt_attestation_conge',
+  attestation_travail_ar: 'opt_attestation_travail_ar',
 }
 
 /** Le modèle d'une clé. Inconnue : null. */

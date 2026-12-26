@@ -461,6 +461,9 @@ const REFUS: [string, string][] = [
   ['Cette fiche est verrouillée.', 'هذه الورقة مقفلة.'],
   ['Cette fiche n’est plus un brouillon.', 'لم تعد هذه الورقة مسودة.'],
   ['Cette note n’est pas la vôtre.', 'هذه الملاحظة ليست لك.'],
+  // Liste 8 (BLOC 136).
+  ['Connectez-vous.', 'سجّل الدخول.'],
+  ['Vingt collègues au plus dans une note.', 'عشرون زميلا على الأكثر في ملاحظة واحدة.'],
   ['Cette société ne vous a pas été confiée.', 'لم تُسنَد إليك هذه الشركة.'],
   ['Connectez-vous pour écrire une note.', 'سجّل الدخول لكتابة ملاحظة.'],
   ['Dites QUI est remplacé.', 'حدِّد مَن يُعوَّض.'],

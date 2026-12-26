@@ -12,7 +12,9 @@ import {
 } from '../lib/zonesDocument'
 import type { Employee } from '../lib/types'
 import { CHAMPS_SOCIETE, estDepuisSociete, valeursSociete } from '../lib/champsSociete'
+import { useOption } from '../lib/options'
 import { useInfosSocietes } from '../lib/infosSocietes'
+import { empreinte, STYLE_DUPLICATA, useDejaImprimes, type Duplicata } from '../lib/duplicata'
 
 /**
  * RÉDIGER UN CONTRAT — le modèle de la société de l'employé.
@@ -64,7 +66,10 @@ export function RedactionDocument({
   onClose,
   onImprime,
   pdfDirect = false,
+  duplicata,
 }: {
+  /** MENTION DUPLICATA (liste 8) : le document et l'agent ; le contenu s'y ajoute. */
+  duplicata?: Duplicata & { cle: string }
   /** IDÉE 157 de l'assistant : l'aperçu d'impression s'ouvre (le document est imprimé). */
   onImprime?: () => void
   /** DOCUMENT RH EN PDF (option, liste 5) : un bouton enregistre le PDF au nom de l'agent. */
@@ -194,6 +199,8 @@ export function RedactionDocument({
   }
   const [valeurs, setValeurs] = useState<Record<string, string>>({})
   const versionFiche = useInfosSocietes()
+  // LE NOM EN ARABE (liste 8, idée 464) : il remplit les documents en arabe.
+  const optNomArabe = useOption('opt_nom_arabe')
   const [imprime, setImprime] = useState(false)
   const imprimeNote = useRef(false)
   const [enPdf, setEnPdf] = useState(false)
@@ -211,15 +218,22 @@ export function RedactionDocument({
   useEffect(() => {
     if (!modele) return
     const enArabe = modele.langue === 'ar' && !preremplirEnArabe
-    const LATIN_SEULEMENT: ChampContrat['depuis'][] = ['nom_prenom', 'adresse', 'ville']
+    const nomArabe = optNomArabe && modele.langue === 'ar' ? (employee.nom_arabe ?? '').trim() : ''
+    const LATIN_SEULEMENT: ChampContrat['depuis'][] = nomArabe ? ['adresse', 'ville'] : ['nom_prenom', 'adresse', 'ville']
     const depuis: Record<NonNullable<ChampContrat['depuis']>, string> = {
-      nom_prenom: employee.nom_prenom ?? '',
+      nom_prenom: nomArabe || (employee.nom_prenom ?? ''),
       cin: employee.cin ?? '',
       date_naissance: employee.date_naissance ? formatDateFr(employee.date_naissance) : '',
       adresse: [employee.adresse, employee.ville].filter(Boolean).join(', '),
       salaire: employee.salaire != null ? String(employee.salaire) : '',
       ville: employee.ville ?? '',
       mode_reglement: employee.mode_reglement ?? '',
+      date_embauche: employee.date_embauche ? formatDateFr(employee.date_embauche) : '',
+      date_sortie: employee.date_sortie ? formatDateFr(employee.date_sortie) : '',
+      qualification: employee.qualification ?? '',
+      matricule: employee.matricule != null ? String(employee.matricule) : '',
+      cnss: employee.cnss ?? '',
+      cin_valide_jusqu_au: employee.cin_valide_jusqu_au ? formatDateFr(employee.cin_valide_jusqu_au) : '',
       // La fiche de la société ouverte, saisie dans Gestion.
       ...valeursSociete(entreprise),
     }
@@ -242,7 +256,7 @@ export function RedactionDocument({
       }
       return v
     })
-  }, [modele, employee, valeursInitiales, preremplirEnArabe, entreprise, versionFiche])
+  }, [modele, employee, valeursInitiales, preremplirEnArabe, entreprise, versionFiche, optNomArabe])
 
   if (!modele) {
     return (
@@ -272,6 +286,7 @@ export function RedactionDocument({
           ? `${employee.nom_prenom} - ${intitule}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
           : `${prefixeFichier}_${employee.nom_prenom.replace(/\s+/g, '_')}`}
         pdfAuto={enPdf}
+        duplicata={duplicata ? { ...duplicata, cle: `${duplicata.cle}:${empreinte(valeurs)}` } : undefined}
         onClose={() => { setImprime(false); setEnPdf(false) }}
       />
     )
@@ -539,8 +554,9 @@ function Apercu({ children }: { children: React.ReactNode }) {
 
 /** La vue d'impression : la page seule, portée dans le corps du document. */
 function DocumentImpression({
-  modele, valeurs, titre, nomFichier, onClose, pdfAuto = false,
+  modele, valeurs, titre, nomFichier, onClose, pdfAuto = false, duplicata,
 }: {
+  duplicata?: Duplicata & { cle: string }
   modele: ModeleContrat
   valeurs: Record<string, string>
   titre: string
@@ -553,9 +569,12 @@ function DocumentImpression({
   const { pret, imprimer } = useImpression(0)
   const [pdfErreur, setPdfErreur] = useState<string | null>(null)
   const pdfFait = useRef(false)
+  const imprimes = useDejaImprimes(duplicata, duplicata ? [duplicata.cle] : [])
+  const estDuplicata = Boolean(duplicata && imprimes.deja.has(duplicata.cle))
   useEffect(() => {
     if (!pdfAuto || !pret || pdfFait.current) return
     pdfFait.current = true
+    imprimes.noter()
     enregistrerPdf(nomFichier).then(onClose, (e: unknown) => setPdfErreur(e instanceof Error ? e.message : String(e)))
   }, [pdfAuto, pret, nomFichier, onClose])
 
@@ -571,10 +590,12 @@ function DocumentImpression({
           pret={pret}
           imprimer={imprimer}
           nomFichier={nomFichier}
+          onImprime={duplicata ? imprimes.noter : undefined}
           onClose={onClose}
         />
         {pdfErreur && <p className="mx-auto mt-3 max-w-xl rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 print:hidden">{pdfErreur}</p>}
-        <div className="document-imprimable mx-auto my-6 w-fit shadow-xl print:my-0 print:w-auto print:shadow-none">
+        <div className="document-imprimable relative mx-auto my-6 w-fit shadow-xl print:my-0 print:w-auto print:shadow-none">
+          {estDuplicata && <span data-testid="duplicata" style={STYLE_DUPLICATA}>DUPLICATA</span>}
           <ContratDocument modele={modele} valeurs={valeurs} />
         </div>
       </div>
