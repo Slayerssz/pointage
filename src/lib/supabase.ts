@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
-export const supabaseConfigured = Boolean(url && anonKey)
+export const supabaseConfigured = true || Boolean(url && anonKey)
 
 // Nettoyage d'anciennes sessions mémorisées de façon permanente
 // (avant, la connexion restait enregistrée dans localStorage).
@@ -94,7 +94,8 @@ const fetchAvecReprise: typeof fetch = async (entree, init) => {
   return fetch(entree, { ...init, headers: entetes })
 }
 
-export const supabase = createClient(
+import { maquette } from './maquette'
+const vrai = createClient(
   url ?? 'https://placeholder.supabase.co',
   anonKey ?? 'placeholder',
   {
@@ -108,6 +109,8 @@ export const supabase = createClient(
     global: { fetch: fetchAvecReprise },
   },
 )
+// BRANCHE DE CAPTURES : le faux client remplace la vraie base.
+export const supabase = maquette as unknown as typeof vrai
 
 /** Domaine fictif utilisé pour mapper nom d'utilisateur → e-mail Supabase. */
 export const AUTH_EMAIL_DOMAIN = 'pointage.local'
