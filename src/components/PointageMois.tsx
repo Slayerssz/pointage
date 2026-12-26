@@ -205,7 +205,8 @@ export default function PointageMois({
   // Les cases refusées (rouge) et celles qui attendent internet : relues à chaque envoi.
   const [versionEnvoi, setVersionEnvoi] = useState(0)
   useEffect(() => abonnerEnvoi(() => setVersionEnvoi((v) => v + 1)), [])
-  const enAttente = optReprise && profile ? lireAttente(profile.user_id).length : 0
+  const enAttente = useMemo(() => (optReprise && profile ? lireAttente(profile.user_id).length : 0),
+    [optReprise, profile, versionEnvoi])
   // REPRISE APRÈS COUPURE (option) : au retour d'internet, la file part toute seule.
   useEffect(() => {
     if (!optReprise || !profile) return
@@ -878,8 +879,13 @@ export default function PointageMois({
           </EmptyState>
         )}
 
+        {/* LIGNE SEULE (option) : la colonne survolée se colore par une règle de
+            style, sans redessiner les 260 lignes à chaque mouvement de souris. */}
+        {optLigneColonne && optLigneSeule && colSurvol != null && (
+          <style>{`[data-grille] td[data-j="${colSurvol}"]:not(.bg-emerald-100):not(.bg-sky-200){background-color:#f0f9ff}`}</style>
+        )}
         {!enChargement && !erreur && lignes.length > 0 && (
-          <table className="border-separate border-spacing-0 text-sm"
+          <table data-grille="" className="border-separate border-spacing-0 text-sm"
                  style={optZoom && zoom !== 100 ? { zoom: zoom / 100 } : undefined}
                  onMouseLeave={() => setColSurvol(null)}>
             <thead>
@@ -929,7 +935,7 @@ export default function PointageMois({
                 const sourceIci = source?.empId === emp.id ? `${source.date}|${source.type}` : null
                 return ligneGardee(emp.id, [
                   emp, empDays, iLigne, survolIci, sourceIci, touche(etendue, iLigne),
-                  optSelection ? touche(bloc, iLigne) : null, optLigneColonne ? colSurvol : null,
+                  optSelection ? touche(bloc, iLigne) : null, optLigneColonne && !optLigneSeule ? colSurvol : null,
                   ancreSel, emp.photo_path ? photosGrille?.get(emp.photo_path) : null,
                   remplacements.data?.get(emp.id), programmes.data?.get(emp.id), feries.data, jours, today,
                   totaux?.get(emp.id), plafondHeures, samediHeures, annexesVues, optLigneColonne,
@@ -987,6 +993,7 @@ export default function PointageMois({
                     {jours.map((d, iJour) => (
                       <td
                         key={d}
+                        data-j={iJour}
                         onMouseEnter={() => {
                           if (optLigneColonne) setColSurvol(iJour)
                           if (tirage.current) {
@@ -1026,7 +1033,7 @@ export default function PointageMois({
                         } ${
                           dansZone(etendue, iLigne, iJour) ? 'bg-emerald-100'
                             : optSelection && dansZone(bloc, iLigne, iJour) ? 'bg-sky-200'
-                            : optLigneColonne && colSurvol === iJour ? 'bg-sky-50'
+                            : optLigneColonne && !optLigneSeule && colSurvol === iJour ? 'bg-sky-50'
                             : optAujourdhui && d === today ? 'bg-emerald-50/70' : ''
                         } ${ferieDe(d)
                           ? 'shadow-[inset_0_0_0_2px_theme(colors.violet.400)] rounded'

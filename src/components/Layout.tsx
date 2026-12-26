@@ -21,6 +21,7 @@ import { BulleMenu, Nouveautes, VisiteGuidee } from './AidesEcran'
 import { useSynchroInstantanee } from '../lib/synchro'
 import { prechargerEcran } from '../lib/prechargement'
 import BarreProgression from './BarreProgression'
+import { viderAttente } from '../lib/envoiCases'
 import {
   DRAPEAU_DERNIERES_DONNEES, effacerDernieresDonnees, garderDernieresDonnees, reprendreDernieresDonnees,
 } from '../lib/dernieresDonnees'
@@ -381,6 +382,17 @@ export default function Layout() {
     }
   }, [dernieres, optionsLues, profile?.user_id, qc])
   const barreProgression = useOption('opt_barre_progression')
+  // 333 : au retour d'internet, les cases changées hors ligne partent, même grille fermée.
+  const reprise = useOption('opt_reprise_coupure')
+  const groupes = useOption('opt_clics_groupes')
+  useEffect(() => {
+    if (!reprise || !profile?.user_id) return
+    const uid = profile.user_id
+    const partir = () => { void viderAttente(qc, uid, groupes) }
+    partir()
+    window.addEventListener('online', partir)
+    return () => window.removeEventListener('online', partir)
+  }, [reprise, groupes, profile?.user_id, qc])
   const chargementModerne = useOption('opt_chargement_moderne')
   useEffect(() => {
     // Lu par le Spinner, qui sert partout, même hors de ce cadre.

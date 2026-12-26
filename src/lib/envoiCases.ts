@@ -130,9 +130,11 @@ export function envoyerCase(qc: QueryClient, c: CaseAEnvoyer, o: OptionsEnvoi): 
 }
 
 /** Au retour d'internet, les cases en attente partent dans l'ordre (333). */
+let enVidage = false
 export async function viderAttente(qc: QueryClient, compte: string, groupes: boolean): Promise<number> {
   const l = lireAttente(compte)
-  if (!l.length || !navigator.onLine) return 0
+  if (!l.length || !navigator.onLine || enVidage) return 0
+  enVidage = true
   try {
     const res = await envoyerLot(l, groupes)
     res.forEach((m, i) => { if (m) casesEnEchec.add(`${l[i].employee}|${l[i].date}`) })
@@ -141,5 +143,7 @@ export async function viderAttente(qc: QueryClient, compte: string, groupes: boo
     return l.length
   } catch {
     return 0
+  } finally {
+    enVidage = false
   }
 }
