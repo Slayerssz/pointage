@@ -153,6 +153,8 @@ export default function MenuCase({
   }
   const parLaFile = envoi.immediate || envoi.groupes || envoi.reprise
   const poser = useMutation({
+    // Par la file, la case part même sans réseau : c'est la file qui attend internet.
+    networkMode: parLaFile ? 'always' : 'online',
     mutationFn: async (type: string) => {
       if (parLaFile) {
         const p = envoyerCase(qc, { employee: employee.id, date, type }, envoi)

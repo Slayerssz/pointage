@@ -307,11 +307,17 @@ export default function EmployesPage() {
   const pageCount = Math.max(1, Math.ceil((data?.count ?? 0) / PAGE_SIZE))
   // PAR PAQUETS (option) : le bas de la liste en vue, le paquet suivant arrive.
   useEffect(() => {
-    const el = finListe.current
-    if (!optPaquets || !el || isPlaceholderData || page >= pageCount) return
+    if (!optPaquets || isPlaceholderData || page >= pageCount) return
+    // Sur ordinateur, le tableau défile dans son cadre ; sur téléphone, c'est la page.
+    const cadre = document.querySelector<HTMLElement>('.tableau-large')
+    const surOrdi = Boolean(cadre && cadre.offsetParent !== null)
+    const derniere = surOrdi
+      ? cadre!.querySelector('tbody tr:last-child')
+      : [...document.querySelectorAll('li[data-emp]')].pop()
+    if (!derniere) return
     const obs = new IntersectionObserver((e) => { if (e[0]?.isIntersecting) setPage((p) => p + 1) },
-      { rootMargin: '400px' })
-    obs.observe(el)
+      { root: surOrdi ? cadre : null, rootMargin: '300px' })
+    obs.observe(derniere)
     return () => obs.disconnect()
   }, [optPaquets, page, pageCount, isPlaceholderData, data])
   // PHOTOS DANS LA LISTE et CARTE AU SURVOL (options) : les photos de la
@@ -394,7 +400,6 @@ export default function EmployesPage() {
       window.setTimeout(() => setSurligne((x) => (x === id ? null : x)), 1600)
     }, 50)
   }
-  const finListe = useRef<HTMLDivElement>(null)
   const optClicDroit = useOption('opt_clic_droit_agent')
   const optNouveau = useOption('opt_etiquette_nouveau')
   const naviguer = useNavigate()
@@ -1092,7 +1097,7 @@ export default function EmployesPage() {
       )}
 
       {optPaquets ? (
-        <div ref={finListe} data-testid="suite-employes" className="py-4 text-center text-xs text-slate-500">
+        <div data-testid="suite-employes" className="py-4 text-center text-xs text-slate-500">
           {data ? (page < pageCount
             ? `${(data.rows ?? []).length} sur ${data.count} — la suite arrive en descendant…`
             : `${data.count} employé(s), tout est affiché.`) : null}
