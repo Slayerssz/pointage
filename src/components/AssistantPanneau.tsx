@@ -1,6 +1,6 @@
 import { usePhotoProfil } from '../lib/documents'
 import { MiniPhoto } from './PhotosListe'
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
@@ -255,7 +255,10 @@ export default function AssistantPanneau({ companyId, role, userId }: { companyI
   const a_ = a
   // Les 210 idées de la liste 2 (BLOC 131).
   const actives2 = useMemo(() => ideesActives2(lesOptions), [lesOptions])
-  const b = (n: number) => actives2.has(n)
+  /* Fixée tant que les options ne changent pas : neuve à chaque rendu, elle
+     relançait les effets qui en dépendent, dont une lecture des sociétés à
+     chaque frappe (176 817 lectures relevées en base le 26 déc.). */
+  const b = useCallback((n: number) => actives2.has(n), [actives2])
   // Les 60 idées de la liste 3 (BLOC 133).
   const actives3 = useMemo(() => ideesActives3(lesOptions), [lesOptions])
   const b3 = (n: number) => actives3.has(n)
