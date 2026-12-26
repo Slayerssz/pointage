@@ -2354,7 +2354,7 @@ function EmployeeFormModal({
                        placeholder="24 chiffres" />
                 {optRib && form.rib.trim() && (refusRib(form.rib) ? (
                   <p className={`mt-1 text-xs ${employee ? 'text-amber-700' : 'text-red-600'}`}>{refusRib(form.rib)}{employee && avertSeul}</p>
-                ) : banqueDuRib(form.rib) && (
+                ) : banqueDuRib(form.rib) && !(optRibCle && refusCleRib(form.rib)) && (
                   <p className="mt-1 text-xs text-emerald-700">✓ 24 chiffres · {banqueDuRib(form.rib)}</p>
                 ))}
                 {optRibCle && !refusRib(form.rib) && refusCleRib(form.rib) && (
