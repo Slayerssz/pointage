@@ -1,0 +1,17 @@
+name: Publier l'installateur
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(jq -r .version installateur/maj-bureau.json)
+          test "$(sha256sum installateur/Pointage-Windows.exe | cut -d' ' -f1)" = "$(jq -r .windows.sha256 installateur/maj-bureau.json)"
+          gh release view "bureau-v$V" >/dev/null 2>&1 || gh release create "bureau-v$V" installateur/* --title "Pointage bureau $V" --notes "Installateur Windows de Pointage $V." --latest

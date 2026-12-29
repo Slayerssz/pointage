@@ -1,0 +1,8 @@
+{
+  "version": "1.0.5",
+  "windows": {
+    "url": "https://pointage-blond.vercel.app/bureau/Pointage-Windows.exe",
+    "sha256": "3d4e3773670dbe965597c1ee626c9ab484d8de3dabb368dc46d6fee1b559d742"
+  },
+  "macos": null
+}
